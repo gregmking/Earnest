@@ -69,6 +69,8 @@
     <string name="play_next">Play next</string>
     <string name="playing_next">Added to Up next</string>
     <string name="remove_from_up_next">Remove from Up next</string>
+    <string name="add_to_up_next">Add to Up next</string>
+    <string name="removed_from_up_next">Removed from Up next</string>
     <string name="clear_up_next">Clear</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>

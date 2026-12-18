@@ -89,6 +89,7 @@ class PagesTest {
     private fun set(loaded: Long? = null, waitFor: String, content: @Composable () -> Unit) {
         val actions = PlayerActions(
             play = { id, at -> done += "play ${ids.indexOf(id)} $at" }, togglePause = { done += "pause" }, playNew = {}, playNext = { done += "next ${ids.indexOf(it)}" },
+            addToUpNext = {}, removeFromUpNext = {},
             setPlayed = { _, _ -> }, openShow = {}, positionOf = { id -> 1_300_000L.takeIf { id == loaded } },
         )
         rule.setContent {

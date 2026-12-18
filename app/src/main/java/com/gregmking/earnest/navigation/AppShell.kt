@@ -150,6 +150,30 @@ fun AppShell(
                     snackbar.showSnackbar(resources.getString(R.string.playing_next), duration = SnackbarDuration.Short)
                 }
             },
+            addToUpNext = { id ->
+                if (playerVm.addToUpNext(id)) scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(
+                        resources.getString(R.string.playing_next),
+                        actionLabel = resources.getString(R.string.undo),
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) playerVm.removeFromUpNext(id) {}
+                }
+            },
+            removeFromUpNext = { id ->
+                playerVm.removeFromUpNext(id) { at ->
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            resources.getString(R.string.removed_from_up_next),
+                            actionLabel = resources.getString(R.string.undo),
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) playerVm.insertUpNext(id, at)
+                    }
+                }
+            },
             setPlayed = { id, played ->
                 playerVm.setPlayed(id, played) { before ->
                     // The row may have just left the list, so there has to be a way back.

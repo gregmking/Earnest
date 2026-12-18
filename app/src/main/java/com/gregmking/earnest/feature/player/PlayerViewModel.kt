@@ -9,6 +9,7 @@ import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.playback.SleepTimer
+import com.gregmking.earnest.playback.addToUpNext
 import com.gregmking.earnest.playback.insertUpNext
 import com.gregmking.earnest.playback.playNext
 import com.gregmking.earnest.playback.removeUpNext
@@ -55,6 +56,23 @@ class PlayerViewModel @Inject constructor(
         val player = player.value?.takeIf { it.mediaItemCount > 0 }
         if (player == null) { play(episodeId); return false }
         return player.playNext(episodeId)
+    }
+
+    /** Puts [episodeId] at the end of Up next, or plays it if nothing is loaded. True if it was queued. */
+    fun addToUpNext(episodeId: Long): Boolean {
+        val player = player.value?.takeIf { it.mediaItemCount > 0 }
+        if (player == null) { play(episodeId); return false }
+        return player.addToUpNext(episodeId)
+    }
+
+    /** Takes [episodeId] out of Up next; [onRemoved] gets where it was, for [insertUpNext]. */
+    fun removeFromUpNext(episodeId: Long, onRemoved: (Int) -> Unit) {
+        player.value?.removeUpNext(episodeId)?.let(onRemoved)
+    }
+
+    /** Puts [episodeId] back [at] places into Up next (Undo). */
+    fun insertUpNext(episodeId: Long, at: Int) {
+        player.value?.insertUpNext(episodeId, at)
     }
 
     fun setSpeed(speed: Float) {
