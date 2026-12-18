@@ -19,6 +19,14 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsReposi
     val keepPlaying: StateFlow<Boolean> = settings.keepPlaying.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val skipBackSeconds: StateFlow<Int> =
+        settings.skipBackSeconds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsRepository.DEFAULT_SKIP_BACK)
+    val skipForwardSeconds: StateFlow<Int> =
+        settings.skipForwardSeconds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsRepository.DEFAULT_SKIP_FORWARD)
+
+    fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipBackSeconds(seconds) } }
+    fun setSkipForwardSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipForwardSeconds(seconds) } }
+
     fun setKeepPlaying(on: Boolean) { viewModelScope.launch { settings.setKeepPlaying(on) } }
     fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
 

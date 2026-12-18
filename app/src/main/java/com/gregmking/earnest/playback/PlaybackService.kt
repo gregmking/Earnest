@@ -30,21 +30,22 @@ import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import javax.inject.Inject
 
 /**
  * Plays episodes, streamed from each show's host. The media session gives the lock screen,
  * notification, Bluetooth, earbuds and the system's resume card the same controls as the app,
- * with skip back 10 and forward 30 seconds in place of previous and next.
+ * with skip back and forward in place of previous and next.
  *
  * Where you are in an episode is saved as it plays, so it picks up there next time, from here
  * or from any list. An episode that plays to its end is marked played, and with Keep playing on,
@@ -75,8 +76,8 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
             .setWakeMode(C.WAKE_MODE_NETWORK) // streaming: keep Wi-Fi up with the screen off
-            .setSeekBackIncrementMs(SKIP_BACK_MS)
-            .setSeekForwardIncrementMs(SKIP_FORWARD_MS)
+            .setSeekBackIncrementMs(SettingsRepository.DEFAULT_SKIP_BACK * 1_000L)
+            .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
             .build()
         player.addListener(listener)
 
@@ -88,11 +89,19 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setCallback(Callback())
             .setSessionActivity(open)
-            .setMediaButtonPreferences(skipButtons())
+            .setMediaButtonPreferences(skipButtons(SettingsRepository.DEFAULT_SKIP_BACK, SettingsRepository.DEFAULT_SKIP_FORWARD))
             .build()
 
         scope.launch { settings.speed.collect { if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it) } }
         scope.launch { settings.trimSilence.collect { player.skipSilenceEnabled = it } }
+        // The skip lengths apply at once, in the app and on the system's controls.
+        scope.launch {
+            combine(settings.skipBackSeconds, settings.skipForwardSeconds, ::Pair).collect { (back, forward) ->
+                player.setSeekBackIncrementMs(back * 1_000L)
+                player.setSeekForwardIncrementMs(forward * 1_000L)
+                session?.setMediaButtonPreferences(skipButtons(back, forward))
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -118,16 +127,33 @@ class PlaybackService : MediaSessionService() {
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
-    /** Skip back 10 and forward 30 seconds, where the system's controls put previous and next. */
-    private fun skipButtons(): ImmutableList<CommandButton> = ImmutableList.of(
-        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
+    /** Skip back and forward, where the system's controls put previous and next. */
+    private fun skipButtons(back: Int, forward: Int): ImmutableList<CommandButton> = ImmutableList.of(
+        CommandButton.Builder(
+            // The system draws its own icon where it has one for the length, else a plain arrow.
+            when (back) {
+                5 -> CommandButton.ICON_SKIP_BACK_5
+                10 -> CommandButton.ICON_SKIP_BACK_10
+                15 -> CommandButton.ICON_SKIP_BACK_15
+                30 -> CommandButton.ICON_SKIP_BACK_30
+                else -> CommandButton.ICON_SKIP_BACK
+            },
+        )
             .setPlayerCommand(Player.COMMAND_SEEK_BACK)
-            .setDisplayName(getString(R.string.skip_back))
+            .setDisplayName(resources.getQuantityString(R.plurals.skip_back, back, back))
             .setSlots(CommandButton.SLOT_BACK)
             .build(),
-        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
+        CommandButton.Builder(
+            when (forward) {
+                5 -> CommandButton.ICON_SKIP_FORWARD_5
+                10 -> CommandButton.ICON_SKIP_FORWARD_10
+                15 -> CommandButton.ICON_SKIP_FORWARD_15
+                30 -> CommandButton.ICON_SKIP_FORWARD_30
+                else -> CommandButton.ICON_SKIP_FORWARD
+            },
+        )
             .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
-            .setDisplayName(getString(R.string.skip_forward))
+            .setDisplayName(resources.getQuantityString(R.plurals.skip_forward, forward, forward))
             .setSlots(CommandButton.SLOT_FORWARD)
             .build(),
     )
@@ -290,8 +316,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val TAG = "PlaybackService"
-        const val SKIP_BACK_MS = 10_000L
-        const val SKIP_FORWARD_MS = 30_000L
         val SPEECH: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)

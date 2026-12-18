@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,12 +24,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +71,7 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.SkipIcon
 import com.gregmking.earnest.core.ui.clockTime
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.playback.episodeId
@@ -272,7 +274,7 @@ private enum class Sheet { Speed, Chapters }
 /** From this width, a landscape window puts the cover beside the controls. */
 private val WIDE_WINDOW = 600.dp
 
-/** Skip back 10, a big play/pause that morphs between a pill and a rounded square, skip forward 30. */
+/** Skip back, a big play/pause that morphs between a pill and a rounded square, skip forward. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -289,7 +291,8 @@ private fun Controls(player: Player, modifier: Modifier = Modifier) {
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.size(64.dp),
         ) {
-            Icon(painterResource(AppIcons.Replay10), contentDescription = stringResource(R.string.skip_back), modifier = Modifier.size(32.dp))
+            val seconds = (back.seekBackAmountMs / 1_000).toInt()
+            SkipIcon(seconds, forward = false, contentDescription = pluralStringResource(R.plurals.skip_back, seconds, seconds), size = 32.dp)
         }
         val source = remember { MutableInteractionSource() }
         val down by source.collectIsPressedAsState()
@@ -312,7 +315,8 @@ private fun Controls(player: Player, modifier: Modifier = Modifier) {
             shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.size(64.dp),
         ) {
-            Icon(painterResource(AppIcons.Forward30), contentDescription = stringResource(R.string.skip_forward), modifier = Modifier.size(32.dp))
+            val seconds = (forward.seekForwardAmountMs / 1_000).toInt()
+            SkipIcon(seconds, forward = true, contentDescription = pluralStringResource(R.plurals.skip_forward, seconds, seconds), size = 32.dp)
         }
     }
 }

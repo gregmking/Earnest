@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -50,6 +51,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,7 +66,9 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -80,8 +84,11 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.SegmentGap
+import com.gregmking.earnest.core.ui.SkipIcon
+import com.gregmking.earnest.core.ui.formatNumber
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.core.ui.segmentedColors
+import com.gregmking.earnest.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -120,15 +127,17 @@ fun SettingsScreen(
     SubScreen(stringResource(R.string.settings), onBack) {
         group(R.string.settings_playback)
         item {
-            SettingRow(
-                icon = AppIcons.Replay10, title = stringResource(R.string.skip_buttons),
-                subtitle = stringResource(R.string.skip_buttons_summary), index = 0, count = 3, onClick = null,
-            )
+            val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
+            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 4)
+        }
+        item {
+            val seconds by vm.skipForwardSeconds.collectAsStateWithLifecycle()
+            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 4)
         }
         item {
             SettingRow(
                 icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 1, count = 3,
+                subtitle = stringResource(R.string.trim_silence_summary), index = 2, count = 4,
                 onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
                 trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
             )
@@ -136,7 +145,7 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 2, count = 3,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 3, count = 4,
                 onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
                 trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
             )
@@ -165,44 +174,15 @@ fun SettingsScreen(
 
         group(R.string.settings_appearance)
         item {
-            Surface(shape = segmentShape(0, 1), color = MaterialTheme.colorScheme.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LeadingGap)) {
-                        Icon(painterResource(AppIcons.Contrast), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
-                    }
-                    // Connected button group: the chosen option morphs to a full pill and the pressed segment widens slightly.
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                        val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
-                        val sources = remember { List(modes.size) { MutableInteractionSource() } }
-                        val pressed = sources.map { it.collectIsPressedAsState().value }
-                        val anyPressed = pressed.any { it }
-                        modes.forEachIndexed { i, (mode, label) ->
-                            val weight by animateFloatAsState(
-                                1f + when { pressed[i] -> 0.08f; anyPressed -> -0.04f; else -> 0f },
-                                Motion.component(),
-                                label = "theme-w-$i",
-                            )
-                            ToggleButton(
-                                checked = theme == mode,
-                                onCheckedChange = { if (theme != mode) { haptics.tick(); vm.setThemeMode(mode) } },
-                                shapes = when (i) {
-                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                },
-                                interactionSource = sources[i],
-                                // Unselected options sit on a tonal track so the group reads as one control.
-                                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-                                modifier = Modifier.weight(weight).heightIn(min = 44.dp),
-                            ) {
-                                // Shrinks just enough to stay on one line at large text sizes.
-                                Text(stringResource(label), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize))
-                            }
-                        }
-                    }
-                }
-            }
+            val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
+            OptionsRow(
+                icon = { Icon(painterResource(AppIcons.Contrast), contentDescription = null) },
+                title = stringResource(R.string.theme),
+                options = modes.map { (_, label) -> stringResource(label) },
+                selected = modes.indexOfFirst { it.first == theme },
+                onSelect = { vm.setThemeMode(modes[it].first) },
+                index = 0, count = 1,
+            )
         }
 
         group(R.string.settings_about)
@@ -229,6 +209,88 @@ fun SettingsScreen(
                 index = 3, count = 4, onClick = onLicenses,
                 trailing = { Icon(painterResource(AppIcons.ChevronRight), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
+        }
+    }
+}
+
+/** How far one of the skip buttons goes. */
+@Composable
+private fun SkipRow(seconds: Int, forward: Boolean, onChange: (Int) -> Unit, index: Int, count: Int) {
+    val choices = SettingsRepository.SKIP_SECONDS
+    OptionsRow(
+        icon = { SkipIcon(seconds, forward, contentDescription = null) },
+        title = stringResource(if (forward) R.string.skip_forward_setting else R.string.skip_back_setting),
+        subtitle = pluralStringResource(R.plurals.seconds, seconds, seconds),
+        options = choices.map { formatNumber(it) },
+        descriptions = choices.map { pluralStringResource(R.plurals.seconds, it, it) },
+        selected = choices.indexOf(seconds),
+        onSelect = { onChange(choices[it]) },
+        index = index, count = count,
+    )
+}
+
+/**
+ * A setting with a few choices, side by side under its title as a connected button group: the
+ * chosen one morphs to a full pill and the pressed one widens slightly.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun OptionsRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    options: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    index: Int,
+    count: Int,
+    subtitle: String? = null,
+    /** What TalkBack reads for each option, where its label alone isn't enough ("10"). */
+    descriptions: List<String>? = null,
+) {
+    val haptics = rememberHaptics()
+    Surface(shape = segmentShape(index, count), color = MaterialTheme.colorScheme.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LeadingGap)) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { icon() }
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                val sources = remember { List(options.size) { MutableInteractionSource() } }
+                val pressed = sources.map { it.collectIsPressedAsState().value }
+                val anyPressed = pressed.any { it }
+                options.forEachIndexed { i, label ->
+                    val weight by animateFloatAsState(
+                        1f + when { pressed[i] -> 0.08f; anyPressed -> -0.04f; else -> 0f },
+                        Motion.component(),
+                        label = "option-weight",
+                    )
+                    ToggleButton(
+                        checked = i == selected,
+                        onCheckedChange = { if (i != selected) { haptics.tick(); onSelect(i) } },
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        interactionSource = sources[i],
+                        // Unselected options sit on a tonal track so the group reads as one control.
+                        colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(weight).heightIn(min = 48.dp),
+                    ) {
+                        // Shrinks just enough to stay on one line at large text sizes.
+                        Text(
+                            label,
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize),
+                            modifier = descriptions?.get(i)?.let { d -> Modifier.semantics { contentDescription = d } } ?: Modifier,
+                        )
+                    }
+                }
+            }
         }
     }
 }
