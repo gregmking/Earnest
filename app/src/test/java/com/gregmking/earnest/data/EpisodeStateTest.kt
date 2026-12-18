@@ -68,4 +68,11 @@ class EpisodeStateTest {
         assertFalse(now().played)
         assertEquals(60_000, now().positionMs)
     }
+
+    @Test fun `an episode marked played while it plays stays played`() = runBlocking {
+        repository.setPlayed(id, true)
+        repository.savePosition(id, 960_000)
+        assertTrue(now().played)
+        assertEquals(0, now().positionMs)
+    }
 }

@@ -8,6 +8,7 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.playback.SleepTimer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,9 @@ class PlayerViewModel @Inject constructor(
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun connect() = connection.connect()
+
+    val sleepTimer: StateFlow<SleepTimer> = connection.sleepTimer
+    fun setSleepTimer(minutes: Int) = connection.setSleepTimer(minutes)
 
     /** Plays [episodeId] from where you left it, or from [startMs]. */
     fun play(episodeId: Long, startMs: Long? = null) = connection.playEpisode(episodeId, startMs)
