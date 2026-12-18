@@ -203,6 +203,6 @@ fun AppShell() {
         }
     }
     }
-    PodcastSearchView()
+    PodcastSearchView(onOpenShow = { push(ShowRoute(it)) })
     }
 }
