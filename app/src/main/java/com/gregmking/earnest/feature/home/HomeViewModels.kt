@@ -23,7 +23,7 @@ import javax.inject.Inject
 enum class RefreshProblem { SomeFailed, Offline }
 
 /** Pull to refresh for the tabs: checks every followed show. */
-abstract class RefreshingViewModel(private val repository: PodcastRepository) : ViewModel() {
+abstract class RefreshingViewModel(private val repository: PodcastRepository, private val settings: SettingsRepository) : ViewModel() {
     val refreshing = MutableStateFlow(false)
     val problem = MutableStateFlow<RefreshProblem?>(null)
 
@@ -33,6 +33,7 @@ abstract class RefreshingViewModel(private val repository: PodcastRepository) : 
             refreshing.value = true
             try {
                 val summary = repository.refreshAll()
+                if (!summary.allFailed) settings.setLastChecked(System.currentTimeMillis())
                 problem.value = when {
                     summary.allFailed -> RefreshProblem.Offline
                     summary.failed > 0 -> RefreshProblem.SomeFailed
@@ -57,7 +58,7 @@ enum class NewFilter { All, Unplayed, Started }
 data class NewState(val episodes: List<EpisodeWithShow>, val total: Int, val showCount: Int, val filter: NewFilter)
 
 @HiltViewModel
-class NewViewModel @Inject constructor(private val repository: PodcastRepository) : RefreshingViewModel(repository) {
+class NewViewModel @Inject constructor(repository: PodcastRepository, settings: SettingsRepository) : RefreshingViewModel(repository, settings) {
     private val filter = MutableStateFlow(NewFilter.All)
 
     val state: StateFlow<NewState?> = combine(repository.newEpisodes(), filter) { all, f ->
@@ -78,7 +79,7 @@ data class ShowsState(val shows: List<ShowSummary>, val sort: ShowsSort, val gri
 class ShowsViewModel @Inject constructor(
     repository: PodcastRepository,
     private val settings: SettingsRepository,
-) : RefreshingViewModel(repository) {
+) : RefreshingViewModel(repository, settings) {
     private val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
 
     val state: StateFlow<ShowsState?> = combine(repository.followedShows(), settings.showsSort, settings.showsGrid) { shows, sort, grid ->

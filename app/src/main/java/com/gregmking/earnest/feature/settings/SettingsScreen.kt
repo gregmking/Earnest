@@ -1,6 +1,5 @@
 package com.gregmking.earnest.feature.settings
 
-import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.RawRes
@@ -64,7 +63,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -86,8 +84,12 @@ import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SkipIcon
 import com.gregmking.earnest.core.ui.formatNumber
+import com.gregmking.earnest.core.ui.openSafely
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.core.ui.segmentedColors
+import com.gregmking.earnest.core.ui.timeAgo
+import com.gregmking.earnest.feature.player.SpeedSheet
+import com.gregmking.earnest.feature.player.formatSpeed
 import com.gregmking.earnest.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -109,7 +111,7 @@ private fun feedbackUrl(): String {
     return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
 }
 
-/** Settings: Playback, your shows (import, export), Appearance and About. */
+/** Settings: Playback, your shows (import, export), Appearance, Privacy and About. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -123,21 +125,32 @@ fun SettingsScreen(
     val opml = rememberOpmlActions()
     val keepPlaying by vm.keepPlaying.collectAsStateWithLifecycle()
     val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
+    val speed by vm.speed.collectAsStateWithLifecycle()
+    var speedOpen by rememberSaveable { mutableStateOf(false) }
+    if (speedOpen) SpeedSheet(speed, trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false })
 
     SubScreen(stringResource(R.string.settings), onBack) {
         group(R.string.settings_playback)
         item {
             val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 5)
+            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 6)
         }
         item {
             val seconds by vm.skipForwardSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 5)
+            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 6)
+        }
+        item {
+            // One speed for everything; the same control as in Now Playing.
+            SettingRow(
+                icon = AppIcons.Speed, title = stringResource(R.string.playback_speed),
+                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 6,
+                onClick = { speedOpen = true },
+            )
         }
         item {
             SettingRow(
                 icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 2, count = 5,
+                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 6,
                 onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
                 trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
             )
@@ -145,7 +158,7 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 3, count = 5,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 6,
                 onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
                 trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
             )
@@ -154,7 +167,7 @@ fun SettingsScreen(
             val nearEnd by vm.playedNearEnd.collectAsStateWithLifecycle()
             SettingRow(
                 icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
-                subtitle = stringResource(R.string.played_near_end_summary), index = 4, count = 5,
+                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 6,
                 onClick = { haptics.toggle(!nearEnd); vm.setPlayedNearEnd(!nearEnd) },
                 trailing = { Switch(checked = nearEnd, onCheckedChange = null) },
             )
@@ -162,9 +175,10 @@ fun SettingsScreen(
 
         group(R.string.settings_your_shows)
         item {
+            val lastChecked by vm.lastChecked.collectAsStateWithLifecycle()
             SettingRow(
                 icon = AppIcons.Sync, title = stringResource(R.string.check_new_episodes),
-                subtitle = stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
+                subtitle = lastChecked?.let { stringResource(R.string.last_checked, timeAgo(it)) } ?: stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
             )
         }
         item {
@@ -185,12 +199,38 @@ fun SettingsScreen(
         item {
             val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
             OptionsRow(
-                icon = { Icon(painterResource(AppIcons.Contrast), contentDescription = null) },
+                icon = { Icon(painterResource(AppIcons.Palette), contentDescription = null) },
                 title = stringResource(R.string.theme),
                 options = modes.map { (_, label) -> stringResource(label) },
                 selected = modes.indexOfFirst { it.first == theme },
                 onSelect = { vm.setThemeMode(modes[it].first) },
-                index = 0, count = 1,
+                index = 0, count = 2,
+            )
+        }
+        item {
+            val match by vm.matchCoverBrightness.collectAsStateWithLifecycle()
+            SettingRow(
+                icon = AppIcons.Contrast, title = stringResource(R.string.match_cover_brightness),
+                subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2,
+                onClick = { haptics.toggle(!match); vm.setMatchCoverBrightness(!match) },
+                trailing = { Switch(checked = match, onCheckedChange = null) },
+            )
+        }
+
+        group(R.string.settings_privacy)
+        item {
+            SettingRow(
+                icon = AppIcons.TravelExplore, title = stringResource(R.string.podcast_search),
+                subtitle = stringResource(R.string.podcast_search_summary), index = 0, count = 2, onClick = null,
+            )
+        }
+        item {
+            val ask by vm.askBeforeLinks.collectAsStateWithLifecycle()
+            SettingRow(
+                icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
+                subtitle = stringResource(R.string.ask_before_links_summary), index = 1, count = 2,
+                onClick = { haptics.toggle(!ask); vm.setAskBeforeLinks(!ask) },
+                trailing = { Switch(checked = ask, onCheckedChange = null) },
             )
         }
 
@@ -470,9 +510,4 @@ private fun SettingRow(
             content = headline,
         )
     }
-}
-
-/** Opens a link, or does nothing when no app can (a work profile without a browser). */
-private fun UriHandler.openSafely(uri: String) {
-    try { openUri(uri) } catch (_: IllegalArgumentException) { } catch (_: ActivityNotFoundException) { }
 }

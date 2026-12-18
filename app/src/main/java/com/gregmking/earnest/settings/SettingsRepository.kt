@@ -94,6 +94,27 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         store.edit { it[PLAYED_NEAR_END] = on }
     }
 
+    /** Now Playing goes light or dark with the cover, rather than with the app. */
+    val matchCoverBrightness: Flow<Boolean> = store.data.map { it[MATCH_COVER_BRIGHTNESS] ?: false }.distinctUntilChanged()
+
+    suspend fun setMatchCoverBrightness(on: Boolean) {
+        store.edit { it[MATCH_COVER_BRIGHTNESS] = on }
+    }
+
+    /** Show where a link goes, and ask, before leaving for the browser. */
+    val askBeforeLinks: Flow<Boolean> = store.data.map { it[ASK_BEFORE_LINKS] ?: true }.distinctUntilChanged()
+
+    suspend fun setAskBeforeLinks(on: Boolean) {
+        store.edit { it[ASK_BEFORE_LINKS] = on }
+    }
+
+    /** When your shows were last checked for new episodes; null if never. */
+    val lastChecked: Flow<Long?> = store.data.map { it[LAST_CHECKED] }.distinctUntilChanged()
+
+    suspend fun setLastChecked(at: Long) {
+        store.edit { it[LAST_CHECKED] = at }
+    }
+
     /** The episodes in the player, in order, to put back when the app starts. */
     val queue: Flow<List<Long>> = store.data
         .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
@@ -122,6 +143,9 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         private val TRIM_SILENCE = booleanPreferencesKey("trim_silence")
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
         private val PLAYED_NEAR_END = booleanPreferencesKey("played_near_end")
+        private val MATCH_COVER_BRIGHTNESS = booleanPreferencesKey("match_cover_brightness")
+        private val ASK_BEFORE_LINKS = booleanPreferencesKey("ask_before_links")
+        private val LAST_CHECKED = longPreferencesKey("last_checked")
         private val QUEUE = stringPreferencesKey("queue")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")

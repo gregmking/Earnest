@@ -74,6 +74,7 @@ import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
+import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalNowPlaying
@@ -117,6 +118,7 @@ fun AppShell(
     LaunchedEffect(playerVm) { playerVm.connect() }
     val player by playerVm.player.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying(player)
+    val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
@@ -310,8 +312,8 @@ fun AppShell(
                     entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
-                    entry<ShowRoute> { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) }
-                    entry<EpisodeRoute> { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) }
+                    entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
+                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) } }
                     entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
                 },
@@ -331,6 +333,7 @@ fun AppShell(
                 onOpenEpisode = { id -> playerOpen = false; if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id)) },
                 onOpenShow = { id -> playerOpen = false; if (backStack.lastOrNull() != ShowRoute(id)) push(ShowRoute(id)) },
                 onScrubbing = onScrubbing,
+                covers = playerCovers,
                 modifier = modifier,
             )
         }

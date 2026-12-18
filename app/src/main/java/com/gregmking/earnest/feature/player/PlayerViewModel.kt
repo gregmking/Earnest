@@ -36,6 +36,10 @@ class PlayerViewModel @Inject constructor(
     val speed: StateFlow<Float> = settings.speed.stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val askBeforeLinks: StateFlow<Boolean> = settings.askBeforeLinks.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val sleepTimer: StateFlow<SleepTimer> = connection.sleepTimer
     fun setSleepTimer(minutes: Int) = connection.setSleepTimer(minutes)
 

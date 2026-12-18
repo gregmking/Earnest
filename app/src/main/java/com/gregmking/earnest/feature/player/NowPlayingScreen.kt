@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.player
 
+import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +72,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -85,6 +88,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -97,7 +101,8 @@ import androidx.media3.ui.compose.state.rememberSeekBackButtonState
 import androidx.media3.ui.compose.state.rememberSeekForwardButtonState
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.design.CoverTheme
-import com.gregmking.earnest.core.design.rememberCoverSeed
+import com.gregmking.earnest.core.design.isDark
+import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
@@ -131,6 +136,8 @@ fun NowPlayingScreen(
     onOpenEpisode: (Long) -> Unit,
     onOpenShow: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** The page is mostly on screen, so the system bars are drawn over it. */
+    covers: Boolean = false,
     /** A finger is on the seek bar: the page must not move until it lifts. */
     onScrubbing: (Boolean) -> Unit = {},
 ) {
@@ -138,7 +145,8 @@ fun NowPlayingScreen(
     val metadata = item.mediaMetadata
     val episodeId = item.mediaItem?.episodeId
     val artUrl = metadata.artworkUri?.toString()
-    val seed = rememberCoverSeed(artUrl)
+    val look = rememberCoverLook(artUrl)
+    val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val chapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val speed by vm.speed.collectAsStateWithLifecycle()
@@ -151,7 +159,11 @@ fun NowPlayingScreen(
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
 
-    CoverTheme(seed, spec = Motion.albumChange()) {
+    val appDark = MaterialTheme.colorScheme.isDark
+    val dark = if (matchCover) look?.dark ?: appDark else appDark
+    SystemBarIcons(lightIcons = if (covers) dark else appDark)
+
+    CoverTheme(look?.seed, dark = dark, spec = Motion.albumChange()) {
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
@@ -288,6 +300,19 @@ fun NowPlayingScreen(
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}
         }
+    }
+}
+
+/** Light or dark status and navigation bar icons while this is shown; the app's own when it leaves. */
+@Composable
+private fun SystemBarIcons(lightIcons: Boolean) {
+    val view = LocalView.current
+    val appDark = MaterialTheme.colorScheme.isDark
+    DisposableEffect(view, lightIcons, appDark) {
+        val controller = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        fun set(light: Boolean) = controller?.run { isAppearanceLightStatusBars = !light; isAppearanceLightNavigationBars = !light }
+        set(lightIcons)
+        onDispose { set(appDark) }
     }
 }
 
