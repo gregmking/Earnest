@@ -19,11 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,8 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +51,7 @@ import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.Choice
 import com.gregmking.earnest.core.ui.ConnectedChoice
+import com.gregmking.earnest.core.ui.ConnectedToggle
 import com.gregmking.earnest.core.ui.DateGroup
 import com.gregmking.earnest.core.ui.FillArtwork
 import com.gregmking.earnest.core.ui.GroupedMenu
@@ -256,43 +256,53 @@ private val FilterEmpty: @Composable () -> Unit = {
     )
 }
 
-/** Sort and grid/list, above the shows. */
+/** Sort, then grid or list, beside the count of shows. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ShowsControls(sort: ShowsSort, grid: Boolean, onSort: (ShowsSort) -> Unit, onGrid: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
     var menuOpen by remember { mutableStateOf(false) }
-    val sortLabel = when (sort) {
-        ShowsSort.Recent -> R.string.sort_recent
-        ShowsSort.Title -> R.string.sort_title
-        ShowsSort.Followed -> R.string.sort_followed
-    }
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
-            FilterChip(
-                selected = false,
-                onClick = { menuOpen = true },
-                label = { Text(stringResource(sortLabel)) },
-                leadingIcon = { Icon(painterResource(AppIcons.Sort), contentDescription = null, modifier = Modifier.size(18.dp)) },
+    val sortLabel = stringResource(
+        when (sort) {
+            ShowsSort.Recent -> R.string.sort_recent
+            ShowsSort.Title -> R.string.sort_title
+            ShowsSort.Followed -> R.string.sort_followed
+        },
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        Box {
+            ConnectedToggle(
+                stringResource(R.string.sorted_by, sortLabel),
+                checked = menuOpen,
+                onCheckedChange = { menuOpen = true },
+                index = 0,
+                count = 3,
+                icon = AppIcons.Sort,
+                iconOnly = true,
+                modifier = Modifier.semantics { role = Role.DropdownList },
             )
             GroupedMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 groups = listOf(
                     listOf(
-                        MenuAction(R.string.sort_recent, AppIcons.History) { haptics.tick(); onSort(ShowsSort.Recent) },
-                        MenuAction(R.string.sort_title, AppIcons.Sort) { haptics.tick(); onSort(ShowsSort.Title) },
-                        MenuAction(R.string.sort_followed, AppIcons.Add) { haptics.tick(); onSort(ShowsSort.Followed) },
-                    ),
+                        ShowsSort.Recent to R.string.sort_recent,
+                        ShowsSort.Title to R.string.sort_title,
+                        ShowsSort.Followed to R.string.sort_followed,
+                    ).map { (option, label) ->
+                        MenuAction(label, if (option == sort) AppIcons.Check else AppIcons.Sort) { haptics.tick(); onSort(option) }
+                    },
                 ),
             )
         }
-        IconButton(onClick = { haptics.tick(); onGrid(!grid) }, shapes = IconButtonDefaults.shapes()) {
-            Icon(
-                painterResource(if (grid) AppIcons.ViewList else AppIcons.GridView),
-                contentDescription = stringResource(if (grid) R.string.view_list else R.string.view_grid),
-            )
-        }
+        ConnectedToggle(
+            stringResource(R.string.view_grid), checked = grid, onCheckedChange = { if (!grid) { haptics.tick(); onGrid(true) } },
+            index = 1, count = 3, icon = AppIcons.GridView, iconOnly = true, modifier = Modifier.semantics { role = Role.RadioButton },
+        )
+        ConnectedToggle(
+            stringResource(R.string.view_list), checked = !grid, onCheckedChange = { if (grid) { haptics.tick(); onGrid(false) } },
+            index = 2, count = 3, icon = AppIcons.ViewList, iconOnly = true, modifier = Modifier.semantics { role = Role.RadioButton },
+        )
     }
 }
 
@@ -314,8 +324,8 @@ private fun ShowTile(summary: ShowSummary, modifier: Modifier = Modifier, onClic
             }
         }
         Column(Modifier.padding(horizontal = 4.dp)) {
-            Text(summary.show.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(showStatus(summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(summary.show.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(showStatus(summary), style = MaterialTheme.typography.bodyMedium, color = statusColor(summary), maxLines = 1)
         }
     }
 }
@@ -332,7 +342,7 @@ private fun ShowRow(summary: ShowSummary, index: Int, count: Int, modifier: Modi
             Artwork(summary.show.imageUrl, 56.dp)
             Column(Modifier.weight(1f)) {
                 Text(summary.show.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(showStatus(summary), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(showStatus(summary), style = MaterialTheme.typography.bodyMedium, color = statusColor(summary), maxLines = 1)
             }
         }
     }
@@ -345,6 +355,11 @@ private fun showStatus(summary: ShowSummary): String = when {
     summary.inProgressCount > 0 -> count(R.plurals.in_progress_count, summary.inProgressCount)
     else -> stringResource(R.string.up_to_date)
 }
+
+/** New episodes stand out in the accent color. */
+@Composable
+private fun statusColor(summary: ShowSummary) =
+    if (summary.newCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Shows a pull to refresh's problem once, in the app's snackbar. */
 @Composable
