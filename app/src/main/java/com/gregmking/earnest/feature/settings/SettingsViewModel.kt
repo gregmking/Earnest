@@ -16,6 +16,12 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsReposi
     val themeMode: StateFlow<ThemeMode> =
         settings.themeMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.System)
 
+    val keepPlaying: StateFlow<Boolean> = settings.keepPlaying.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setKeepPlaying(on: Boolean) { viewModelScope.launch { settings.setKeepPlaying(on) } }
+    fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settings.setThemeMode(mode) }
     }

@@ -44,6 +44,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -101,7 +102,7 @@ private fun feedbackUrl(): String {
     return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
 }
 
-/** Settings: your shows (import, export), Appearance and About. Playback settings join them with the player. */
+/** Settings: Playback, your shows (import, export), Appearance and About. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -113,8 +114,34 @@ fun SettingsScreen(
     val haptics = rememberHaptics()
 
     val opml = rememberOpmlActions()
+    val keepPlaying by vm.keepPlaying.collectAsStateWithLifecycle()
+    val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
 
     SubScreen(stringResource(R.string.settings), onBack) {
+        group(R.string.settings_playback)
+        item {
+            SettingRow(
+                icon = AppIcons.Replay10, title = stringResource(R.string.skip_buttons),
+                subtitle = stringResource(R.string.skip_buttons_summary), index = 0, count = 3, onClick = null,
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
+                subtitle = stringResource(R.string.trim_silence_summary), index = 1, count = 3,
+                onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
+                trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
+                subtitle = stringResource(R.string.keep_playing_summary), index = 2, count = 3,
+                onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
+                trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
+            )
+        }
+
         group(R.string.settings_your_shows)
         item {
             SettingRow(
@@ -210,11 +237,15 @@ fun SettingsScreen(
 private enum class License(val title: String, @param:RawRes val text: Int) {
     Apache("Apache License 2.0", R.raw.license_apache_2_0),
     Ofl("SIL Open Font License 1.1 (Google Sans Flex)", R.raw.license_ofl_google_sans_flex),
+    Mit("MIT License (MaterialKolor)", R.raw.license_mit_materialkolor),
 }
 
 /** Everything bundled in the app, and its license. */
 private val Libraries = listOf(
     "Android Jetpack: Compose, Material 3, Navigation 3, Lifecycle, DataStore, Room, WorkManager" to "Apache License 2.0",
+    "AndroidX Media3 (ExoPlayer, MediaSession)" to "Apache License 2.0",
+    "MaterialKolor" to "MIT License; based on Material Color Utilities, Apache License 2.0",
+    "Guava" to "Apache License 2.0",
     "OkHttp and Okio" to "Apache License 2.0",
     "Coil" to "Apache License 2.0",
     "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
