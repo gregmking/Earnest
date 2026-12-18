@@ -105,6 +105,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppShell(
+    /** Opens Now Playing each time it goes up. */
+    openNowPlaying: Int = 0,
     welcome: WelcomeViewModel = hiltViewModel(),
     playerVm: PlayerViewModel = hiltViewModel(),
 ) {
@@ -125,8 +127,6 @@ fun AppShell(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
-    // Now Playing is mostly on screen: the app underneath is hidden from TalkBack, which would
-    // otherwise wander into it.
     val resources = LocalResources.current
     val playerActions = remember(playerVm, resources) {
         PlayerActions(
@@ -150,6 +150,8 @@ fun AppShell(
         )
     }
     LaunchedEffect(openNowPlaying) { if (openNowPlaying > 0) playerOpen = true }
+    // Now Playing is mostly on screen: the app underneath is hidden from TalkBack, which would
+    // otherwise wander into it.
     var playerCovers by remember { mutableStateOf(false) }
     // Wide windows (landscape, unfolded, tablets) get a navigation rail at the side instead of
     // the bar along the bottom.
@@ -300,7 +302,8 @@ fun AppShell(
         }
     }
     // Nothing left to show: close it.
-    LaunchedEffect(nowPlaying.episodeId) { if (nowPlaying.episodeId == null) playerOpen = false }
+    // Nothing known yet (still connecting) isn't nothing playing.
+    LaunchedEffect(player, nowPlaying.episodeId) { if (player != null && nowPlaying.episodeId == null) playerOpen = false }
 
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.
