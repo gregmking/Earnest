@@ -92,7 +92,7 @@ class PodcastRepository @Inject constructor(
     suspend fun savePosition(episodeId: Long, positionMs: Long) =
         episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
 
-    suspend fun isPlayed(episodeId: Long): Boolean = episodes.episodeNow(episodeId)?.played == true
+    suspend fun episodeNow(episodeId: Long): EpisodeEntity? = episodes.episodeNow(episodeId)
 
     /** Listening to a played episode again puts it back in progress, so your place is kept. */
     suspend fun startAgain(episodeId: Long, positionMs: Long) =
