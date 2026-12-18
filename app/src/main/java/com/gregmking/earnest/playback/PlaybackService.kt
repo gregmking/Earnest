@@ -1,0 +1,298 @@
+package com.gregmking.earnest.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ListenableFuture
+import com.gregmking.earnest.MainActivity
+import com.gregmking.earnest.R
+import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.di.ApplicationScope
+import com.gregmking.earnest.settings.SettingsRepository
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import javax.inject.Inject
+
+/**
+ * Plays episodes, streamed from each show's host. The media session gives the lock screen,
+ * notification, Bluetooth, earbuds and the system's resume card the same controls as the app,
+ * with skip back 10 and forward 30 seconds in place of previous and next.
+ *
+ * Where you are in an episode is saved as it plays, so it picks up there next time, from here
+ * or from any list. An episode that plays to its end is marked played, and with Keep playing on,
+ * the next one from New follows.
+ */
+@OptIn(UnstableApi::class)
+@AndroidEntryPoint
+class PlaybackService : MediaSessionService() {
+
+    @Inject lateinit var repository: PodcastRepository
+    @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var client: OkHttpClient
+    @Inject @ApplicationScope lateinit var appScope: CoroutineScope
+
+    private val scope = MainScope()
+    private lateinit var player: ExoPlayer
+    private var session: MediaSession? = null
+
+    /** The episode loaded now, and where it was a moment ago (kept while it plays, for saving). */
+    private var currentId: Long? = null
+    private var lastPositionMs = 0L
+    private var ticking: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
+            .setWakeMode(C.WAKE_MODE_NETWORK) // streaming: keep Wi-Fi up with the screen off
+            .setSeekBackIncrementMs(SKIP_BACK_MS)
+            .setSeekForwardIncrementMs(SKIP_FORWARD_MS)
+            .build()
+        player.addListener(listener)
+
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        session = MediaSession.Builder(this, player)
+            .setCallback(Callback())
+            .setSessionActivity(open)
+            .setMediaButtonPreferences(skipButtons())
+            .build()
+
+        scope.launch { settings.speed.collect { if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it) } }
+        scope.launch { settings.trimSilence.collect { player.skipSilenceEnabled = it } }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onDestroy() {
+        // The last save goes to the app's scope: this service's is cancelled below.
+        val id = currentId
+        val position = player.currentPosition
+        if (id != null && player.playbackState != Player.STATE_ENDED && position > 0) {
+            appScope.launch { repository.savePosition(id, position) }
+        }
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    /** Stop when the app is swiped away while paused; keep playing if it's playing. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    /** Skip back 10 and forward 30 seconds, where the system's controls put previous and next. */
+    private fun skipButtons(): ImmutableList<CommandButton> = ImmutableList.of(
+        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
+            .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+            .setDisplayName(getString(R.string.skip_back))
+            .setSlots(CommandButton.SLOT_BACK)
+            .build(),
+        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_30)
+            .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+            .setDisplayName(getString(R.string.skip_forward))
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .build(),
+    )
+
+    private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
+        val first = queue.firstOrNull() ?: return
+        saveCurrent()
+        val start = startMs ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
+        player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
+        player.prepare()
+        player.play()
+    }
+
+    /** Puts the last episode back, paused where you stopped, so the mini player shows it. */
+    private suspend fun restore() {
+        if (player.mediaItemCount > 0) return
+        val id = settings.lastEpisodeId.first() ?: return
+        val episode = repository.episodesNow(listOf(id)).firstOrNull() ?: return
+        if (episode.episode.played || player.mediaItemCount > 0) return
+        player.setMediaItem(episode.toMediaItem(), episode.episode.positionMs)
+        player.prepare()
+    }
+
+    private fun saveCurrent() {
+        val id = currentId ?: return
+        val position = if (player.currentMediaItem?.episodeId == id) player.currentPosition else lastPositionMs
+        if (position <= 0) return
+        scope.launch { repository.savePosition(id, position) }
+    }
+
+    /** While playing: note the position every second and save it every 10, so little is lost. */
+    private fun whilePlaying(playing: Boolean) {
+        ticking?.cancel()
+        ticking = if (!playing) null else scope.launch {
+            var n = 0
+            while (true) {
+                delay(1_000)
+                lastPositionMs = player.currentPosition
+                if (++n % 10 == 0) saveCurrent()
+            }
+        }
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val previous = currentId
+            if (previous != null && previous != mediaItem?.episodeId) {
+                // Played to its end, or skipped from: finished, or saved where it was.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    scope.launch { repository.finish(previous) }
+                } else if (lastPositionMs > 0) {
+                    val at = lastPositionMs
+                    scope.launch { repository.savePosition(previous, at) }
+                }
+            }
+            currentId = mediaItem?.episodeId
+            lastPositionMs = player.currentPosition
+            scope.launch { settings.setLastEpisodeId(currentId) }
+            // Starting an episode puts it in History.
+            currentId?.let { id -> if (player.playWhenReady) scope.launch { repository.savePosition(id, player.currentPosition) } }
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            when (state) {
+                Player.STATE_READY -> {
+                    val id = currentId ?: return
+                    val duration = player.duration
+                    if (duration > 0) scope.launch { repository.setDurationIfMissing(id, duration) }
+                }
+                Player.STATE_ENDED -> {
+                    // The last episode in the player ended: mark it played and unload it.
+                    currentId?.let { id -> scope.launch { repository.finish(id) } }
+                    currentId = null
+                    lastPositionMs = 0
+                    player.clearMediaItems()
+                    scope.launch { settings.setLastEpisodeId(null) }
+                }
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) {
+                lastPositionMs = player.currentPosition
+                if (player.playbackState != Player.STATE_ENDED) saveCurrent()
+            }
+            whilePlaying(isPlaying)
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            // Speed set from the system controls or the app is kept for next time.
+            scope.launch { settings.setSpeed(playbackParameters.speed) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // A stream that won't load (offline, moved, host down) stops where it is, so Play
+            // can try again; the episode and its position stay.
+            Log.w(TAG, "Playback stopped", error)
+            saveCurrent()
+        }
+    }
+
+    private inner class Callback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            // Only Earnest itself gets its own commands; the system and other apps get the
+            // standard playback controls.
+            if (controller.packageName != packageName) {
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+            }
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY))
+                .add(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY))
+                .add(SessionCommand(Commands.RESTORE, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> = scope.future {
+            when (customCommand.customAction) {
+                Commands.PLAY_EPISODE -> {
+                    val id = args.getLong(Args.EPISODE_ID)
+                    val start = if (args.containsKey(Args.START_MS)) args.getLong(Args.START_MS) else null
+                    play(repository.playQueue(id, settings.keepPlaying.first()), start)
+                }
+                Commands.PLAY_NEW -> play(repository.newQueue(), null)
+                Commands.RESTORE -> restore()
+                else -> return@future SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+            }
+            SessionResult(SessionResult.RESULT_SUCCESS)
+        }
+
+        /** The system's resume card and a headset button after a restart: the last episode, where you stopped. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            val id = settings.lastEpisodeId.first() ?: throw IllegalStateException("Nothing to resume")
+            val episode = repository.episodesNow(listOf(id)).firstOrNull() ?: throw IllegalStateException("Nothing to resume")
+            MediaSession.MediaItemsWithStartPosition(listOf(episode.toMediaItem()), 0, episode.episode.positionMs)
+        }
+
+        /** Items a controller adds by id alone (as the system does) get their address and details from the database. */
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> = scope.future {
+            val byId = repository.episodesNow(mediaItems.mapNotNull { it.episodeId }).associateBy { it.episode.id }
+            mediaItems.mapNotNull { item -> item.episodeId?.let(byId::get)?.toMediaItem() }
+        }
+    }
+
+    private companion object {
+        const val TAG = "PlaybackService"
+        const val SKIP_BACK_MS = 10_000L
+        const val SKIP_FORWARD_MS = 30_000L
+        val SPEECH: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+    }
+}

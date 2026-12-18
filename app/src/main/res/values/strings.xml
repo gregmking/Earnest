@@ -41,6 +41,34 @@
     <string name="show">Show</string>
     <string name="hide">Hide</string>
 
+    <!-- Playback -->
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="playing">Playing</string>
+    <string name="skip_back">Skip back 10 seconds</string>
+    <string name="skip_forward">Skip forward 30 seconds</string>
+    <string name="next_episode">Next episode</string>
+    <string name="seek">Position</string>
+    <string name="speed">Speed</string>
+    <string name="speed_value"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×</string>
+    <string name="trim_silence">Trim silence</string>
+    <string name="trim_silence_summary">Skips long pauses in speech</string>
+    <string name="keep_playing">Keep playing</string>
+    <string name="keep_playing_summary">When an episode ends, play the next one from New</string>
+    <string name="skip_buttons">Skip buttons</string>
+    <string name="skip_buttons_summary">Back 10 seconds, forward 30 seconds</string>
+    <string name="settings_playback">Playback</string>
+    <string name="close_player">Close player</string>
+    <string name="now_playing">Now playing</string>
+    <string name="playback_failed">Couldn\'t play this episode. Check your connection and try again.</string>
+    <string name="chapters">Chapters</string>
+    <string name="show_notes">Show notes</string>
+    <string name="episode_details">Episode details</string>
+    <string name="go_to_show">Go to show</string>
+    <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>
+    <string name="episode_number">Episode <xliff:g id="episode" example="142">%1$d</xliff:g></string>
+
     <!-- Episodes -->
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>
