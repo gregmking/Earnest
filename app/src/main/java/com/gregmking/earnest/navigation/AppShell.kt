@@ -95,6 +95,7 @@ import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
+import com.gregmking.earnest.playback.episodeId
 import kotlinx.coroutines.launch
 
 /**
@@ -153,6 +154,7 @@ fun AppShell(
                     }
                 }
             },
+            positionOf = { id -> playerVm.player.value?.takeIf { it.currentMediaItem?.episodeId == id }?.currentPosition },
             openShow = { id ->
                 if (backStack.lastOrNull() != ShowRoute(id)) backStack.add(ShowRoute(id))
                 // The page opens under search, which has done its job.

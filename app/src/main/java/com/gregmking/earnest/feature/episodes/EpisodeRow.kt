@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.design.listItem
@@ -242,7 +243,7 @@ private fun timeLabel(episode: EpisodeEntity): String {
 /** How far into an episode you are; nothing for one not started, played, or of unknown length. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun EpisodeProgress(episode: EpisodeEntity, modifier: Modifier = Modifier) {
+fun EpisodeProgress(episode: EpisodeEntity, modifier: Modifier = Modifier, thickness: Dp = 4.dp) {
     if (episode.played || episode.positionMs <= 0 || episode.durationMs == null || episode.durationMs <= 0) return
     // Flat: this only shows for an episode that isn't playing, and a wave means playing.
     LinearProgressIndicator(
@@ -250,7 +251,7 @@ fun EpisodeProgress(episode: EpisodeEntity, modifier: Modifier = Modifier) {
         trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
         gapSize = 0.dp,
         drawStopIndicator = {},
-        modifier = modifier.height(4.dp),
+        modifier = modifier.height(thickness),
     )
 }
 

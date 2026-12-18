@@ -36,10 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
-import com.gregmking.earnest.core.ui.SegmentGap
-import com.gregmking.earnest.core.ui.clockTime
 import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.db.ChapterEntity
+import com.gregmking.earnest.feature.episodes.ChapterRow
 import kotlin.math.roundToInt
 
 private val Presets = listOf(0.8f, 1f, 1.2f, 1.5f, 2f)
@@ -106,7 +105,7 @@ fun SpeedSheet(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onT
 /** The episode's chapters; the one playing is marked, and tapping one plays from there. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ChaptersSheet(chapters: List<ChapterEntity>, positionMs: Long, onChapter: (ChapterEntity) -> Unit, onDismiss: () -> Unit) {
+fun ChaptersSheet(chapters: List<ChapterEntity>, positionMs: Long, playing: Boolean, onChapter: (ChapterEntity) -> Unit, onDismiss: () -> Unit) {
     val haptics = rememberHaptics()
     val current = chapters.indexOfLast { it.startMs <= positionMs }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
@@ -118,16 +117,13 @@ fun ChaptersSheet(chapters: List<ChapterEntity>, positionMs: Long, onChapter: (C
         )
         LazyColumn(state = listState, modifier = Modifier.padding(horizontal = 12.dp)) {
             itemsIndexed(chapters, key = { _, c -> c.startMs }) { i, chapter ->
-                val playing = i == current
-                SegmentedListItem(
+                ChapterRow(
+                    chapter, i, chapters.size,
+                    current = i == current,
+                    playing = playing,
+                    container = MaterialTheme.colorScheme.surfaceContainerHigh,
                     onClick = { haptics.press(); onChapter(chapter) },
-                    shapes = ListItemDefaults.segmentedShapes(i, chapters.size),
-                    colors = segmentedColors(if (playing) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh),
-                    leadingContent = { Text(clockTime(chapter.startMs), style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.padding(bottom = SegmentGap),
-                ) {
-                    Text(chapter.title, style = MaterialTheme.typography.titleMedium, color = if (playing) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
-                }
+                )
             }
         }
     }

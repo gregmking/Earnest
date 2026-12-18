@@ -280,6 +280,7 @@ fun NowPlayingScreen(
             Sheet.Chapters -> ChaptersSheet(
                 chapters = chapters,
                 positionMs = progress.currentPositionMs,
+                playing = player.playWhenReady,
                 onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
                 onDismiss = { sheet = null },
             )
