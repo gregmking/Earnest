@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -96,6 +98,7 @@ import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 /**
@@ -125,6 +128,8 @@ fun AppShell(
     val searchState = rememberSearchBarState()
     val searchField = rememberTextFieldState()
     val search = remember(searchState, searchField) { PodcastSearch(searchState, searchField) }
+    // How many pages were open when a search result was: back down to that many, the results return.
+    var resultsUnder by rememberSaveable { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
@@ -156,9 +161,13 @@ fun AppShell(
             },
             positionOf = { id -> playerVm.player.value?.takeIf { it.currentMediaItem?.episodeId == id }?.currentPosition },
             openShow = { id ->
-                if (backStack.lastOrNull() != ShowRoute(id)) backStack.add(ShowRoute(id))
-                // The page opens under search, which has done its job.
-                scope.launch { if (searchState.currentValue == SearchBarValue.Expanded) searchState.animateToCollapsed() }
+                val searching = searchState.currentValue == SearchBarValue.Expanded
+                if (backStack.lastOrNull() != ShowRoute(id)) {
+                    if (searching) resultsUnder = backStack.size
+                    backStack.add(ShowRoute(id))
+                }
+                // The page opens under search.
+                if (searching) scope.launch { searchState.animateToCollapsed() }
             },
         )
     }
@@ -181,19 +190,31 @@ fun AppShell(
     fun selectTab(tab: Tab) {
         if (backStack.lastOrNull() == tab.route) return
         haptics.tick()
+        resultsUnder = 0
+        searchField.clearText()
         backStack.clear()
         backStack.add(NewRoute)
         if (tab != Tab.New) backStack.add(tab.route)
     }
     fun push(route: NavKey) = backStack.add(route)
+    fun pushResult(route: NavKey) { resultsUnder = backStack.size; push(route) }
     // Never the last page: a second tap on a back arrow, landing before the first has finished,
     // would otherwise empty the stack, which navigation can't show.
     fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
-    fun findShow() { scope.launch { searchState.animateToExpanded() } }
+    fun findShow() { resultsUnder = 0; scope.launch { searchState.animateToExpanded() } }
 
-    // Leaving search starts the next one afresh.
+    // Leaving search starts the next one afresh, unless it was to look at a result.
     LaunchedEffect(searchState) {
-        snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed) searchField.clearText() }
+        snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed && resultsUnder == 0) searchField.clearText() }
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(searchState) {
+        snapshotFlow { resultsUnder > 0 && backStack.size <= resultsUnder }.filter { it }.collect {
+            resultsUnder = 0
+            searchState.animateToExpanded()
+            // Back to the results, not to typing.
+            keyboard?.hide()
+        }
     }
 
     CompositionLocalProvider(
@@ -298,7 +319,7 @@ fun AppShell(
         }
     }
     }
-    PodcastSearchView(onOpenShow = { push(ShowRoute(it)) }, onOpenEpisode = { push(EpisodeRoute(it)) })
+    PodcastSearchView(onOpenShow = { pushResult(ShowRoute(it)) }, onOpenEpisode = { pushResult(EpisodeRoute(it)) })
 
     // Now Playing rises over everything; a swipe down, Back or the arrow lowers it again.
     player?.let { p ->
