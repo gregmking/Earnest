@@ -67,6 +67,9 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE id = :id")
     fun episode(id: Long): Flow<EpisodeEntity?>
 
+    @Query("SELECT * FROM episodes WHERE id = :id")
+    suspend fun episodeNow(id: Long): EpisodeEntity?
+
     @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id = :id")
     fun withShow(id: Long): Flow<EpisodeWithShow?>
 

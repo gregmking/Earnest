@@ -5,10 +5,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.ChapterEntity
+import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /** The player for the whole app: the mini player, Now Playing, and Play buttons everywhere. */
 @HiltViewModel
@@ -44,7 +44,12 @@ class PlayerViewModel @Inject constructor(
 
     fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
 
-    fun setPlayed(episodeId: Long, played: Boolean) { viewModelScope.launch { repository.setPlayed(episodeId, played) } }
+    /** Marks an episode played or unplayed; [onDone] gets it as it was, for [undoPlayed]. */
+    fun setPlayed(episodeId: Long, played: Boolean, onDone: (EpisodeEntity) -> Unit) {
+        viewModelScope.launch { repository.setPlayed(episodeId, played)?.let(onDone) }
+    }
+
+    fun undoPlayed(before: EpisodeEntity) { viewModelScope.launch { repository.restoreState(before) } }
 
     /** An episode's chapters, read from its chapters file the first time. */
     fun chapters(episodeId: Long?): Flow<List<ChapterEntity>> {

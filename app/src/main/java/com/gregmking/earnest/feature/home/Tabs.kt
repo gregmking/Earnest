@@ -121,7 +121,7 @@ fun NewTab(
             else -> null
         },
     ) {
-        if (s != null) groupedEpisodes(s.episodes, onOpenEpisode, vm::setPlayed)
+        if (s != null) groupedEpisodes(s.episodes, onOpenEpisode)
     }
 }
 
@@ -204,11 +204,11 @@ fun HistoryTab(
         if (s == null) return@TabScaffold
         if (s.inProgress.isNotEmpty()) {
             sectionHeader("in-progress") { stringResource(R.string.continue_listening) }
-            episodes(s.inProgress, onOpenEpisode, vm::setPlayed)
+            episodes(s.inProgress, onOpenEpisode)
         }
         if (s.played.isNotEmpty()) {
             sectionHeader("played") { stringResource(R.string.played) }
-            episodes(s.played, onOpenEpisode, vm::setPlayed)
+            episodes(s.played, onOpenEpisode)
         }
     }
     if (confirmClear) AlertDialog(
@@ -221,22 +221,21 @@ fun HistoryTab(
 }
 
 /** Episodes under Today, Yesterday, Earlier this week and Earlier. */
-private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
+private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
     val now = System.currentTimeMillis()
     all.groupBy { dateGroup(it.episode.publishedAt, now) }.toSortedMap().forEach { (group, items) ->
         sectionHeader("group:" + group.name) { group.label() }
-        episodes(items, onOpenEpisode, onPlayed)
+        episodes(items, onOpenEpisode)
     }
 }
 
-private fun LazyListScope.episodes(items: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
+private fun LazyListScope.episodes(items: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
     itemsIndexed(items, key = { _, e -> e.episode.id }, contentType = { _, _ -> "episode" }) { i, e ->
         EpisodeRow(
             episode = e.episode,
             index = i,
             count = items.size,
             onClick = { onOpenEpisode(e.episode.id) },
-            onPlayedChange = { onPlayed(e.episode.id, it) },
             showTitle = e.showTitle,
             artUrl = e.imageUrl,
             modifier = Modifier.animateItem(),

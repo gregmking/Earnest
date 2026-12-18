@@ -160,8 +160,14 @@ class PodcastRepository @Inject constructor(
     /** Follows the show at [feedUrl], reading it first if it's new to Earnest. */
     suspend fun follow(feedUrl: String): Long = openShow(feedUrl).also { follow(it) }
 
-    suspend fun setPlayed(episodeId: Long, played: Boolean) =
-        episodes.setPlayed(episodeId, played, System.currentTimeMillis())
+    /** Marks an episode played or unplayed. Returns it as it was, for [restoreState] (Undo). */
+    suspend fun setPlayed(episodeId: Long, played: Boolean): EpisodeEntity? = db.withTransaction {
+        episodes.episodeNow(episodeId).also { episodes.setPlayed(episodeId, played, System.currentTimeMillis()) }
+    }
+
+    /** Puts your state on an episode back to what it was in [before]. */
+    suspend fun restoreState(before: EpisodeEntity) =
+        episodes.setState(before.id, before.played, before.positionMs, before.lastPlayedAt)
 
     suspend fun clearHistory() = episodes.clearHistory()
 

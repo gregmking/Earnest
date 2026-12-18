@@ -70,10 +70,6 @@ class NewViewModel @Inject constructor(private val repository: PodcastRepository
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setFilter(f: NewFilter) { filter.value = f }
-
-    fun setPlayed(episodeId: Long, played: Boolean) {
-        viewModelScope.launch { repository.setPlayed(episodeId, played) }
-    }
 }
 
 data class ShowsState(val shows: List<ShowSummary>, val sort: ShowsSort, val grid: Boolean)
@@ -106,10 +102,6 @@ class HistoryViewModel @Inject constructor(private val repository: PodcastReposi
         val (inProgress, played) = all.partition { !it.episode.played && it.episode.positionMs > 0 }
         HistoryState(inProgress, played)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    fun setPlayed(episodeId: Long, played: Boolean) {
-        viewModelScope.launch { repository.setPlayed(episodeId, played) }
-    }
 
     fun clear() { viewModelScope.launch { repository.clearHistory() } }
 }

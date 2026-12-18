@@ -100,10 +100,6 @@ class SearchViewModel @Inject constructor(
         if (follow) repository.follow(feedUrl) else repository.openShow(feedUrl).let { repository.unfollow(it) }
     }
 
-    fun setPlayed(episodeId: Long, played: Boolean) {
-        viewModelScope.launch { repository.setPlayed(episodeId, played) }
-    }
-
     private fun withBusy(feedUrl: String, block: suspend () -> Unit) {
         if (feedUrl in _busy.value) return
         _busy.update { it + feedUrl }
