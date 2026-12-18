@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
@@ -74,5 +75,23 @@ class EpisodeStateTest {
         repository.savePosition(id, 960_000)
         assertTrue(now().played)
         assertEquals(0, now().positionMs)
+    }
+
+    @Test fun `the player's length replaces the feed's`() = runBlocking {
+        repository.setDuration(id, 2_640_000)
+        assertEquals(2_640_000L, now().durationMs)
+    }
+
+    @Test fun `Shows counts only the new episodes New lists`() = runBlocking {
+        val old = now()
+        val recent = old.copy(id = 0, guid = "b", publishedAt = System.currentTimeMillis(), isNew = true)
+        db.episodes().insert(listOf(recent, old.copy(id = 0, guid = "c", isNew = true)))
+        assertEquals(1, repository.newEpisodes().first().size)
+        assertEquals(1, repository.followedShows().first().single().newCount)
+    }
+
+    @Test fun `an author who is only the title again isn't repeated`() {
+        assertEquals(null, authorIfNotTitle("The MacRumors Show ", "The MacRumors show"))
+        assertEquals("The New York Times", authorIfNotTitle("The New York Times", "Hard Fork"))
     }
 }

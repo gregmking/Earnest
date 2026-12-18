@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -148,7 +149,8 @@ fun EpisodeRow(
                             } else {
                                 PlayChip(episode, current, playing = current && nowPlaying.playing, onClick = playOrPause, modifier = Modifier.weight(1f, fill = false))
                                 // While it plays, the chip says so and Now Playing shows where.
-                                if (!(current && nowPlaying.playing)) EpisodeProgress(episode, Modifier.width(44.dp))
+                                // Large text needs the room for how much is left.
+                                if (!(current && nowPlaying.playing) && LocalDensity.current.fontScale < 1.5f) EpisodeProgress(episode, Modifier.width(44.dp))
                             }
                         }
                         IconToggleButton(
@@ -225,7 +227,7 @@ fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick
     }
 }
 
-/** "47 min", "12 min left", or "Played · 58 min"; trailers and bonuses say so. */
+/** "47 min", "12 min left", or "Played · 58 min"; trailers and bonuses say so until you start them. */
 @Composable
 private fun timeLabel(episode: EpisodeEntity): String {
     val length = episode.durationMs?.let { runningTime(it) }
@@ -235,7 +237,7 @@ private fun timeLabel(episode: EpisodeEntity): String {
             stringResource(R.string.time_left, runningTime((episode.durationMs - episode.positionMs).coerceAtLeast(0)))
         else -> length
     }
-    val kind = when (episode.type) {
+    val kind = if (!episode.played && episode.positionMs > 0) null else when (episode.type) {
         "trailer" -> stringResource(R.string.trailer)
         "bonus" -> stringResource(R.string.bonus)
         else -> null

@@ -67,6 +67,7 @@ import com.gregmking.earnest.core.ui.ConnectedButtons
 import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.MenuAction
+import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.core.ui.publishDate
 import com.gregmking.earnest.core.ui.runningTime
 import com.gregmking.earnest.data.PodcastRepository
@@ -224,7 +225,7 @@ fun EpisodeScreen(
                                     )
                                     Icon(painterResource(AppIcons.ChevronRight), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 }
-                                author?.let {
+                                authorIfNotTitle(author, e.showTitle)?.let {
                                     Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }

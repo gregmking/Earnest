@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
@@ -16,11 +17,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 /** One item of a [GroupedMenu]. */
 class MenuAction(
     @param:StringRes val label: Int,
-    @param:DrawableRes val icon: Int,
+    /** None leaves its space empty, such as beside the options that aren't chosen. */
+    @param:DrawableRes val icon: Int?,
     /** A second line under the label, such as a running timer. */
     val supporting: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit,
@@ -44,7 +47,7 @@ fun GroupedMenu(expanded: Boolean, onDismissRequest: () -> Unit, groups: List<Li
                         onClick = { onDismissRequest(); item.onClick() },
                         text = { Text(stringResource(item.label)) },
                         shape = MenuDefaults.itemShape(i, items.size).shape,
-                        leadingIcon = { Icon(painterResource(item.icon), contentDescription = null) },
+                        leadingIcon = { if (item.icon != null) Icon(painterResource(item.icon), contentDescription = null) else Spacer(Modifier.size(24.dp)) },
                         supportingText = item.supporting,
                     )
                 }

@@ -63,13 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -388,8 +387,9 @@ private fun Heading(heading: TrackHeading, onOpenShow: (Long) -> Unit, modifier:
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { heading() }
-                    .fadingEnd()
-                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = MARQUEE_DELAY_MS, repeatDelayMillis = MARQUEE_DELAY_MS),
+                    .fadingEdges()
+                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = MARQUEE_DELAY_MS, repeatDelayMillis = MARQUEE_DELAY_MS)
+                    .padding(horizontal = MARQUEE_FADE),
             )
             Text(
                 shown.show,
@@ -403,24 +403,23 @@ private fun Heading(heading: TrackHeading, onOpenShow: (Long) -> Unit, modifier:
     }
 }
 
-/** Fades the last few dp out, where a scrolling title leaves. */
-private fun Modifier.fadingEnd(): Modifier = this
+/**
+ * Fades a scrolling title out where it enters and leaves. The fades are [MARQUEE_FADE] wide and lie
+ * in the page's margins, so a title at rest isn't dimmed; it needs that much padding of its own.
+ */
+private fun Modifier.fadingEdges(): Modifier = this
+    .layout { measurable, constraints ->
+        val fade = MARQUEE_FADE.roundToPx()
+        val width = constraints.maxWidth
+        val placeable = measurable.measure(constraints.copy(minWidth = width + 2 * fade, maxWidth = width + 2 * fade))
+        layout(width, placeable.height) { placeable.place(-fade, 0) }
+    }
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val fade = MARQUEE_FADE.toPx().coerceAtMost(size.width)
-        if (fade <= 0f) return@drawWithContent
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val left = if (rtl) 0f else size.width - fade
+        val fade = MARQUEE_FADE.toPx() / size.width
         drawRect(
-            Brush.horizontalGradient(
-                0f to if (rtl) Color.Transparent else Color.Black,
-                1f to if (rtl) Color.Black else Color.Transparent,
-                startX = left,
-                endX = left + fade,
-            ),
-            topLeft = Offset(left, 0f),
-            size = Size(fade, size.height),
+            Brush.horizontalGradient(0f to Color.Transparent, fade to Color.Black, 1f - fade to Color.Black, 1f to Color.Transparent),
             blendMode = BlendMode.DstIn,
         )
     }
