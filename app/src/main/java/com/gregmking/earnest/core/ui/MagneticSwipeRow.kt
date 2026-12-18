@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -30,11 +31,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
@@ -125,6 +129,20 @@ class MagneticStackState {
 fun rememberMagneticStackState(): MagneticStackState = remember { MagneticStackState() }
 
 /**
+ * A [MagneticStackState] for each segmented group of a list split by headings (letters, discs),
+ * so a swipe in one group never tugs a row of another that happens to share its index.
+ */
+@Stable
+class MagneticStacks {
+    private val stacks = HashMap<Any, MagneticStackState>()
+
+    fun of(group: Any): MagneticStackState = stacks.getOrPut(group, ::MagneticStackState)
+}
+
+@Composable
+fun rememberMagneticStacks(): MagneticStacks = remember { MagneticStacks() }
+
+/**
  * Animated segmented shape for row [index] of [count] in [stack]. Rounds exposed inner edges
  * whenever this row or an immediate neighbour is detached by drag-reorder or magnetic swipe.
  */
@@ -146,17 +164,44 @@ fun rememberStackRowShape(stack: MagneticStackState, index: Int, count: Int): Sh
 }
 
 /**
- * Magnetic Detach swipe-to-remove wrapper for a segmented list row. Replaces standard
- * `SwipeToDismissBox` with Pixel-style magnetic pull resistance, adjacent-row coupling & recoil,
- * break-free haptic snap, and hysteresis re-attach.
+ * What swiping a row toward one side does: [removes] it (the row flies off, as in the queue), or
+ * acts on it and springs back into place (marking an episode played).
+ */
+@Immutable
+class SwipeAction(
+    @DrawableRes val icon: Int,
+    val containerColor: Color,
+    val contentColor: Color,
+    val removes: Boolean,
+    val onSwipe: () -> Unit,
+)
+
+object SwipeActions {
+    /** Takes the row out of its list: error colors, as Material keeps them for removals. */
+    @Composable
+    fun remove(@DrawableRes icon: Int, onRemove: () -> Unit) = SwipeAction(
+        icon,
+        MaterialTheme.colorScheme.errorContainer,
+        MaterialTheme.colorScheme.onErrorContainer,
+        removes = true,
+        onSwipe = onRemove,
+    )
+}
+
+/**
+ * Magnetic Detach swipe wrapper for a segmented list row. Replaces standard `SwipeToDismissBox`
+ * with Pixel-style magnetic pull resistance, adjacent-row coupling & recoil, break-free haptic
+ * snap, and hysteresis re-attach. Swiping toward the end side (right, left-to-right) does
+ * [startAction], the one revealed at the start edge; toward the start side does [endAction]. A
+ * side without an action doesn't move.
  */
 @Composable
 fun MagneticSwipeRow(
     stack: MagneticStackState,
     index: Int,
     shape: Shape,
-    @DrawableRes dismissIcon: Int,
-    onDismiss: () -> Unit,
+    startAction: SwipeAction?,
+    endAction: SwipeAction?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
@@ -171,8 +216,17 @@ fun MagneticSwipeRow(
     val reattachPx = with(density) { MagneticSwipePhysics.REATTACH_THRESHOLD.toPx() }
     val flingPx = with(density) { MagneticSwipePhysics.FLING_VELOCITY.toPx() }
     val currentIndex by rememberUpdatedState(index)
-    val currentDismiss by rememberUpdatedState(onDismiss)
+    val currentStart by rememberUpdatedState(startAction)
+    val currentEnd by rememberUpdatedState(endAction)
     val currentEnabled by rememberUpdatedState(enabled)
+    // translationX is physical: in a right-to-left layout the start edge is on the right.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    /** The action for a swipe moving the row by a translation of sign [dir]. */
+    fun actionFor(dir: Float): SwipeAction? = when {
+        dir == 0f -> null
+        (dir > 0f) != rtl -> currentStart
+        else -> currentEnd
+    }
 
     var widthPx by remember { mutableFloatStateOf(1f) }
     var rawPx by remember { mutableFloatStateOf(0f) }
@@ -207,6 +261,8 @@ fun MagneticSwipeRow(
         if (dismissing) return@rememberDraggableState
         val oldTarget = MagneticSwipePhysics.targetTranslation(rawPx, detached)
         rawPx += delta
+        // Toward a side with nothing to do, the row stays put.
+        if (actionFor(sign(rawPx)) == null) rawPx = 0f
         val nowDetached = MagneticSwipePhysics.nextDetached(detached, abs(rawPx), detachPx, reattachPx)
         val newTarget = MagneticSwipePhysics.targetTranslation(rawPx, nowDetached)
         if (nowDetached != detached) {
@@ -231,6 +287,7 @@ fun MagneticSwipeRow(
     )
     val showBackground by remember { derivedStateOf { abs(currentLiveTranslation()) > 1f } }
     val swipingLeft by remember { derivedStateOf { currentLiveTranslation() < 0f } }
+    val shown = actionFor(if (swipingLeft) -1f else 1f)
 
     Box(
         modifier
@@ -239,7 +296,7 @@ fun MagneticSwipeRow(
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
-                enabled = enabled && !dismissing && stack.reorderingIndex < 0,
+                enabled = enabled && (startAction != null || endAction != null) && !dismissing && stack.reorderingIndex < 0,
                 onDragStarted = {
                     val startOffset = settleOffset.value
                     val (initialRaw, initiallyDetached) = MagneticSwipePhysics.resumeSwipe(startOffset, detachPx)
@@ -259,23 +316,31 @@ fun MagneticSwipeRow(
                     val dir = sign(if (rawPx != 0f) rawPx else velocity)
                     val flungOut = dir != 0f && abs(velocity) > flingPx && sign(velocity) == dir
                     val flungBack = dir != 0f && abs(velocity) > flingPx && sign(velocity) != dir
-                    val canDismiss = currentEnabled && stack.reorderingIndex < 0
-                    val shouldDismiss = canDismiss && ((detached && !flungBack) || flungOut)
+                    val action = actionFor(dir)
+                    val canAct = action != null && currentEnabled && stack.reorderingIndex < 0
+                    val commit = canAct && ((detached && !flungBack) || flungOut)
                     active = false
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         snapSpring.stop()
                         snapSpring.snapTo(0f)
                         settleOffset.snapTo(currentShown)
-                        if (shouldDismiss && dir != 0f) {
+                        if (commit && !detached) haptics.detach()
+                        if (commit && action?.removes == false) {
+                            // Act, then spring home with the fling's speed, like a released switch.
+                            action.onSwipe()
+                            detached = false
+                            rawPx = 0f
+                            stack.clearSwipe(currentIndex)
+                            settleOffset.animateTo(0f, springSpec, initialVelocity = velocity)
+                        } else if (commit && action != null) {
                             dismissing = true
                             if (!detached) {
                                 detached = true
                                 stack.swipingDetached = true
-                                haptics.detach()
                             }
                             settleOffset.animateTo(dir * widthPx, dismissSpec, initialVelocity = velocity)
                             stack.clearSwipe(currentIndex)
-                            currentDismiss()
+                            action.onSwipe()
                             // If this row was legitimately removed, disposal cancels this coroutine on
                             // the next frame; if dismissal was rejected or the key was reused for a
                             // shifted item, recover cleanly instead of staying stranded off-screen.
@@ -295,22 +360,22 @@ fun MagneticSwipeRow(
                 },
             ),
     ) {
-        if (showBackground) {
+        if (showBackground && shown != null) {
             Box(
                 Modifier
                     .matchParentSize()
                     .padding(bottom = SegmentGap)
                     .graphicsLayer { alpha = (abs(currentLiveTranslation()) / (detachPx * 0.45f)).coerceIn(0f, 1f) }
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .background(shown.containerColor)
                     .padding(horizontal = 24.dp),
                 // translationX moves in physical screen coordinates, so match the physical exposed side in both LTR and RTL.
                 contentAlignment = if (swipingLeft) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft,
             ) {
                 Icon(
-                    painterResource(dismissIcon),
+                    painterResource(shown.icon),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    tint = shown.contentColor,
                     modifier = Modifier.graphicsLayer {
                         val s = iconScale.value
                         scaleX = s
