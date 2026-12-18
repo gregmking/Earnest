@@ -1,3 +1,9 @@
-<resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_name" translatable="false">Earnest</string>
+
+    <!-- Running time -->
+    <string name="running_time_minutes"><xliff:g id="minutes" example="44">%1$d</xliff:g> min</string>
+    <string name="running_time_hours"><xliff:g id="hours" example="2">%1$d</xliff:g> hr</string>
+    <string name="running_time_hours_minutes"><xliff:g id="hours" example="1">%1$d</xliff:g> hr <xliff:g id="minutes" example="32">%2$d</xliff:g> min</string>
 </resources>
