@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,7 +43,7 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.feature.search.PodcastSearchBar
 
 /** A tab's header button ("Play all", "Add show"). */
-class HeaderAction(@param:DrawableRes val icon: Int, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
+class HeaderAction(@param:DrawableRes val icon: Int, val label: String, val enabled: Boolean = true, /** Quieter, for something rarely wanted. */ val tonal: Boolean = false, val onClick: () -> Unit)
 
 /**
  * Shared frame for the tabs: pinned search bar, then a scrolling big title (with an optional
@@ -56,7 +57,7 @@ fun TabScaffold(
     contentPadding: PaddingValues,
     onSettings: () -> Unit,
     action: HeaderAction? = null,
-    /** Below the title, such as filter chips. */
+    /** Beside the count line, such as filters. */
     controls: (@Composable () -> Unit)? = null,
     /** Pull to refresh, where the tab has it. */
     refreshing: Boolean = false,
@@ -101,7 +102,7 @@ fun TabScaffold(
                             onClick = { haptics.press(); action.onClick() },
                             shapes = ButtonDefaults.shapes(),
                             enabled = action.enabled,
-                            colors = ButtonDefaults.buttonColors(
+                            colors = if (action.tonal) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
@@ -112,15 +113,22 @@ fun TabScaffold(
                             Text(action.label)
                         }
                     }
-                    if (subtitle != null) Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                    // The controls drop to a line of their own when large text leaves them no room.
+                    if (subtitle != null || controls != null) FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (subtitle != null) Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                        controls?.invoke()
+                    }
                 }
             }
-            if (controls != null) item(contentType = "controls") { controls() }
             if (empty != null) item(contentType = "empty") { empty() } else content()
         } }
         if (onRefresh != null) {
