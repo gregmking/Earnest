@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,11 +154,13 @@ fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (current && playing) {
-                NowPlayingBars(playing = true, color = content, size = 16.dp)
+                val pause = stringResource(R.string.pause)
+                NowPlayingBars(playing = true, color = content, size = 16.dp, modifier = Modifier.semantics { contentDescription = pause })
             } else {
                 Icon(
                     painterResource(if (episode.played && !current) AppIcons.Check else AppIcons.PlayArrowFilled),
-                    contentDescription = null,
+                    // Read out with the length beside it: "Play, 47 min".
+                    contentDescription = stringResource(R.string.play),
                     modifier = Modifier.size(18.dp),
                 )
             }

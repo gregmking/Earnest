@@ -1,0 +1,1 @@
+First release. Search for podcasts or add a feed, follow shows, and stream their new episodes from one list. Now Playing with colors from the artwork, chapters, playback speed, trim silence, skip 10 and 30 seconds, mark as played, keep playing, History, and OPML import and export. No accounts, no ads, no tracking.

@@ -4,7 +4,7 @@
 
 Earnest follows the shows you choose and streams their new episodes. It's built with Material 3 Expressive for Android 13+, to look and feel like one of Android's own apps, and shares its design with [Refrain](https://github.com/gregmking/Refrain).
 
-**Status:** early development.
+**Get it:** download the APK from [Releases](https://github.com/gregmking/Earnest/releases). Android 13 or newer.
 
 ## Privacy
 
@@ -20,6 +20,8 @@ podcastindex.secret=YOUR_SECRET
 ```
 
 The build also reads `PODCASTINDEX_KEY` and `PODCASTINDEX_SECRET` from the environment. Without them, everything except search still works.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests, release signing and publishing, and how the code is organized.
 
 ## License
 
