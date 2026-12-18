@@ -30,6 +30,18 @@ android {
             require(b < 100 && c < 100) { "versionName parts after the first must be under 100: $versionName" }
             a * 10000 + b * 100 + c
         }
+
+        // Podcast Index credentials for search, from local.properties (podcastindex.key and
+        // podcastindex.secret, git-ignored) or else the environment (PODCASTINDEX_KEY and
+        // PODCASTINDEX_SECRET). They're compiled into the app; without them, search says it isn't
+        // set up and everything else still works.
+        val localProps = rootProject.file("local.properties").takeIf { it.exists() }?.let { file ->
+            Properties().apply { file.inputStream().use(::load) }
+        }
+        fun credential(property: String, env: String): String =
+            (localProps?.getProperty(property) ?: providers.environmentVariable(env).orNull).orEmpty().trim()
+        buildConfigField("String", "PODCAST_INDEX_KEY", "\"${credential("podcastindex.key", "PODCASTINDEX_KEY")}\"")
+        buildConfigField("String", "PODCAST_INDEX_SECRET", "\"${credential("podcastindex.secret", "PODCASTINDEX_SECRET")}\"")
     }
 
     // Release signing. The key and its passwords live outside the repo: keystore.properties
@@ -87,7 +99,7 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true // version name for Settings › About
+        buildConfig = true // version name for Settings › About, Podcast Index credentials
     }
 }
 
