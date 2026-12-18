@@ -90,6 +90,14 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id")
     suspend fun savePosition(id: Long, positionMs: Long, now: Long)
 
+    /** Listening to a played episode again: it's in progress, from [positionMs]. */
+    @Query("UPDATE episodes SET played = 0, positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id")
+    suspend fun startAgain(id: Long, positionMs: Long, now: Long)
+
+    /** Your state on an episode, put back as it was (Undo). */
+    @Query("UPDATE episodes SET played = :played, positionMs = :positionMs, lastPlayedAt = :lastPlayedAt WHERE id = :id")
+    suspend fun setState(id: Long, played: Boolean, positionMs: Long, lastPlayedAt: Long?)
+
     /** Played to the end. */
     @Query("UPDATE episodes SET played = 1, positionMs = 0, lastPlayedAt = :now WHERE id = :id")
     suspend fun finish(id: Long, now: Long)

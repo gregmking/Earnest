@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -48,8 +49,9 @@ import okhttp3.OkHttpClient
  * with skip back and forward in place of previous and next.
  *
  * Where you are in an episode is saved as it plays, so it picks up there next time, from here
- * or from any list. An episode that plays to its end is marked played, and with Keep playing on,
- * the next one from New follows.
+ * or from any list. An episode that plays to its end (or, with that setting on, to its last
+ * minute) is marked played, and with Keep playing on, the next one from New follows. The episodes
+ * still to come are kept too, so a restart carries on where this left off.
  */
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -67,6 +69,11 @@ class PlaybackService : MediaSessionService() {
     /** The episode loaded now, and where it was a moment ago (kept while it plays, for saving). */
     private var currentId: Long? = null
     private var lastPositionMs = 0L
+    private var lastDurationMs = C.TIME_UNSET
+
+    /** Marked played for being near its end; going back from there puts it in progress again. */
+    private var nearEndId: Long? = null
+    private var playedNearEnd = true
     private var ticking: Job? = null
 
     override fun onCreate() {
@@ -94,6 +101,7 @@ class PlaybackService : MediaSessionService() {
 
         scope.launch { settings.speed.collect { if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it) } }
         scope.launch { settings.trimSilence.collect { player.skipSilenceEnabled = it } }
+        scope.launch { settings.playedNearEnd.collect { playedNearEnd = it } }
         // The skip lengths apply at once, in the app and on the system's controls.
         scope.launch {
             combine(settings.skipBackSeconds, settings.skipForwardSeconds, ::Pair).collect { (back, forward) ->
@@ -111,7 +119,7 @@ class PlaybackService : MediaSessionService() {
         val id = currentId
         val position = player.currentPosition
         if (id != null && player.playbackState != Player.STATE_ENDED && position > 0) {
-            appScope.launch { repository.savePosition(id, position) }
+            savePlace(id, position, player.duration, appScope)
         }
         session?.run {
             player.release()
@@ -162,26 +170,49 @@ class PlaybackService : MediaSessionService() {
         val first = queue.firstOrNull() ?: return
         saveCurrent()
         val start = startMs ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
+        // In progress again, so it's in the right lists and your place in it is kept.
+        if (first.episode.played) repository.startAgain(first.episode.id, start)
         player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
         player.prepare()
         player.play()
     }
 
-    /** Puts the last episode back, paused where you stopped, so the mini player shows it. */
+    /** The last episode and those after it, as they were when the app last ran; empty if there's nothing to resume. */
+    private suspend fun savedQueue(): List<EpisodeWithShow> {
+        val last = settings.lastEpisodeId.first() ?: return emptyList()
+        val saved = settings.queue.first()
+        return resumeQueue(saved, last, repository.episodesNow((saved + last).distinct()))
+    }
+
+    /** Puts the last queue back, paused where you stopped, so the mini player shows it. */
     private suspend fun restore() {
         if (player.mediaItemCount > 0) return
-        val id = settings.lastEpisodeId.first() ?: return
-        val episode = repository.episodesNow(listOf(id)).firstOrNull() ?: return
-        if (episode.episode.played || player.mediaItemCount > 0) return
-        player.setMediaItem(episode.toMediaItem(), episode.episode.positionMs)
+        val queue = savedQueue()
+        if (queue.isEmpty() || player.mediaItemCount > 0) return
+        player.setMediaItems(queue.map { it.toMediaItem() }, 0, queue.first().episode.positionMs)
         player.prepare()
     }
 
     private fun saveCurrent() {
         val id = currentId ?: return
-        val position = if (player.currentMediaItem?.episodeId == id) player.currentPosition else lastPositionMs
-        if (position <= 0) return
-        scope.launch { repository.savePosition(id, position) }
+        val here = player.currentMediaItem?.episodeId == id
+        savePlace(id, if (here) player.currentPosition else lastPositionMs, if (here) player.duration else lastDurationMs)
+    }
+
+    /** Keeps your place in an episode, or marks it played when all that's left is its last minute. */
+    private fun savePlace(id: Long, positionMs: Long, durationMs: Long, scope: CoroutineScope = this.scope) {
+        if (positionMs <= 0) return
+        when {
+            playedNearEnd && nearEnd(positionMs, durationMs) -> {
+                nearEndId = id
+                scope.launch { repository.finish(id) }
+            }
+            nearEndId == id -> {
+                nearEndId = null
+                scope.launch { repository.startAgain(id, positionMs) }
+            }
+            else -> scope.launch { repository.savePosition(id, positionMs) }
+        }
     }
 
     /** While playing: note the position every second and save it every 10, so little is lost. */
@@ -192,6 +223,7 @@ class PlaybackService : MediaSessionService() {
             while (true) {
                 delay(1_000)
                 lastPositionMs = player.currentPosition
+                lastDurationMs = player.duration
                 if (++n % 10 == 0) saveCurrent()
             }
         }
@@ -204,16 +236,22 @@ class PlaybackService : MediaSessionService() {
                 // Played to its end, or skipped from: finished, or saved where it was.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     scope.launch { repository.finish(previous) }
-                } else if (lastPositionMs > 0) {
-                    val at = lastPositionMs
-                    scope.launch { repository.savePosition(previous, at) }
+                } else {
+                    savePlace(previous, lastPositionMs, lastDurationMs)
                 }
             }
             currentId = mediaItem?.episodeId
             lastPositionMs = player.currentPosition
+            lastDurationMs = player.duration
             scope.launch { settings.setLastEpisodeId(currentId) }
             // Starting an episode puts it in History.
             currentId?.let { id -> if (player.playWhenReady) scope.launch { repository.savePosition(id, player.currentPosition) } }
+        }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+            val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }.filterNotNull()
+            scope.launch { settings.setQueue(ids) }
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -238,6 +276,7 @@ class PlaybackService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!isPlaying) {
                 lastPositionMs = player.currentPosition
+                lastDurationMs = player.duration
                 if (player.playbackState != Player.STATE_ENDED) saveCurrent()
             }
             whilePlaying(isPlaying)
@@ -292,15 +331,14 @@ class PlaybackService : MediaSessionService() {
             SessionResult(SessionResult.RESULT_SUCCESS)
         }
 
-        /** The system's resume card and a headset button after a restart: the last episode, where you stopped. */
+        /** The system's resume card and a headset button after a restart: the last queue, where you stopped. */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
-            val id = settings.lastEpisodeId.first() ?: throw IllegalStateException("Nothing to resume")
-            val episode = repository.episodesNow(listOf(id)).firstOrNull() ?: throw IllegalStateException("Nothing to resume")
-            MediaSession.MediaItemsWithStartPosition(listOf(episode.toMediaItem()), 0, episode.episode.positionMs)
+            val queue = savedQueue().ifEmpty { throw IllegalStateException("Nothing to resume") }
+            MediaSession.MediaItemsWithStartPosition(queue.map { it.toMediaItem() }, 0, queue.first().episode.positionMs)
         }
 
         /** Items a controller adds by id alone (as the system does) get their address and details from the database. */

@@ -27,6 +27,9 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsReposi
     fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipBackSeconds(seconds) } }
     fun setSkipForwardSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipForwardSeconds(seconds) } }
 
+    val playedNearEnd: StateFlow<Boolean> = settings.playedNearEnd.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    fun setPlayedNearEnd(on: Boolean) { viewModelScope.launch { settings.setPlayedNearEnd(on) } }
+
     fun setKeepPlaying(on: Boolean) { viewModelScope.launch { settings.setKeepPlaying(on) } }
     fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
 

@@ -87,6 +87,22 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         store.edit { it[KEEP_PLAYING] = on }
     }
 
+    /** An episode left in its last minute counts as played. */
+    val playedNearEnd: Flow<Boolean> = store.data.map { it[PLAYED_NEAR_END] ?: true }.distinctUntilChanged()
+
+    suspend fun setPlayedNearEnd(on: Boolean) {
+        store.edit { it[PLAYED_NEAR_END] = on }
+    }
+
+    /** The episodes in the player, in order, to put back when the app starts. */
+    val queue: Flow<List<Long>> = store.data
+        .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
+        .distinctUntilChanged()
+
+    suspend fun setQueue(ids: List<Long>) {
+        store.edit { it[QUEUE] = ids.joinToString(",") }
+    }
+
     /** The episode last in the player, to put back (paused) when the app starts. */
     val lastEpisodeId: Flow<Long?> = store.data.map { it[LAST_EPISODE] }.distinctUntilChanged()
 
@@ -105,6 +121,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         private val SPEED = floatPreferencesKey("speed")
         private val TRIM_SILENCE = booleanPreferencesKey("trim_silence")
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
+        private val PLAYED_NEAR_END = booleanPreferencesKey("played_near_end")
+        private val QUEUE = stringPreferencesKey("queue")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
         private val SHOWS_SORT = stringPreferencesKey("shows_sort")

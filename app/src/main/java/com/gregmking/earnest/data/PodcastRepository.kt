@@ -92,6 +92,10 @@ class PodcastRepository @Inject constructor(
     suspend fun savePosition(episodeId: Long, positionMs: Long) =
         episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
 
+    /** Listening to a played episode again puts it back in progress, so your place is kept. */
+    suspend fun startAgain(episodeId: Long, positionMs: Long) =
+        episodes.startAgain(episodeId, positionMs, System.currentTimeMillis())
+
     suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
 
     suspend fun setDurationIfMissing(episodeId: Long, durationMs: Long) = episodes.setDurationIfMissing(episodeId, durationMs)
