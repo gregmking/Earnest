@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -104,112 +108,142 @@ fun NowPlayingScreen(
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
-                val artSize = min(maxWidth - 48.dp, maxHeight * 0.42f).coerceAtMost(420.dp)
-                Column(
-                    Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
-                            Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player))
-                        }
-                        Text(
-                            stringResource(R.string.now_playing),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = c.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = { episodeId?.let(onOpenEpisode) },
-                            enabled = episodeId != null,
-                            shapes = IconButtonDefaults.shapes(),
-                        ) {
-                            Icon(painterResource(AppIcons.Info), contentDescription = stringResource(R.string.episode_details))
-                        }
+                // Landscape on a wide window: the cover on the left, everything else beside it.
+                val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
+                val topBar: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
+                        Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player))
                     }
-                    Spacer(Modifier.weight(0.5f))
-                    Artwork(artUrl, artSize)
-                    Spacer(Modifier.weight(0.5f))
                     Text(
-                        metadata.title?.toString().orEmpty(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        stringResource(R.string.now_playing),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = c.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().semantics { heading() },
+                        modifier = Modifier.weight(1f),
                     )
+                    IconButton(
+                        onClick = { episodeId?.let(onOpenEpisode) },
+                        enabled = episodeId != null,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(painterResource(AppIcons.Info), contentDescription = stringResource(R.string.episode_details))
+                    }
+                }
+                }
+                val details: @Composable ColumnScope.() -> Unit = {
+                Text(
+                    metadata.title?.toString().orEmpty(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() },
+                )
+                Text(
+                    metadata.artist?.toString().orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp).clickable(enabled = metadata.showId != null) { metadata.showId?.let(onOpenShow) },
+                )
+                val chapter = chapters.lastOrNull { it.startMs <= progress.currentPositionMs }
+                AnimatedVisibility(visible = chapter != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
                     Text(
-                        metadata.artist?.toString().orEmpty(),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = c.primary,
+                        chapter?.title.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp).clickable(enabled = metadata.showId != null) { metadata.showId?.let(onOpenShow) },
+                        modifier = Modifier.padding(top = 6.dp).clickable { sheet = Sheet.Chapters },
                     )
-                    val chapter = chapters.lastOrNull { it.startMs <= progress.currentPositionMs }
-                    AnimatedVisibility(visible = chapter != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-                        Text(
-                            chapter?.title.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = c.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp).clickable { sheet = Sheet.Chapters },
-                        )
+                }
+                if (failed) Text(
+                    stringResource(R.string.playback_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = c.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Spacer(Modifier.size(20.dp))
+                val duration = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L
+                WavySeekBar(
+                    progress = { if (duration > 0) progress.currentPositionMs.toFloat() / duration else 0f },
+                    playing = player.isPlaying,
+                    onSeek = { f -> if (duration > 0) player.seekTo((f * duration).toLong()) },
+                    valueText = clockTime(progress.currentPositionMs),
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Text(clockTime(progress.currentPositionMs), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    if (duration > 0) Text(
+                        "-" + clockTime((duration - progress.currentPositionMs).coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.onSurfaceVariant,
+                    )
+                }
+                Controls(player, Modifier.padding(top = 16.dp))
+                }
+                val actions: @Composable () -> Unit = {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalButton(onClick = { haptics.press(); sheet = Sheet.Speed }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(painterResource(AppIcons.Speed), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.speed_value, formatSpeed(speed)))
                     }
-                    if (failed) Text(
-                        stringResource(R.string.playback_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    Spacer(Modifier.size(20.dp))
-                    val duration = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L
-                    WavySeekBar(
-                        progress = { if (duration > 0) progress.currentPositionMs.toFloat() / duration else 0f },
-                        playing = player.isPlaying,
-                        onSeek = { f -> if (duration > 0) player.seekTo((f * duration).toLong()) },
-                        valueText = clockTime(progress.currentPositionMs),
-                    )
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(clockTime(progress.currentPositionMs), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                        Spacer(Modifier.weight(1f))
-                        if (duration > 0) Text(
-                            "-" + clockTime((duration - progress.currentPositionMs).coerceAtLeast(0)),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.onSurfaceVariant,
-                        )
-                    }
-                    Controls(player, Modifier.padding(top = 16.dp))
-                    Spacer(Modifier.weight(0.4f))
-                    Row(
-                        Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
+                    if (chapters.isNotEmpty()) FilledTonalIconButton(
+                        onClick = { haptics.press(); sheet = Sheet.Chapters },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        FilledTonalButton(onClick = { haptics.press(); sheet = Sheet.Speed }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Icon(painterResource(AppIcons.Speed), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.speed_value, formatSpeed(speed)))
-                        }
-                        if (chapters.isNotEmpty()) FilledTonalIconButton(
-                            onClick = { haptics.press(); sheet = Sheet.Chapters },
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(48.dp),
+                        Icon(painterResource(AppIcons.Chapters), contentDescription = stringResource(R.string.chapters))
+                    }
+                    val next = rememberNextButtonState(player)
+                    FilledTonalIconButton(
+                        onClick = { haptics.press(); next.onClick() },
+                        enabled = next.isEnabled,
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(painterResource(AppIcons.SkipNextFilled), contentDescription = stringResource(R.string.next_episode))
+                    }
+                }
+                }
+                if (wide) {
+                    val artSize = min(maxWidth / 2 - 48.dp, maxHeight - 48.dp).coerceAtMost(420.dp)
+                    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { Artwork(artUrl, artSize) }
+                        Spacer(Modifier.width(24.dp))
+                        Column(
+                            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(painterResource(AppIcons.Chapters), contentDescription = stringResource(R.string.chapters))
+                            topBar()
+                            Spacer(Modifier.size(8.dp))
+                            details()
+                            Spacer(Modifier.size(16.dp))
+                            actions()
                         }
-                        val next = rememberNextButtonState(player)
-                        FilledTonalIconButton(
-                            onClick = { haptics.press(); next.onClick() },
-                            enabled = next.isEnabled,
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(painterResource(AppIcons.SkipNextFilled), contentDescription = stringResource(R.string.next_episode))
-                        }
+                    }
+                } else {
+                    val artSize = min(maxWidth - 48.dp, maxHeight * 0.42f).coerceAtMost(420.dp)
+                    Column(
+                        Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        topBar()
+                        Spacer(Modifier.weight(0.5f))
+                        Artwork(artUrl, artSize)
+                        Spacer(Modifier.weight(0.5f))
+                        details()
+                        Spacer(Modifier.weight(0.4f))
+                        actions()
                     }
                 }
             }
@@ -234,6 +268,9 @@ fun NowPlayingScreen(
 }
 
 private enum class Sheet { Speed, Chapters }
+
+/** From this width, a landscape window puts the cover beside the controls. */
+private val WIDE_WINDOW = 600.dp
 
 /** Skip back 10, a big play/pause that morphs between a pill and a rounded square, skip forward 30. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
