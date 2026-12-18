@@ -1,0 +1,350 @@
+package com.gregmking.earnest.feature.settings
+
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.os.Build
+import androidx.annotation.RawRes
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gregmking.earnest.BuildConfig
+import com.gregmking.earnest.R
+import com.gregmking.earnest.core.design.ThemeMode
+import com.gregmking.earnest.core.design.listItem
+import com.gregmking.earnest.core.design.page
+import com.gregmking.earnest.core.haptics.rememberHaptics
+import com.gregmking.earnest.core.motion.Motion
+import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.SegmentGap
+import com.gregmking.earnest.core.ui.segmentShape
+import com.gregmking.earnest.core.ui.segmentedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val PRIVACY_POLICY_URL = "https://github.com/gregmking/Earnest/blob/main/PRIVACY.md"
+
+/**
+ * Space between a row's icon and its title: Material's list item spacing (12 dp), which
+ * [SegmentedListItem] uses, so the hand-built Theme row lines up with the others.
+ */
+private val LeadingGap = 12.dp
+
+/**
+ * A new GitHub issue, started with the app version, Android version and phone model, which help
+ * with most bug reports. Nothing is sent until the person posts it, and they can edit it first.
+ */
+private fun feedbackUrl(): String {
+    val body = "\n\n---\nEarnest ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}"
+    return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
+}
+
+/** Settings: Appearance and About. Playback and feed settings join them with those features. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onLicenses: () -> Unit,
+    vm: SettingsViewModel = hiltViewModel(),
+) {
+    val theme by vm.themeMode.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
+
+    SubScreen(stringResource(R.string.settings), onBack) {
+        group(R.string.settings_appearance)
+        item {
+            Surface(shape = segmentShape(0, 1), color = MaterialTheme.colorScheme.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LeadingGap)) {
+                        Icon(painterResource(AppIcons.Contrast), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.theme), style = MaterialTheme.typography.titleMedium)
+                    }
+                    // Connected button group: the chosen option morphs to a full pill and the pressed segment widens slightly.
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                        val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
+                        val sources = remember { List(modes.size) { MutableInteractionSource() } }
+                        val pressed = sources.map { it.collectIsPressedAsState().value }
+                        val anyPressed = pressed.any { it }
+                        modes.forEachIndexed { i, (mode, label) ->
+                            val weight by animateFloatAsState(
+                                1f + when { pressed[i] -> 0.08f; anyPressed -> -0.04f; else -> 0f },
+                                Motion.component(),
+                                label = "theme-w-$i",
+                            )
+                            ToggleButton(
+                                checked = theme == mode,
+                                onCheckedChange = { if (theme != mode) { haptics.tick(); vm.setThemeMode(mode) } },
+                                shapes = when (i) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                interactionSource = sources[i],
+                                // Unselected options sit on a tonal track so the group reads as one control.
+                                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                                modifier = Modifier.weight(weight).heightIn(min = 44.dp),
+                            ) {
+                                // Shrinks just enough to stay on one line at large text sizes.
+                                Text(stringResource(label), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        group(R.string.settings_about)
+        item { SettingRow(icon = AppIcons.Info, title = stringResource(R.string.version), subtitle = BuildConfig.VERSION_NAME, index = 0, count = 4, onClick = null) }
+        item {
+            val uriHandler = LocalUriHandler.current
+            SettingRow(
+                icon = AppIcons.Feedback, title = stringResource(R.string.send_feedback), subtitle = stringResource(R.string.send_feedback_summary),
+                index = 1, count = 4, onClick = { uriHandler.openSafely(feedbackUrl()) },
+                trailing = { Icon(painterResource(AppIcons.OpenInNew), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            )
+        }
+        item {
+            val uriHandler = LocalUriHandler.current
+            SettingRow(
+                icon = AppIcons.Privacy, title = stringResource(R.string.privacy_policy), subtitle = null,
+                index = 2, count = 4, onClick = { uriHandler.openSafely(PRIVACY_POLICY_URL) },
+                trailing = { Icon(painterResource(AppIcons.OpenInNew), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.Description, title = stringResource(R.string.licenses), subtitle = null,
+                index = 3, count = 4, onClick = onLicenses,
+                trailing = { Icon(painterResource(AppIcons.ChevronRight), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            )
+        }
+    }
+}
+
+/** A license whose full text ships with the app. */
+private enum class License(val title: String, @param:RawRes val text: Int) {
+    Apache("Apache License 2.0", R.raw.license_apache_2_0),
+    Ofl("SIL Open Font License 1.1 (Google Sans Flex)", R.raw.license_ofl_google_sans_flex),
+}
+
+/** Everything bundled in the app, and its license. */
+private val Libraries = listOf(
+    "Android Jetpack: Compose, Material 3, Navigation 3, Lifecycle, DataStore" to "Apache License 2.0",
+    "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
+    "Dagger and Hilt" to "Apache License 2.0",
+    "Material Symbols" to "Apache License 2.0",
+    "Google Sans Flex" to "SIL Open Font License 1.1",
+)
+
+/** Settings › Open-source licenses: what's bundled, then each license's full text. */
+@Composable
+fun LicensesScreen(onBack: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf<License?>(null) }
+    SubScreen(stringResource(R.string.licenses), onBack) {
+        itemsIndexed(Libraries) { i, (name, license) ->
+            SettingRow(icon = null, title = name, subtitle = license, index = i, count = Libraries.size, onClick = null)
+        }
+        group(R.string.license_texts)
+        License.entries.forEachIndexed { i, license ->
+            item(key = license.name) {
+                val expanded = open == license
+                val rotation by animateFloatAsState(if (expanded) 180f else 0f, Motion.component(), label = "license-chevron")
+                SettingRow(
+                    icon = null, title = license.title, subtitle = null,
+                    index = i, count = License.entries.size,
+                    onClick = { open = if (expanded) null else license },
+                    trailing = {
+                        Icon(
+                            painterResource(AppIcons.KeyboardArrowDown),
+                            contentDescription = stringResource(if (expanded) R.string.hide else R.string.show),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.rotate(rotation),
+                        )
+                    },
+                )
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically(Motion.surface()) + fadeIn(Motion.fade()),
+                    exit = shrinkVertically(Motion.surface()) + fadeOut(Motion.fade()),
+                ) {
+                    LicenseText(license)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LicenseText(license: License) {
+    val resources = LocalResources.current
+    val text by produceState("", license) {
+        value = withContext(Dispatchers.IO) {
+            // The files wrap lines at 80 columns; rewrap each paragraph to the screen instead.
+            resources.openRawResource(license.text).bufferedReader().use { it.readText() }
+                .split(Regex("\\n\\s*\\n"))
+                .joinToString("\n\n") { paragraph -> paragraph.lines().joinToString(" ") { it.trim() }.trim() }
+        }
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+    )
+}
+
+/**
+ * A settings page: a large flexible top app bar whose title collapses into the bar as the list
+ * scrolls, the way the system Settings pages do.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SubScreen(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val page = MaterialTheme.colorScheme.page
+    Box(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // Keep rows to a comfortable reading width on landscape phones and tablets.
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+            LargeFlexibleTopAppBar(
+                title = { Text(title, modifier = Modifier.semantics { heading() }) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                        Icon(painterResource(AppIcons.ArrowBack), contentDescription = stringResource(R.string.back))
+                    }
+                },
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
+                scrollBehavior = scrollBehavior,
+            )
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+private fun LazyListScope.group(@StringRes label: Int) = item {
+    Text(
+        stringResource(label),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+    )
+}
+
+/** Settings row: icon, title, subtitle, optional trailing control. */
+@Composable
+private fun SettingRow(
+    icon: Int?,
+    title: String,
+    subtitle: String?,
+    index: Int,
+    count: Int,
+    onClick: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val colors = segmentedColors()
+    val modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)
+    // No tint: the list item's leading slot gives icons Material's default, onSurfaceVariant.
+    val leading: (@Composable () -> Unit)? = icon?.let { { Icon(painterResource(it), contentDescription = null) } }
+    val supporting: (@Composable () -> Unit)? = subtitle?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+    val headline: @Composable () -> Unit = { Text(title, style = MaterialTheme.typography.titleMedium) }
+    if (onClick != null) {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            colors = colors,
+            modifier = modifier,
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = trailing,
+            content = headline,
+        )
+    } else {
+        SegmentedListItem(
+            shapes = shapes,
+            colors = colors,
+            modifier = modifier,
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = trailing,
+            content = headline,
+        )
+    }
+}
+
+/** Opens a link, or does nothing when no app can (a work profile without a browser). */
+private fun UriHandler.openSafely(uri: String) {
+    try { openUri(uri) } catch (_: IllegalArgumentException) { } catch (_: ActivityNotFoundException) { }
+}

@@ -1,0 +1,206 @@
+package com.gregmking.earnest.navigation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.window.core.layout.WindowSizeClass
+import com.gregmking.earnest.core.design.page
+import com.gregmking.earnest.core.haptics.rememberHaptics
+import com.gregmking.earnest.core.motion.Motion
+import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
+import com.gregmking.earnest.core.ui.FitText
+import com.gregmking.earnest.feature.home.HistoryTab
+import com.gregmking.earnest.feature.home.NewTab
+import com.gregmking.earnest.feature.home.ShowsTab
+import com.gregmking.earnest.feature.search.LocalPodcastSearch
+import com.gregmking.earnest.feature.search.PodcastSearch
+import com.gregmking.earnest.feature.search.PodcastSearchView
+import com.gregmking.earnest.feature.settings.LicensesScreen
+import com.gregmking.earnest.feature.settings.SettingsScreen
+import kotlinx.coroutines.launch
+
+/**
+ * The app frame: tabs in a bottom bar (or a rail on wide windows), the shared search, page
+ * transitions with predictive back, and edge-to-edge content. The mini player and Now Playing
+ * join it with playback.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppShell() {
+    val backStack = rememberNavBackStack(NewRoute)
+    val current = backStack.lastOrNull()
+    // The newest tab root in the stack is the selected tab.
+    val currentTab = backStack.asReversed().firstNotNullOfOrNull { key -> Tab.entries.firstOrNull { it.route == key } }
+        ?: Tab.New
+    // The bar stays on tabs and their pages; full-screen pages (Settings) hide it.
+    val showNav = current !is SettingsRoute && current !is LicensesRoute
+    val searchState = rememberSearchBarState()
+    val searchField = rememberTextFieldState()
+    val search = remember(searchState, searchField) { PodcastSearch(searchState, searchField) }
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
+    // Wide windows (landscape, unfolded, tablets) get a navigation rail at the side instead of
+    // the bar along the bottom.
+    val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+
+    // Page transitions: forward pages fade and grow in, back pages shrink away; during a
+    // predictive back swipe the page follows the gesture.
+    // Effects springs only: a page scaling with overshoot reads as a bounce, not a fade-through.
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    // Like Google's own apps: New is the start destination, so back from another tab returns to
+    // New before leaving the app.
+    fun selectTab(tab: Tab) {
+        if (backStack.lastOrNull() == tab.route) return
+        haptics.tick()
+        backStack.clear()
+        backStack.add(NewRoute)
+        if (tab != Tab.New) backStack.add(tab.route)
+    }
+    fun push(route: NavKey) = backStack.add(route)
+    // Never the last page: a second tap on a back arrow, landing before the first has finished,
+    // would otherwise empty the stack, which navigation can't show.
+    fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+    fun findShow() { scope.launch { searchState.animateToExpanded() } }
+
+    // Leaving search starts the next one afresh.
+    LaunchedEffect(searchState) {
+        snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed) searchField.clearText() }
+    }
+
+    CompositionLocalProvider(LocalPodcastSearch provides search) {
+    // Surface provides the page color and the matching content color for everything below.
+    Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = wide && showNav,
+            enter = expandHorizontally(Motion.surface()),
+            exit = shrinkHorizontally(Motion.surface()),
+        ) {
+            WideNavigationRail(
+                colors = WideNavigationRailDefaults.colors(containerColor = MaterialTheme.colorScheme.page),
+                arrangement = Arrangement.Center,
+            ) {
+                Tab.entries.forEach { tab ->
+                    val selected = tab == currentTab
+                    WideNavigationRailItem(
+                        selected = selected,
+                        onClick = { selectTab(tab) },
+                        icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
+                        label = { FitText(stringResource(tab.label)) },
+                        railExpanded = false,
+                    )
+                }
+            }
+        }
+        // System bars + display cutouts without IME, so a keyboard doesn't push the bar up.
+        val barInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.page,
+            // Include display cutouts in horizontal padding so pages clear the camera in landscape.
+            contentWindowInsets = barInsets,
+            // The rail already keeps clear of the side the system bars or cutout are on.
+            modifier = if (wide && showNav) Modifier.consumeWindowInsets(barInsets.only(WindowInsetsSides.Start)) else Modifier,
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = showNav && !wide,
+                    enter = expandVertically(Motion.surface()),
+                    exit = shrinkVertically(Motion.surface()),
+                ) {
+                    ShortNavigationBar {
+                        Tab.entries.forEach { tab ->
+                            val selected = tab == currentTab
+                            ShortNavigationBarItem(
+                                selected = selected,
+                                onClick = { selectTab(tab) },
+                                icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
+                                label = { FitText(stringResource(tab.label)) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            NavDisplay(
+                backStack = backStack,
+                onBack = { pop() },
+                transitionSpec = {
+                    (fadeIn(effects) + scaleIn(effects, initialScale = 0.96f)) togetherWith ExitTransition.None
+                },
+                popTransitionSpec = {
+                    fadeIn(effects) togetherWith scaleOut(effects, targetScale = 0.96f)
+                },
+                // Android's predictive back design guidance for full-screen pages; see Motion.PredictiveBack.
+                predictivePopTransitionSpec = { _ ->
+                    val back = Motion.PredictiveBack
+                    (fadeIn(back.fadeIn()) + scaleIn(back.scale(), initialScale = back.ENTER_SCALE)) togetherWith
+                        scaleOut(back.scale(), targetScale = back.EXIT_SCALE)
+                },
+                // The leaving page's fade lives here, so it can let touches through once faded.
+                entryDecorators = listOf(
+                    rememberExitFadeNavEntryDecorator(fastEffects, Motion.PredictiveBack.fadeOut()),
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                entryProvider = entryProvider {
+                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
+                    entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
+                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }) }
+                    entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
+                    entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
+                },
+            )
+        }
+    }
+    }
+    PodcastSearchView()
+    }
+}
