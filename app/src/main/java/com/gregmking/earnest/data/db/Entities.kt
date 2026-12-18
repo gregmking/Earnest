@@ -1,0 +1,108 @@
+package com.gregmking.earnest.data.db
+
+import androidx.room.ColumnInfo
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * A show Earnest knows about: one you follow, or one you opened from search to look at. Its
+ * details come from its feed and are replaced on each refresh.
+ */
+@Entity(tableName = "shows", indices = [Index(value = ["feedUrl"], unique = true)])
+data class ShowEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val feedUrl: String,
+    val title: String,
+    val author: String?,
+    val description: String?,
+    val imageUrl: String?,
+    val link: String?,
+    /** Top-level categories, one per line. */
+    val categories: String,
+    val followed: Boolean,
+    /** When you followed it; kept after unfollowing, for ordering if you follow again. */
+    val followedAt: Long?,
+    /** The feed's HTTP validators, so an unchanged feed isn't downloaded again. */
+    val etag: String?,
+    val lastModified: String?,
+    /** When the feed was last read successfully. */
+    val refreshedAt: Long,
+) {
+    val categoryList: List<String> get() = categories.lines().filter { it.isNotBlank() }
+}
+
+/**
+ * An episode of a show. Feed details are replaced on each refresh; [isNew], [played], [positionMs]
+ * and [lastPlayedAt] are yours and survive it.
+ */
+@Entity(
+    tableName = "episodes",
+    foreignKeys = [ForeignKey(ShowEntity::class, ["id"], ["showId"], onDelete = ForeignKey.CASCADE)],
+    indices = [
+        Index(value = ["showId", "guid"], unique = true),
+        Index(value = ["isNew", "publishedAt"]),
+        Index(value = ["lastPlayedAt"]),
+    ],
+)
+data class EpisodeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val showId: Long,
+    val guid: String,
+    val title: String,
+    val description: String?,
+    val publishedAt: Long,
+    val durationMs: Long?,
+    val audioUrl: String,
+    val audioType: String?,
+    val audioBytes: Long?,
+    val imageUrl: String?,
+    val link: String?,
+    val season: Int?,
+    val number: Int?,
+    val type: String?,
+    val chaptersUrl: String?,
+    /** In the New tab: the newest episode when you follow a show, and each one that arrives after. */
+    val isNew: Boolean = false,
+    val played: Boolean = false,
+    /** Where you stopped; 0 when not started or played. */
+    val positionMs: Long = 0,
+    /** When you last listened, for History; null if never. */
+    val lastPlayedAt: Long? = null,
+)
+
+/** A chapter of an episode, from its feed or its chapters file. */
+@Entity(
+    tableName = "chapters",
+    primaryKeys = ["episodeId", "startMs"],
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class ChapterEntity(
+    val episodeId: Long,
+    val startMs: Long,
+    val title: String,
+    val url: String?,
+    val imageUrl: String?,
+)
+
+/** A followed show with what's waiting in it, for the Shows tab. */
+data class ShowSummary(
+    @Embedded val show: ShowEntity,
+    val newCount: Int,
+    val inProgressCount: Int,
+    val episodeCount: Int,
+    /** The newest episode's publish time, for "Recently updated" order. */
+    val latestAt: Long?,
+)
+
+/** An episode with the show it belongs to, for lists that mix shows (New, History, search). */
+data class EpisodeWithShow(
+    @Embedded val episode: EpisodeEntity,
+    @ColumnInfo(name = "showTitle") val showTitle: String,
+    @ColumnInfo(name = "showImageUrl") val showImageUrl: String?,
+) {
+    /** The episode's own artwork when it has one, else the show's. */
+    val imageUrl: String? get() = episode.imageUrl ?: showImageUrl
+}

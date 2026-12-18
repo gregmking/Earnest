@@ -1,0 +1,135 @@
+package com.gregmking.earnest.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ShowDao {
+    @Query(
+        """
+        SELECT s.*,
+            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0) AS newCount,
+            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.positionMs > 0 AND e.played = 0) AS inProgressCount,
+            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id) AS episodeCount,
+            (SELECT MAX(e.publishedAt) FROM episodes e WHERE e.showId = s.id) AS latestAt
+        FROM shows s WHERE s.followed = 1
+        """,
+    )
+    fun followed(): Flow<List<ShowSummary>>
+
+    @Query("SELECT * FROM shows WHERE followed = 1")
+    suspend fun followedNow(): List<ShowEntity>
+
+    @Query("SELECT * FROM shows WHERE id = :id")
+    fun show(id: Long): Flow<ShowEntity?>
+
+    @Query("SELECT * FROM shows WHERE id = :id")
+    suspend fun showNow(id: Long): ShowEntity?
+
+    @Query("SELECT * FROM shows WHERE feedUrl = :feedUrl")
+    suspend fun byFeedUrl(feedUrl: String): ShowEntity?
+
+    @Query("SELECT feedUrl FROM shows WHERE followed = 1")
+    fun followedFeedUrls(): Flow<List<String>>
+
+    @Insert
+    suspend fun insert(show: ShowEntity): Long
+
+    @Update
+    suspend fun update(show: ShowEntity)
+
+    @Query("UPDATE shows SET followed = :followed, followedAt = CASE WHEN :followed THEN :now ELSE followedAt END WHERE id = :id")
+    suspend fun setFollowed(id: Long, followed: Boolean, now: Long)
+
+    /** Shows you looked at but never followed or played, so they don't pile up. */
+    @Query(
+        """
+        DELETE FROM shows WHERE followed = 0 AND refreshedAt < :before
+            AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.showId = shows.id AND (e.lastPlayedAt IS NOT NULL OR e.played = 1))
+        """,
+    )
+    suspend fun deleteUnused(before: Long)
+}
+
+@Dao
+interface EpisodeDao {
+    @Query("SELECT * FROM episodes WHERE showId = :showId ORDER BY publishedAt DESC, id DESC")
+    fun forShow(showId: Long): Flow<List<EpisodeEntity>>
+
+    @Query("SELECT * FROM episodes WHERE showId = :showId")
+    suspend fun forShowNow(showId: Long): List<EpisodeEntity>
+
+    @Query("SELECT * FROM episodes WHERE id = :id")
+    fun episode(id: Long): Flow<EpisodeEntity?>
+
+    /** The New tab: new episodes of followed shows published since [since], newest first. */
+    @Query(
+        """
+        SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId
+        WHERE s.followed = 1 AND e.isNew = 1 AND e.publishedAt >= :since
+        ORDER BY e.publishedAt DESC, e.id DESC
+        """,
+    )
+    fun newEpisodes(since: Long): Flow<List<EpisodeWithShow>>
+
+    /** History: everything you've listened to, most recent first. */
+    @Query(
+        """
+        SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId
+        WHERE e.lastPlayedAt IS NOT NULL OR e.played = 1
+        ORDER BY e.lastPlayedAt DESC, e.publishedAt DESC
+        """,
+    )
+    fun history(): Flow<List<EpisodeWithShow>>
+
+    /** Episodes of followed shows whose titles contain [query], for search's "In your shows". */
+    @Query(
+        """
+        SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId
+        WHERE s.followed = 1 AND e.title LIKE '%' || :query || '%' ESCAPE '\'
+        ORDER BY e.publishedAt DESC LIMIT 20
+        """,
+    )
+    suspend fun search(query: String): List<EpisodeWithShow>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(episodes: List<EpisodeEntity>): List<Long>
+
+    @Update
+    suspend fun update(episodes: List<EpisodeEntity>)
+
+    @Query("DELETE FROM episodes WHERE id IN (:ids)")
+    suspend fun delete(ids: List<Long>)
+
+    @Query("UPDATE episodes SET played = :played, positionMs = 0, lastPlayedAt = CASE WHEN :played THEN :now ELSE lastPlayedAt END WHERE id = :id")
+    suspend fun setPlayed(id: Long, played: Boolean, now: Long)
+
+    @Query("UPDATE episodes SET played = 1, positionMs = 0 WHERE id IN (:ids)")
+    suspend fun markPlayed(ids: List<Long>)
+
+    @Query("UPDATE episodes SET lastPlayedAt = NULL WHERE lastPlayedAt IS NOT NULL")
+    suspend fun clearHistory()
+}
+
+@Dao
+interface ChapterDao {
+    @Query("SELECT * FROM chapters WHERE episodeId = :episodeId ORDER BY startMs")
+    fun forEpisode(episodeId: Long): Flow<List<ChapterEntity>>
+
+    @Query("DELETE FROM chapters WHERE episodeId = :episodeId")
+    suspend fun clear(episodeId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(chapters: List<ChapterEntity>)
+
+    @Transaction
+    suspend fun replace(episodeId: Long, chapters: List<ChapterEntity>) {
+        clear(episodeId)
+        insert(chapters)
+    }
+}
