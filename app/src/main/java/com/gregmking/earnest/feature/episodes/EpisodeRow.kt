@@ -1,18 +1,22 @@
 package com.gregmking.earnest.feature.episodes
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,9 +25,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -37,103 +44,152 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.core.ui.MagneticStackState
+import com.gregmking.earnest.core.ui.MagneticSwipeRow
+import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.NowPlayingBars
 import com.gregmking.earnest.core.ui.SegmentGap
+import com.gregmking.earnest.core.ui.SwipeAction
 import com.gregmking.earnest.core.ui.publishDate
+import com.gregmking.earnest.core.ui.rememberStackRowShape
 import com.gregmking.earnest.core.ui.runningTime
-import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 
 /**
- * One episode in a segmented list: artwork (in lists that mix shows), a line naming the show
- * and date, the title, and a play button showing how long it is or how much is left. The check
- * button marks it played. Tapping the row opens [onClick], the episode's page.
+ * One episode in a segmented list: artwork (in lists that mix shows), a line naming the show or
+ * the date, the title, and a play button showing how long it is or how much is left, with Mark
+ * played and a menu beside it. Tapping the row opens [onClick], the episode's page; holding it
+ * opens the menu; swiping it either way marks it played, or unplayed again.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EpisodeRow(
-    episode: EpisodeEntity,
+    item: EpisodeWithShow,
     index: Int,
     count: Int,
+    stack: MagneticStackState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The show's name, in lists that mix shows; the date alone otherwise. */
-    showTitle: String? = null,
-    artUrl: String? = null,
+    /** The list has episodes of several shows, so each row says whose it is. */
+    showsShow: Boolean = true,
+    /** False under a heading that already gives the day. */
+    showsDate: Boolean = true,
 ) {
+    val episode = item.episode
     val nowPlaying = LocalNowPlaying.current
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
+    val context = LocalContext.current
     val c = MaterialTheme.colorScheme
+    val current = nowPlaying.isCurrent(episode.id)
     val titleColor by animateColorAsState(if (episode.played) c.onSurfaceVariant else c.onSurface, Motion.fade(), label = "episode-title")
-    val date = publishDate(episode.publishedAt)
+    val showColor by animateColorAsState(if (episode.played || !showsShow) c.onSurfaceVariant else c.primary, Motion.fade(), label = "episode-show")
+    val date = if (showsDate) publishDate(episode.publishedAt) else ""
     val overline = when {
-        showTitle != null && date.isNotEmpty() -> stringResource(R.string.show_and_date, showTitle, date)
-        showTitle != null -> showTitle
+        showsShow && date.isNotEmpty() -> stringResource(R.string.show_and_date, item.showTitle, date)
+        showsShow -> item.showTitle
         else -> date
     }
-    Surface(
-        shape = segmentShape(index, count),
-        color = c.listItem,
-        modifier = modifier.fillMaxWidth().padding(bottom = SegmentGap),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .heightIn(min = 72.dp)
-                .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (showTitle != null) Artwork(artUrl, 56.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (overline.isNotEmpty()) Text(
-                    overline,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    episode.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = titleColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                PlayChip(
-                    episode = episode,
-                    current = nowPlaying.isCurrent(episode.id),
-                    playing = nowPlaying.isCurrent(episode.id) && nowPlaying.playing,
-                    onClick = {
-                        haptics.press()
-                        if (nowPlaying.isCurrent(episode.id)) actions.togglePause() else actions.play(episode.id, null)
-                    },
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            IconToggleButton(
-                checked = episode.played,
-                onCheckedChange = { haptics.toggle(it); actions.setPlayed(episode.id, it) },
-                shapes = IconButtonDefaults.toggleableShapes(),
+    var menuOpen by remember { mutableStateOf(false) }
+    val playOrPause = {
+        haptics.press()
+        if (current) actions.togglePause() else actions.play(episode.id, null)
+    }
+    val markPlayed = SwipeAction(
+        if (episode.played) AppIcons.CheckCircle else AppIcons.CheckCircleFilled,
+        c.primary,
+        c.onPrimary,
+        removes = false,
+    ) { actions.setPlayed(episode.id, !episode.played) }
+    val shape = rememberStackRowShape(stack, index, count)
+    MagneticSwipeRow(stack, index, shape, startAction = markPlayed, endAction = markPlayed, modifier = modifier) {
+        Surface(shape = shape, color = c.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClickLabel = stringResource(R.string.more_options),
+                        onLongClick = { menuOpen = true },
+                    )
+                    .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Icon(
-                    painterResource(if (episode.played) AppIcons.CheckCircleFilled else AppIcons.CheckCircle),
-                    contentDescription = stringResource(if (episode.played) R.string.mark_unplayed else R.string.mark_played),
-                    tint = if (episode.played) c.primary else c.onSurfaceVariant,
-                )
+                if (showsShow) Artwork(item.imageUrl, 56.dp)
+                Column(Modifier.weight(1f)) {
+                    if (overline.isNotEmpty()) Text(
+                        overline,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = showColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                    Text(
+                        episode.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = titleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp, end = 10.dp),
+                    )
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (episode.played && !current) {
+                                EpisodeMeta(episode)
+                            } else {
+                                PlayChip(episode, current, playing = current && nowPlaying.playing, onClick = playOrPause, modifier = Modifier.weight(1f, fill = false))
+                                // While it plays, the chip says so and Now Playing shows where.
+                                if (!(current && nowPlaying.playing)) EpisodeProgress(episode, Modifier.width(44.dp))
+                            }
+                        }
+                        IconToggleButton(
+                            checked = episode.played,
+                            onCheckedChange = { haptics.toggle(it); actions.setPlayed(episode.id, it) },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                        ) {
+                            Icon(
+                                painterResource(if (episode.played) AppIcons.CheckCircleFilled else AppIcons.CheckCircle),
+                                contentDescription = stringResource(if (episode.played) R.string.mark_unplayed else R.string.mark_played),
+                                tint = if (episode.played) c.primary else c.onSurfaceVariant,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes()) {
+                                Icon(painterResource(AppIcons.MoreVert), contentDescription = stringResource(R.string.more_options), tint = c.onSurfaceVariant)
+                            }
+                            GroupedMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                                groups = listOf(
+                                    listOfNotNull(
+                                        if (current && nowPlaying.playing) MenuAction(R.string.pause, AppIcons.PauseFilled, onClick = playOrPause)
+                                        else MenuAction(R.string.play, AppIcons.PlayArrowFilled, onClick = playOrPause),
+                                        MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episode.id) }.takeIf { !current },
+                                        MenuAction(
+                                            if (episode.played) R.string.mark_unplayed else R.string.mark_played,
+                                            if (episode.played) AppIcons.CheckCircle else AppIcons.CheckCircleFilled,
+                                        ) { haptics.toggle(!episode.played); actions.setPlayed(episode.id, !episode.played) },
+                                    ),
+                                    listOfNotNull(
+                                        MenuAction(R.string.go_to_show, AppIcons.Podcasts) { actions.openShow(episode.showId) }.takeIf { showsShow },
+                                        MenuAction(R.string.share, AppIcons.Share) { context.startActivity(shareIntent(item)) },
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/**
- * The button under an episode's title: play (or pause, for the one playing) with how long it is,
- * how much is left, or that it's played.
- */
+/** The button under an episode's title: play (or pause, for the one playing) with how long it is or how much is left. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -142,48 +198,37 @@ fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick
     val content by animateColorAsState(if (current) c.onPrimary else c.onSecondaryContainer, Motion.fade(), label = "chip-content")
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = CircleShape,
         color = container,
         contentColor = content,
-        modifier = modifier.heightIn(min = 32.dp),
+        modifier = modifier,
     ) {
         Row(
-            Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.heightIn(min = 36.dp).padding(start = 10.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (current && playing) {
+            if (playing) {
                 val pause = stringResource(R.string.pause)
                 NowPlayingBars(playing = true, color = content, size = 16.dp, modifier = Modifier.semantics { contentDescription = pause })
             } else {
-                Icon(
-                    painterResource(if (episode.played && !current) AppIcons.Check else AppIcons.PlayArrowFilled),
-                    // Read out with the length beside it: "Play, 47 min".
-                    contentDescription = stringResource(R.string.play),
-                    modifier = Modifier.size(18.dp),
-                )
+                // Read out with the length beside it: "Play, 47 min".
+                Icon(painterResource(AppIcons.PlayArrowFilled), contentDescription = stringResource(R.string.play), modifier = Modifier.size(20.dp))
             }
-            EpisodeMeta(episode, showIcon = false, color = content, label = if (current && playing) stringResource(R.string.playing) else null)
+            val text = if (playing) stringResource(R.string.playing) else timeLabel(episode)
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** "47 min", "12 min left" with a progress bar, or "Played · 58 min"; trailers and bonuses say so. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** "47 min", "12 min left", or "Played · 58 min"; trailers and bonuses say so. */
 @Composable
-fun EpisodeMeta(
-    episode: EpisodeEntity,
-    modifier: Modifier = Modifier,
-    showIcon: Boolean = true,
-    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    /** Replaces the usual text, such as "Playing". */
-    label: String? = null,
-) {
+private fun timeLabel(episode: EpisodeEntity): String {
     val length = episode.durationMs?.let { runningTime(it) }
-    val started = !episode.played && episode.positionMs > 0
-    val timeLabel = when {
+    val time = when {
         episode.played -> length?.let { stringResource(R.string.played_length, it) } ?: stringResource(R.string.played)
-        started && episode.durationMs != null -> stringResource(R.string.time_left, runningTime((episode.durationMs - episode.positionMs).coerceAtLeast(0)))
+        episode.positionMs > 0 && episode.durationMs != null ->
+            stringResource(R.string.time_left, runningTime((episode.durationMs - episode.positionMs).coerceAtLeast(0)))
         else -> length
     }
     val kind = when (episode.type) {
@@ -191,22 +236,33 @@ fun EpisodeMeta(
         "bonus" -> stringResource(R.string.bonus)
         else -> null
     }
-    val text = label ?: listOfNotNull(kind, timeLabel).joinToString(" · ")
-    if (text.isEmpty() && !started) return
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (showIcon && episode.played) Icon(painterResource(AppIcons.Check), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-        if (started && label == null && episode.durationMs != null) {
-            // Flat: this only shows for an episode that isn't playing, and a wave means playing.
-            LinearProgressIndicator(
-                progress = { (episode.positionMs.toFloat() / episode.durationMs).coerceIn(0f, 1f) },
-                color = color,
-                trackColor = color.copy(alpha = 0.3f),
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-                modifier = Modifier.size(width = 44.dp, height = 4.dp),
-            )
-        }
-        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+    return listOfNotNull(kind, time).joinToString(" · ")
+}
+
+/** How far into an episode you are; nothing for one not started, played, or of unknown length. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun EpisodeProgress(episode: EpisodeEntity, modifier: Modifier = Modifier) {
+    if (episode.played || episode.positionMs <= 0 || episode.durationMs == null || episode.durationMs <= 0) return
+    // Flat: this only shows for an episode that isn't playing, and a wave means playing.
+    LinearProgressIndicator(
+        progress = { (episode.positionMs.toFloat() / episode.durationMs).coerceIn(0f, 1f) },
+        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+        modifier = modifier.height(4.dp),
+    )
+}
+
+/** An episode's length or status as plain text, such as "Played · 49 min" with a check. */
+@Composable
+fun EpisodeMeta(episode: EpisodeEntity, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val text = timeLabel(episode)
+    if (text.isEmpty()) return
+    Row(modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (episode.played) Icon(painterResource(AppIcons.Check), contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

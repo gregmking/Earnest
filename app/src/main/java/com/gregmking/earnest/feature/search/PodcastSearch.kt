@@ -7,44 +7,44 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
-import androidx.compose.material3.Text
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -57,21 +57,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gregmking.earnest.R
+import com.gregmking.earnest.core.design.listItem
+import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.MagneticStackState
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.count
+import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.core.ui.segmentShape
-import com.gregmking.earnest.core.design.listItem
-import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.search.SearchResult
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 import com.gregmking.earnest.feature.episodes.sectionHeader
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 /**
@@ -117,6 +119,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
     val busy by vm.busy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val stack = rememberMagneticStackState()
     var problem by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(search.field) {
@@ -170,14 +173,14 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     } else if (s.feedUrl == null) item(key = "none") {
                         Notice(stringResource(R.string.search_no_results, s.query))
                     }
-                    yourEpisodes(s.episodes, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
                 is SearchState.Failed -> {
                     s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
                     if (s.feedUrl == null) item(key = "failed") {
                         Notice(stringResource(if (s.reason == SearchState.Reason.NotConfigured) R.string.search_not_configured else R.string.search_failed))
                     }
-                    yourEpisodes(s.episodes, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
             }
             item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
@@ -203,16 +206,11 @@ private fun LazyListScope.addByUrl(url: String, busy: Boolean, onClick: () -> Un
     }
 }
 
-private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
+private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, stack: MagneticStackState, onOpenEpisode: (Long) -> Unit) {
     if (episodes.isEmpty()) return
     sectionHeader("episodes-header") { stringResource(R.string.search_your_episodes) }
     itemsIndexed(episodes, key = { _, e -> "episode:" + e.episode.id }) { i, e ->
-        EpisodeRow(
-            episode = e.episode, index = i, count = episodes.size,
-            onClick = { onOpenEpisode(e.episode.id) },
-            showTitle = e.showTitle, artUrl = e.imageUrl,
-            modifier = Modifier.animateItem(),
-        )
+        EpisodeRow(e, i, episodes.size, stack, onClick = { onOpenEpisode(e.episode.id) }, modifier = Modifier.animateItem())
     }
 }
 

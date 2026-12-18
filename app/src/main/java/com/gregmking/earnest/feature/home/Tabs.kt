@@ -1,7 +1,7 @@
 package com.gregmking.earnest.feature.home
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -29,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,9 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -52,15 +50,21 @@ import com.gregmking.earnest.core.design.listItem
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.Choice
+import com.gregmking.earnest.core.ui.ConnectedChoice
+import com.gregmking.earnest.core.ui.DateGroup
 import com.gregmking.earnest.core.ui.FillArtwork
 import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
+import com.gregmking.earnest.core.ui.MagneticStackState
+import com.gregmking.earnest.core.ui.MagneticStacks
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.count
 import com.gregmking.earnest.core.ui.dateGroup
 import com.gregmking.earnest.core.ui.formatNumber
 import com.gregmking.earnest.core.ui.label
+import com.gregmking.earnest.core.ui.rememberMagneticStacks
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowSummary
@@ -82,8 +86,8 @@ fun NewTab(
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     RefreshProblems(vm)
     val s = state
-    val haptics = rememberHaptics()
     val actions = LocalPlayerActions.current
+    val stacks = rememberMagneticStacks()
     TabScaffold(
         title = stringResource(R.string.tab_new),
         subtitle = s?.takeIf { it.total > 0 }?.let { count(R.plurals.episode_count, it.total) + " · " + count(R.plurals.show_count, it.showCount) },
@@ -97,19 +101,11 @@ fun NewTab(
         ),
         controls = s?.takeIf { it.total > 0 }?.let { current ->
             {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(NewFilter.All to R.string.filter_all, NewFilter.Unplayed to R.string.filter_unplayed, NewFilter.Started to R.string.filter_started)
-                        .forEach { (f, label) ->
-                            FilterChip(
-                                selected = current.filter == f,
-                                onClick = { haptics.tick(); vm.setFilter(f) },
-                                label = { Text(stringResource(label)) },
-                            )
-                        }
-                }
+                ConnectedChoice(
+                    listOf(R.string.filter_all, R.string.filter_unplayed, R.string.filter_started).map { Choice(stringResource(it)) },
+                    selected = current.filter.ordinal,
+                    onSelect = { vm.setFilter(NewFilter.entries[it]) },
+                )
             }
         },
         refreshing = refreshing,
@@ -121,7 +117,7 @@ fun NewTab(
             else -> null
         },
     ) {
-        if (s != null) groupedEpisodes(s.episodes, onOpenEpisode)
+        if (s != null) groupedEpisodes(s.episodes, stacks, onOpenEpisode)
     }
 }
 
@@ -187,6 +183,7 @@ fun HistoryTab(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val s = state
+    val stacks = rememberMagneticStacks()
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val empty = s != null && s.inProgress.isEmpty() && s.played.isEmpty()
     TabScaffold(
@@ -194,7 +191,7 @@ fun HistoryTab(
         subtitle = null,
         contentPadding = padding,
         onSettings = onSettings,
-        action = if (s == null || empty) null else HeaderAction(AppIcons.Delete, stringResource(R.string.clear_history)) { confirmClear = true },
+        action = if (s == null || empty) null else HeaderAction(AppIcons.DeleteSweep, stringResource(R.string.clear_history), tonal = true) { confirmClear = true },
         empty = when {
             s == null -> Blank
             empty -> emptyState(R.string.history_empty_title, R.string.history_empty_message)
@@ -204,11 +201,11 @@ fun HistoryTab(
         if (s == null) return@TabScaffold
         if (s.inProgress.isNotEmpty()) {
             sectionHeader("in-progress") { stringResource(R.string.continue_listening) }
-            episodes(s.inProgress, onOpenEpisode)
+            episodes(s.inProgress, stacks.of("in-progress"), onOpenEpisode)
         }
         if (s.played.isNotEmpty()) {
             sectionHeader("played") { stringResource(R.string.played) }
-            episodes(s.played, onOpenEpisode)
+            episodes(s.played, stacks.of("played"), onOpenEpisode)
         }
     }
     if (confirmClear) AlertDialog(
@@ -221,25 +218,18 @@ fun HistoryTab(
 }
 
 /** Episodes under Today, Yesterday, Earlier this week and Earlier. */
-private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
+private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, stacks: MagneticStacks, onOpenEpisode: (Long) -> Unit) {
     val now = System.currentTimeMillis()
     all.groupBy { dateGroup(it.episode.publishedAt, now) }.toSortedMap().forEach { (group, items) ->
         sectionHeader("group:" + group.name) { group.label() }
-        episodes(items, onOpenEpisode)
+        // "Today" and "Yesterday" already say the date.
+        episodes(items, stacks.of(group), onOpenEpisode, showsDate = group != DateGroup.Today && group != DateGroup.Yesterday)
     }
 }
 
-private fun LazyListScope.episodes(items: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
+private fun LazyListScope.episodes(items: List<EpisodeWithShow>, stack: MagneticStackState, onOpenEpisode: (Long) -> Unit, showsDate: Boolean = true) {
     itemsIndexed(items, key = { _, e -> e.episode.id }, contentType = { _, _ -> "episode" }) { i, e ->
-        EpisodeRow(
-            episode = e.episode,
-            index = i,
-            count = items.size,
-            onClick = { onOpenEpisode(e.episode.id) },
-            showTitle = e.showTitle,
-            artUrl = e.imageUrl,
-            modifier = Modifier.animateItem(),
-        )
+        EpisodeRow(e, i, items.size, stack, onClick = { onOpenEpisode(e.episode.id) }, showsDate = showsDate, modifier = Modifier.animateItem())
     }
 }
 

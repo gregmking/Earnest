@@ -1,6 +1,7 @@
 package com.gregmking.earnest.feature.episode
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,7 @@ import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.EpisodeMeta
+import com.gregmking.earnest.feature.episodes.EpisodeProgress
 import com.gregmking.earnest.feature.episodes.sectionHeader
 import com.gregmking.earnest.feature.episodes.shareIntent
 import com.gregmking.earnest.feature.player.LocalPlayerActions
@@ -179,7 +181,10 @@ fun EpisodeScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.padding(top = 20.dp).semantics { heading() },
                         )
-                        if (!current) EpisodeMeta(episode, Modifier.padding(top = 8.dp))
+                        if (!current) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            EpisodeMeta(episode)
+                            EpisodeProgress(episode, Modifier.weight(1f))
+                        }
                         ConnectedButtons(
                             primary = ConnectedButton(
                                 icon = if (playing) AppIcons.PauseFilled else AppIcons.PlayArrowFilled,
