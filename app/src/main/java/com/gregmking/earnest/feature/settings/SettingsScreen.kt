@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -115,6 +114,7 @@ private fun feedbackUrl(): String {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
+    contentPadding: PaddingValues,
     onBack: () -> Unit,
     onLicenses: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
@@ -129,7 +129,7 @@ fun SettingsScreen(
     var speedOpen by rememberSaveable { mutableStateOf(false) }
     if (speedOpen) SpeedSheet(speed, trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false })
 
-    SubScreen(stringResource(R.string.settings), onBack) {
+    SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
         group(R.string.settings_playback)
         item {
             val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
@@ -368,9 +368,9 @@ private val Libraries = listOf(
 
 /** Settings › Open-source licenses: what's bundled, then each license's full text. */
 @Composable
-fun LicensesScreen(onBack: () -> Unit) {
+fun LicensesScreen(contentPadding: PaddingValues, onBack: () -> Unit) {
     var open by rememberSaveable { mutableStateOf<License?>(null) }
-    SubScreen(stringResource(R.string.licenses), onBack) {
+    SubScreen(stringResource(R.string.licenses), contentPadding, onBack) {
         itemsIndexed(Libraries) { i, (name, license) ->
             SettingRow(icon = null, title = name, subtitle = license, index = i, count = Libraries.size, onClick = null)
         }
@@ -429,7 +429,7 @@ private fun LicenseText(license: License) {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SubScreen(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+private fun SubScreen(title: String, contentPadding: PaddingValues, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val page = MaterialTheme.colorScheme.page
     Box(
@@ -452,8 +452,9 @@ private fun SubScreen(title: String, onBack: () -> Unit, content: LazyListScope.
                 scrollBehavior = scrollBehavior,
             )
             LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars),
+                // Clears the mini player and the system navigation, which rows scroll behind.
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 content()
             }

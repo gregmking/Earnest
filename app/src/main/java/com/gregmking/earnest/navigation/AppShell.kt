@@ -331,8 +331,8 @@ fun AppShell(
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
                     entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) } }
-                    entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
-                    entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
+                    entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
+                    entry<LicensesRoute> { LicensesScreen(padding, onBack = ::pop) }
                 },
             )
         }
