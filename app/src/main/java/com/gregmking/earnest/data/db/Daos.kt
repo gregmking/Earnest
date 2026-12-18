@@ -180,3 +180,45 @@ interface ChapterDao {
         insert(chapters)
     }
 }
+
+@Dao
+interface TranscriptDao {
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    fun transcript(episodeId: Long): Flow<TranscriptEntity?>
+
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun transcriptNow(episodeId: Long): TranscriptEntity?
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    fun lines(episodeId: Long): Flow<List<TranscriptLineEntity>>
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    suspend fun linesNow(episodeId: Long): List<TranscriptLineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(transcript: TranscriptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLines(lines: List<TranscriptLineEntity>)
+
+    @Query("DELETE FROM transcript_lines WHERE episodeId = :episodeId")
+    suspend fun clearLines(episodeId: Long)
+
+    @Query("DELETE FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun delete(episodeId: Long)
+
+    /** Takes away an episode's transcript and its lines. */
+    @Transaction
+    suspend fun remove(episodeId: Long) {
+        clearLines(episodeId)
+        delete(episodeId)
+    }
+
+    /** Replaces an episode's transcript and all its lines at once. */
+    @Transaction
+    suspend fun replace(transcript: TranscriptEntity, lines: List<TranscriptLineEntity>) {
+        clearLines(transcript.episodeId)
+        upsert(transcript)
+        insertLines(lines)
+    }
+}

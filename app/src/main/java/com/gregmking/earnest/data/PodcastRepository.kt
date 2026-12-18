@@ -340,6 +340,8 @@ class PodcastRepository @Inject constructor(
         number = number,
         type = type,
         chaptersUrl = chaptersUrl,
+        transcriptUrl = transcriptUrl,
+        transcriptType = transcriptType,
     )
 
     companion object {

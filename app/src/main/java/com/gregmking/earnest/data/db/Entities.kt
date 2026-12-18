@@ -64,6 +64,9 @@ data class EpisodeEntity(
     val number: Int?,
     val type: String?,
     val chaptersUrl: String?,
+    /** The show's own transcript file and its type, read when the transcript is first opened. */
+    val transcriptUrl: String? = null,
+    val transcriptType: String? = null,
     /** In the New tab: the newest episode when you follow a show, and each one that arrives after. */
     val isNew: Boolean = false,
     val played: Boolean = false,
@@ -85,6 +88,48 @@ data class ChapterEntity(
     val title: String,
     val url: String?,
     val imageUrl: String?,
+)
+
+/**
+ * An episode's transcript: where it came from, whether its lines have times, and (while it's being
+ * made on the phone) how far along it is. Its lines are [TranscriptLineEntity] rows.
+ */
+@Entity(
+    tableName = "transcripts",
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class TranscriptEntity(
+    @PrimaryKey val episodeId: Long,
+    /** [SOURCE_SHOW] or [SOURCE_DEVICE]. */
+    val source: String,
+    val timed: Boolean,
+    /** False while it's still being transcribed. */
+    val complete: Boolean = true,
+    /** 0 to 1, while it's being transcribed. */
+    val progress: Float = 1f,
+    val createdAt: Long,
+) {
+    companion object {
+        /** The show's own, from its feed. */
+        const val SOURCE_SHOW = "show"
+        /** Transcribed on this phone. */
+        const val SOURCE_DEVICE = "device"
+    }
+}
+
+/** A line of a transcript, in order by [position]. Untimed transcripts have no times. */
+@Entity(
+    tableName = "transcript_lines",
+    primaryKeys = ["episodeId", "position"],
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class TranscriptLineEntity(
+    val episodeId: Long,
+    val position: Int,
+    val startMs: Long?,
+    val endMs: Long?,
+    val speaker: String?,
+    val text: String,
 )
 
 /** A followed show with what's waiting in it, for the Shows tab. */
