@@ -6,9 +6,10 @@ import androidx.media3.common.Player
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.playback.PlayerConnection
-import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.playback.SleepTimer
+import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,10 +33,10 @@ class PlayerViewModel @Inject constructor(
     val speed: StateFlow<Float> = settings.speed.stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    fun connect() = connection.connect()
-
     val sleepTimer: StateFlow<SleepTimer> = connection.sleepTimer
     fun setSleepTimer(minutes: Int) = connection.setSleepTimer(minutes)
+
+    fun connect() = connection.connect()
 
     /** Plays [episodeId] from where you left it, or from [startMs]. */
     fun play(episodeId: Long, startMs: Long? = null) = connection.playEpisode(episodeId, startMs)
@@ -54,6 +56,9 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun undoPlayed(before: EpisodeEntity) { viewModelScope.launch { repository.restoreState(before) } }
+
+    fun episode(episodeId: Long?): Flow<EpisodeWithShow?> =
+        if (episodeId == null) flowOf(null) else repository.episodeWithShow(episodeId)
 
     /** An episode's chapters, read from its chapters file the first time. */
     fun chapters(episodeId: Long?): Flow<List<ChapterEntity>> {

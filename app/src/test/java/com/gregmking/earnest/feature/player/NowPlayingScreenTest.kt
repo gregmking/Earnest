@@ -3,11 +3,18 @@ package com.gregmking.earnest.feature.player
 import android.app.Application
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -16,11 +23,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.core.design.EarnestTheme
+import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
+import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -47,8 +59,29 @@ class NowPlayingScreenTest {
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, EarnestDatabase::class.java).allowMainThreadQueries().build()
         player = ExoPlayer.Builder(context).build()
+        val show = runBlocking {
+            db.shows().insert(
+                ShowEntity(
+                    feedUrl = "https://example.com/feed", title = "Field Notes", author = null, description = null, imageUrl = null, link = null,
+                    categories = "", followed = true, followedAt = 1, etag = null, lastModified = null, refreshedAt = 1,
+                ),
+            )
+        }
+        val id = runBlocking {
+            db.episodes().insert(
+                listOf(
+                    EpisodeEntity(
+                        showId = show, guid = "a", title = "The long way to the harbor", description = null, publishedAt = 1, durationMs = 2_400_000,
+                        audioUrl = "https://example.com/a.mp3", audioType = null, audioBytes = null, imageUrl = null, link = null,
+                        season = null, number = null, type = null, chaptersUrl = null, isNew = true,
+                    ),
+                ),
+            ).single().also { db.chapters().replace(it, listOf(ChapterEntity(it, 0, "Leaving the inland road", null, null))) }
+        }
+        player.setSeekBackIncrementMs(10_000)
+        player.setSeekForwardIncrementMs(30_000)
         player.setMediaItem(
-            MediaItem.Builder().setUri("https://example.com/a.mp3").setMediaMetadata(
+            MediaItem.Builder().setMediaId("$id").setUri("https://example.com/a.mp3").setMediaMetadata(
                 MediaMetadata.Builder().setTitle("The long way to the harbor").setArtist("Field Notes").setDurationMs(2_400_000).build(),
             ).build(),
         )
@@ -63,8 +96,13 @@ class NowPlayingScreenTest {
         val settings = SettingsRepository(PreferenceDataStoreFactory.create { files.newFile("settings.preferences_pb") })
         val vm = PlayerViewModel(PlayerConnection(context, MainScope()), PodcastRepository(db, OkHttpClient()), settings)
         rule.setContent {
-            EarnestTheme { NowPlayingScreen(player, vm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }
+            CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
+                EarnestTheme { NowPlayingScreen(player, vm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }
+            }
         }
+        // Its details come from the database a moment later.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Playing from New").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Leaving the inland road").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test @Config(qualifiers = "w320dp-h568dp-mdpi")
@@ -80,9 +118,24 @@ class NowPlayingScreenTest {
         rule.onNodeWithText("The long way to the harbor").assertIsDisplayed()
         rule.onNodeWithContentDescription("Volume").assertIsDisplayed()
         rule.onNodeWithText("This phone").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Next episode").assertIsDisplayed()
+        for (control in listOf("Playback speed, 1.0 times", "Skip back 10 seconds", "Play", "Skip forward 30 seconds", "Next episode")) {
+            rule.onNodeWithContentDescription(control).assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        }
         rule.onNodeWithContentDescription("Close player").performClick()
         assertTrue(closed)
+    }
+
+    @Test fun `the chapter and where it plays from are shown`() {
+        show()
+        rule.onNodeWithText("Playing from New").assertIsDisplayed()
+        rule.onNodeWithText("Leaving the inland road").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Chapters").assertIsDisplayed()
+    }
+
+    @Test fun `the sleep timer offers its lengths`() {
+        show()
+        rule.onNodeWithContentDescription("Sleep timer").performClick()
+        for (option in listOf("15 minutes", "30 minutes", "45 minutes", "1 hour", "End of episode")) rule.onNodeWithText(option).assertIsDisplayed()
     }
 
     @Test fun `the skip buttons follow the player's lengths`() {
