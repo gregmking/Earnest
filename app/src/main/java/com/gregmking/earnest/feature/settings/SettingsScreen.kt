@@ -215,7 +215,7 @@ fun SettingsScreen(
 
 /** How far one of the skip buttons goes. */
 @Composable
-private fun SkipRow(seconds: Int, forward: Boolean, onChange: (Int) -> Unit, index: Int, count: Int) {
+internal fun SkipRow(seconds: Int, forward: Boolean, onChange: (Int) -> Unit, index: Int, count: Int) {
     val choices = SettingsRepository.SKIP_SECONDS
     OptionsRow(
         icon = { SkipIcon(seconds, forward, contentDescription = null) },

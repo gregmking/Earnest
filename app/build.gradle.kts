@@ -87,6 +87,10 @@ android {
         generateLocaleConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true // Robolectric reads the app's strings and icons
+    }
+
     lint {
         // A language ships only when it's complete: a missing or stray translation fails the build.
         error += listOf("MissingTranslation", "ExtraTranslation")
@@ -178,4 +182,9 @@ dependencies {
     testImplementation(libs.junit)
     // A plain-Java XML pull parser (the one Android itself ships), so feed parsing tests run on the JVM.
     testImplementation(libs.kxml2)
+    // Screens and gestures are tested on the JVM too, under Robolectric.
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
