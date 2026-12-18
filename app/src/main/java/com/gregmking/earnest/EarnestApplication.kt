@@ -7,6 +7,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.gregmking.earnest.data.refresh.RefreshWorker
+import com.gregmking.earnest.playback.widget.EarnestWidget
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
@@ -19,6 +20,8 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     override fun onCreate() {
         super.onCreate()
         RefreshWorker.schedule(this)
+        AppShortcuts.publish(this)
+        EarnestWidget.refreshPreview(this)
     }
 
     // Artwork loads through the app's own HTTP client and disk cache.

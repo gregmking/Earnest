@@ -1,7 +1,9 @@
 package com.gregmking.earnest
 
+import android.app.SearchManager
 import android.content.Intent
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -16,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.ThemeMode
 import com.gregmking.earnest.navigation.AppShell
+import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -26,8 +29,13 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     @Inject lateinit var settings: SettingsRepository
 
-    /** Goes up by one each time Now Playing should open (from the playback notification). */
+    @Inject lateinit var playback: PlayerConnection
+
+    /** Goes up by one each time Now Playing should open (from the notification, the widget or a shortcut). */
     private var openNowPlaying by mutableIntStateOf(0)
+
+    /** Goes up by one each time search should open (from its shortcut). */
+    private var openSearch by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -48,7 +56,7 @@ class MainActivity : ComponentActivity() {
             val first = initialTheme
             if (first != null) {
                 val theme by settings.themeMode.collectAsStateWithLifecycle(first)
-                EarnestTheme(theme) { AppShell(openNowPlaying = openNowPlaying) }
+                EarnestTheme(theme) { AppShell(openNowPlaying = openNowPlaying, openSearch = openSearch) }
             }
         }
         if (savedInstanceState == null) handleIntent(intent)
@@ -61,13 +69,33 @@ class MainActivity : ComponentActivity() {
 
     /** Consumes the intent, so recreating the activity (rotation) doesn't ask again. */
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action != ACTION_OPEN_NOW_PLAYING) return
-        openNowPlaying++
+        when (intent?.action) {
+            ACTION_OPEN_NOW_PLAYING -> openNowPlaying++
+            ACTION_PLAY_NEW -> {
+                AppShortcuts.reportUsed(this, AppShortcuts.ID_PLAY_NEW)
+                playback.playNew()
+                openNowPlaying++
+            }
+            ACTION_OPEN_SEARCH -> {
+                AppShortcuts.reportUsed(this, AppShortcuts.ID_SEARCH)
+                openSearch++
+            }
+            // "Play Field Notes on Earnest", said to the phone. In the car it goes straight to the player.
+            MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                playback.playFromSearch(intent.getStringExtra(SearchManager.QUERY).orEmpty(), intent.extras ?: Bundle())
+                openNowPlaying++
+            }
+            else -> return
+        }
         setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
     }
 
     companion object {
         /** Open straight to Now Playing. */
         const val ACTION_OPEN_NOW_PLAYING = "com.gregmking.earnest.OPEN_NOW_PLAYING"
+
+        /** Launcher shortcuts (see [AppShortcuts]). */
+        const val ACTION_PLAY_NEW = "com.gregmking.earnest.PLAY_NEW"
+        const val ACTION_OPEN_SEARCH = "com.gregmking.earnest.OPEN_SEARCH"
     }
 }

@@ -150,6 +150,11 @@
     <string name="not_a_feed">That address isn\'t a podcast feed.</string>
 
     <!-- Search results -->
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_play_new">Play new</string>
+    <string name="tab_in_progress">In progress</string>
+    <string name="widget_description">What\'s playing, with play and skip buttons</string>
+    <string name="widget_empty">Play new episodes</string>
     <string name="search_podcasts">Podcasts</string>
     <string name="search_scope_episodes">Your episodes</string>
     <string name="search_no_episodes">No episodes in your shows match \u201c<xliff:g id="query" example="history">%1$s</xliff:g>\u201d.</string>

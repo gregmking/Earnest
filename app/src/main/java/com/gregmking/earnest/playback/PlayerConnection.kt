@@ -4,12 +4,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.gregmking.earnest.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +24,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * The app's handle on [PlaybackService]: one MediaController for the whole process. Screens ask
@@ -92,6 +93,19 @@ class PlayerConnection @Inject constructor(
 
     /** Plays New's unplayed episodes. */
     fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)
+
+    /** Plays what was asked for by voice: a show, an episode, or (with no words) where you left off. */
+    fun playFromSearch(query: String, extras: Bundle) {
+        connect()
+        val asked = MediaItem.RequestMetadata.Builder().setSearchQuery(query).setExtras(extras).build()
+        scope.launch(Dispatchers.Main) {
+            _player.filterNotNull().first().run {
+                setMediaItem(MediaItem.Builder().setRequestMetadata(asked).build())
+                prepare()
+                play()
+            }
+        }
+    }
 
     /** Stops in [minutes], at the end of the episode ([SleepArgs.END_OF_EPISODE]), or turns the timer off ([SleepArgs.OFF]). */
     fun setSleepTimer(minutes: Int) = send(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY), SleepArgs.bundle(minutes))

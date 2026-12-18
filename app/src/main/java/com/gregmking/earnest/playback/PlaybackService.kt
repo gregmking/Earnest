@@ -13,12 +13,14 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
@@ -27,18 +29,25 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.gregmking.earnest.MainActivity
 import com.gregmking.earnest.R
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.art.CoverFiles
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.di.ApplicationScope
+import com.gregmking.earnest.playback.widget.EarnestWidget
+import com.gregmking.earnest.playback.widget.WidgetState
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -52,19 +61,24 @@ import okhttp3.OkHttpClient
  * or from any list. An episode that plays to its end (or, with that setting on, to its last
  * minute) is marked played, and with Keep playing on, the next one from New follows. The episodes
  * still to come are kept too, so a restart carries on where this left off.
+ *
+ * Android Auto browses and plays through the same session (see [CarLibrary]), and the home screen
+ * widget shows what it's told from here.
  */
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
     @Inject lateinit var repository: PodcastRepository
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var client: OkHttpClient
+    @Inject lateinit var car: CarLibrary
+    @Inject lateinit var covers: CoverFiles
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
     private lateinit var player: ExoPlayer
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
 
     /** The episode loaded now, and where it was a moment ago (kept while it plays, for saving). */
     private var currentId: Long? = null
@@ -96,8 +110,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_NOW_PLAYING).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
-            .setCallback(Callback())
+        session = MediaLibrarySession.Builder(this, player, Callback())
             .setSessionActivity(open)
             .setMediaButtonPreferences(skipButtons(SettingsRepository.DEFAULT_SKIP_BACK, SettingsRepository.DEFAULT_SKIP_FORWARD))
             .build()
@@ -111,11 +124,18 @@ class PlaybackService : MediaSessionService() {
                 player.setSeekBackIncrementMs(back * 1_000L)
                 player.setSeekForwardIncrementMs(forward * 1_000L)
                 session?.setMediaButtonPreferences(skipButtons(back, forward))
+                if (widget != null) updateWidget()
+            }
+        }
+        // A list open in the car follows what arrives and what you've heard.
+        scope.launch {
+            repository.newEpisodes().map { new -> new.filter { !it.episode.played }.map { it.episode.id } }.distinctUntilChanged().collect {
+                session?.notifyChildrenChanged(CarLibrary.TAB_NEW, it.size, null)
             }
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
         // The last save goes to the app's scope: this service's is cancelled below.
@@ -123,6 +143,10 @@ class PlaybackService : MediaSessionService() {
         val position = player.currentPosition
         if (id != null && player.playbackState != Player.STATE_ENDED && position > 0) {
             savePlace(id, position, player.duration, appScope)
+        }
+        widget?.let { last ->
+            val context = applicationContext
+            appScope.launch(Dispatchers.IO) { EarnestWidget.updateAll(context, last.copy(playing = false), covers.saved(last.artUrl)) }
         }
         session?.run {
             player.release()
@@ -169,12 +193,43 @@ class PlaybackService : MediaSessionService() {
             .build(),
     )
 
-    private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
-        val first = queue.firstOrNull() ?: return
+    /** The player's state as the widget last showed it, and the work of showing it. */
+    private var widget: WidgetState? = null
+    private var showing: Job? = null
+
+    private fun updateWidget() {
+        val meta = player.currentMediaItem?.mediaMetadata
+        val state = WidgetState(
+            title = meta?.title?.toString(),
+            show = meta?.artist?.toString(),
+            artUrl = meta?.artworkUri?.toString(),
+            playing = meta != null && !Util.shouldShowPlayButton(player),
+            skipBack = (player.seekBackIncrement / 1_000).toInt(),
+            skipForward = (player.seekForwardIncrement / 1_000).toInt(),
+        )
+        if (state == widget) return
+        widget = state
+        showing?.cancel()
+        showing = scope.launch(Dispatchers.IO) {
+            val art = covers.saved(state.artUrl)
+            EarnestWidget.updateAll(this@PlaybackService, state, art)
+            // New artwork can take a while, so it follows.
+            if (art == null) covers.file(state.artUrl)?.let { ensureActive(); EarnestWidget.updateAll(this@PlaybackService, state, it) }
+        }
+    }
+
+    /** Where [first] starts: at [startMs], where it is now if it's already playing, or where you left it. */
+    private suspend fun startOf(first: EpisodeWithShow, startMs: Long?): Long {
         saveCurrent()
-        val start = startMs ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
+        val here = player.currentPosition.takeIf { currentId == first.episode.id && player.playbackState != Player.STATE_ENDED && it > 0 }
+        val start = startMs ?: here ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
         // In progress again, so it's in the right lists and your place in it is kept.
         if (first.episode.played) repository.startAgain(first.episode.id, start)
+        return start
+    }
+
+    private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
+        val start = startOf(queue.firstOrNull() ?: return, startMs)
         player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
         player.prepare()
         player.play()
@@ -296,7 +351,21 @@ class PlaybackService : MediaSessionService() {
         scope.launch { settings.setLastEpisodeId(null) }
     }
 
+    /** Earnest itself and controllers the system trusts (System UI, Bluetooth, apps you let control media). */
+    private fun MediaSession.ControllerInfo.isOurs() = packageName == this@PlaybackService.packageName || isTrusted
+
+    /** Android Auto, which may also browse and choose what plays. */
+    private fun MediaSession.ControllerInfo.isCar() = Car.isCar(this@PlaybackService, packageName, uid)
+
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED,
+                )
+            ) updateWidget()
+        }
+
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepTimer.endOfEpisode) {
                 // The timer stopped it at the end of the episode: the next one waits, paused.
@@ -324,6 +393,7 @@ class PlaybackService : MediaSessionService() {
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
             scope.launch { settings.setLastEpisodeId(currentId) }
+            session?.notifyChildrenChanged(CarLibrary.TAB_PROGRESS, Int.MAX_VALUE, null)
             // Set with a place of its own when it was chosen; otherwise the queue got here by itself.
             val fromQueue = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
             currentId?.let { id -> scope.launch { begin(id, fromQueue) } }
@@ -372,20 +442,26 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private inner class Callback : MediaSession.Callback {
+    private inner class Callback : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            // Only Earnest itself gets its own commands; the system and other apps get the
-            // standard playback controls.
+            // Only Earnest itself gets its own commands. The system and Android Auto may browse as
+            // well; any other app gets the standard playback controls.
             if (controller.packageName != packageName) {
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                    .setAvailableSessionCommands(
+                        if (controller.isOurs() || controller.isCar()) MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                        else MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+                    )
+                    .build()
             }
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY))
                 .add(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY))
                 .add(SessionCommand(Commands.RESTORE, Bundle.EMPTY))
                 .add(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY))
                 .build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(commands)
                 .build()
         }
@@ -420,12 +496,94 @@ class PlaybackService : MediaSessionService() {
             MediaSession.MediaItemsWithStartPosition(queue.map { it.toMediaItem() }, 0, queue.first().episode.positionMs)
         }
 
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            if (!browser.isOurs() && !browser.isCar()) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            val root = car.item(CarLibrary.ROOT) ?: return@future LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
+            LibraryResult.ofItem(if (params?.isRecent == true) root.buildUpon().setMediaId(RECENT_ROOT).build() else root, params)
+        }
+
+        /** The system's "recent" root holds just the last episode, for the resume card. */
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!browser.isOurs() && !browser.isCar()) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            val items = if (parentId == RECENT_ROOT) {
+                listOfNotNull(player.currentMediaItem ?: savedQueue().firstOrNull()?.toMediaItem())
+            } else {
+                car.children(parentId, page, pageSize)
+            }
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
+            if (!browser.isOurs() && !browser.isCar()) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            car.item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = scope.future {
+            if (!browser.isOurs() && !browser.isCar()) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            session.notifySearchResultChanged(browser, query, car.search(query).size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (!browser.isOurs() && !browser.isCar()) return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
+            LibraryResult.ofItemList(ImmutableList.copyOf(car.search(query).drop(page * pageSize).take(pageSize)), params)
+        }
+
+        /**
+         * An episode picked in the car, or something asked for by voice: it plays as it would in
+         * the app. With nothing named, or nothing found, carry on with the last episode, or New.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+            if (!controller.isOurs() && !controller.isCar()) throw SecurityException("Not allowed to choose what plays")
+            val request = mediaItems.firstOrNull()
+            val asked = request?.requestMetadata
+            val id = request?.episodeId ?: asked?.searchQuery?.let { car.spoken(it, asked.extras) }
+            val queue = id?.let { repository.playQueue(it, settings.keepPlaying.first()) }.orEmpty()
+                .ifEmpty { savedQueue() }.ifEmpty { repository.newQueue() }
+            val first = queue.firstOrNull() ?: throw IllegalStateException("Nothing to play")
+            MediaSession.MediaItemsWithStartPosition(queue.map { it.toMediaItem() }, 0, startOf(first, null))
+        }
+
         /** Items a controller adds by id alone (as the system does) get their address and details from the database. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> = scope.future {
+            if (!controller.isOurs() && !controller.isCar()) throw SecurityException("Not allowed to add episodes")
             val byId = repository.episodesNow(mediaItems.mapNotNull { it.episodeId }).associateBy { it.episode.id }
             mediaItems.mapNotNull { item -> item.episodeId?.let(byId::get)?.toMediaItem() }
         }
@@ -433,6 +591,7 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val TAG = "PlaybackService"
+        const val RECENT_ROOT = "recent"
         const val FADE_MS = 4_000L
         const val FADE_STEPS = 40
         val SPEECH: AudioAttributes = AudioAttributes.Builder()

@@ -99,6 +99,7 @@ import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
@@ -112,6 +113,8 @@ import kotlinx.coroutines.launch
 fun AppShell(
     /** Opens Now Playing each time it goes up. */
     openNowPlaying: Int = 0,
+    /** Opens search each time it goes up. */
+    openSearch: Int = 0,
     welcome: WelcomeViewModel = hiltViewModel(),
     playerVm: PlayerViewModel = hiltViewModel(),
 ) {
@@ -173,7 +176,13 @@ fun AppShell(
             },
         )
     }
-    LaunchedEffect(openNowPlaying) { if (openNowPlaying > 0) playerOpen = true }
+    LaunchedEffect(openNowPlaying) {
+        if (openNowPlaying == 0) return@LaunchedEffect
+        playerOpen = true
+        // Nothing came to play (Play new, with nothing new): don't open over a later episode.
+        delay(5_000)
+        if (playerVm.player.value?.currentMediaItem == null) playerOpen = false
+    }
     // Now Playing is mostly on screen: the app underneath is hidden from TalkBack, which would
     // otherwise wander into it.
     var playerCovers by remember { mutableStateOf(false) }
@@ -204,6 +213,14 @@ fun AppShell(
     // would otherwise empty the stack, which navigation can't show.
     fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
     fun findShow() { resultsUnder = 0; scope.launch { searchState.animateToExpanded() } }
+
+    LaunchedEffect(openSearch) {
+        if (openSearch == 0) return@LaunchedEffect
+        playerOpen = false
+        // Search opens from a tab's search bar.
+        while (backStack.size > 1 && Tab.entries.none { it.route == backStack.last() }) backStack.removeAt(backStack.lastIndex)
+        findShow()
+    }
 
     // Leaving search starts the next one afresh, unless it was to look at a result.
     LaunchedEffect(searchState) {
