@@ -186,6 +186,14 @@ fun NowPlayingScreen(
                     )
                 }
                 Controls(player, Modifier.padding(top = 16.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                ) {
+                    VolumeSlider(Modifier.weight(1f))
+                    OutputChip()
+                }
                 }
                 val actions: @Composable () -> Unit = {
                 Row(
@@ -234,17 +242,21 @@ fun NowPlayingScreen(
                         }
                     }
                 } else {
-                    val artSize = min(maxWidth - 48.dp, maxHeight * 0.42f).coerceAtMost(420.dp)
+                    // Too short for a cover (split screen): the controls alone, scrolling if they must.
+                    val compact = maxHeight < COMPACT_HEIGHT
+                    val scroll = rememberScrollState()
                     Column(
-                        Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 24.dp),
+                        Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 24.dp)
+                            .then(if (compact) Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0) else Modifier),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         topBar()
-                        Spacer(Modifier.weight(0.5f))
-                        Artwork(artUrl, artSize)
-                        Spacer(Modifier.weight(0.5f))
+                        // The cover takes the room the controls leave, so nothing runs off the bottom.
+                        if (!compact) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                            Artwork(artUrl, min(maxWidth, maxHeight).coerceAtMost(420.dp))
+                        }
                         details()
-                        Spacer(Modifier.weight(0.4f))
+                        Spacer(Modifier.size(16.dp))
                         actions()
                     }
                 }
@@ -273,6 +285,9 @@ private enum class Sheet { Speed, Chapters }
 
 /** From this width, a landscape window puts the cover beside the controls. */
 private val WIDE_WINDOW = 600.dp
+
+/** Below this height (split screen), a portrait window has no room for the cover. */
+private val COMPACT_HEIGHT = 540.dp
 
 /** Skip back, a big play/pause that morphs between a pill and a rounded square, skip forward. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
