@@ -15,19 +15,6 @@ import com.gregmking.earnest.data.feed.FeedParser
 import com.gregmking.earnest.data.network.await
 import com.gregmking.earnest.data.opml.Opml
 import com.gregmking.earnest.data.opml.OpmlFeed
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import okhttp3.CacheControl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -35,6 +22,20 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /** The address isn't a podcast feed Earnest can read. */
 class NotAFeedException(cause: Throwable? = null) : IOException("Not a podcast feed", cause)
@@ -128,6 +129,12 @@ class PodcastRepository @Inject constructor(
 
     /** New episodes from the last [NEW_DAYS] days; older ones age out of New on their own. */
     fun newEpisodes(): Flow<List<EpisodeWithShow>> = episodes.newEpisodes(newSince())
+
+    /** [list] kept up to date as its episodes are played or marked, in the same order. */
+    fun live(list: List<EpisodeWithShow>): Flow<List<EpisodeWithShow>> = episodes.withShows(list.map { it.episode.id }).map { now ->
+        val byId = now.associateBy { it.episode.id }
+        list.map { byId[it.episode.id] ?: it }
+    }
 
     suspend fun searchEpisodes(query: String): List<EpisodeWithShow> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

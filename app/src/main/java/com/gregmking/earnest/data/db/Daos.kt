@@ -77,6 +77,10 @@ interface EpisodeDao {
     @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
     suspend fun withShowNow(ids: List<Long>): List<EpisodeWithShow>
 
+    /** The same episodes as they change, in no particular order. */
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
+    fun withShows(ids: List<Long>): Flow<List<EpisodeWithShow>>
+
     /** What keeps playing after an episode: New's unplayed episodes, in New's order. */
     @Query(
         """

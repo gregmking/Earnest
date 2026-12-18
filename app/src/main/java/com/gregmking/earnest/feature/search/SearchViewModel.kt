@@ -11,6 +11,7 @@ import com.gregmking.earnest.data.search.SearchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -52,7 +55,7 @@ sealed interface SearchEvent {
     data class Failed(val notAFeed: Boolean) : SearchEvent
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val index: PodcastIndex,
@@ -64,7 +67,15 @@ class SearchViewModel @Inject constructor(
     /** The kind of result to show, or null for both. */
     val scope: StateFlow<SearchScope?> = _scope
     private val _state = MutableStateFlow<SearchState>(SearchState.Idle)
-    val state: StateFlow<SearchState> = _state
+
+    /** The results, with your episodes among them kept current as you play or mark them. */
+    val state: StateFlow<SearchState> = _state.flatMapLatest { s ->
+        when {
+            s is SearchState.Results && s.episodes.isNotEmpty() -> repository.live(s.episodes).map { s.copy(episodes = it) }
+            s is SearchState.Failed && s.episodes.isNotEmpty() -> repository.live(s.episodes).map { s.copy(episodes = it) }
+            else -> flowOf(s)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchState.Idle)
 
     /** Feeds you follow, so results can show a check. */
     val followed: StateFlow<Set<String>> = repository.followedFeedUrls().map { it.toSet() }
