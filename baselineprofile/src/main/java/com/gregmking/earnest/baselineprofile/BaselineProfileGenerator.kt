@@ -53,23 +53,17 @@ class BaselineProfileGenerator {
         if (tap(By.text("Find a show"), timeout = 0)) {
             // The welcome opens search; leave it for the tabs.
             device.wait(Until.findObject(By.focused(true)), 5_000)
-            device.pressBack() // the keyboard
-            device.pressBack() // search
         }
-        // Opening while an episode plays can show Now Playing over the tabs: close it first.
-        if (!device.wait(Until.hasObject(By.text("Shows")), 5_000)) device.pressBack()
-        expect(device.wait(Until.hasObject(By.text("Shows")), 10_000)) { "The tabs didn't open" }
+        // Search, or Now Playing if an episode was playing, can cover the tabs.
+        backToTabs()
+        expect(device.hasObject(By.text("Shows"))) { "The tabs didn't open" }
     }
 
     /** Adds a show by its feed address, follows it, and plays its newest episode. */
     private fun MacrobenchmarkScope.followAndPlay() {
         if (!tap(By.text("Search podcasts"))) return
         device.wait(Until.findObject(By.focused(true)), 5_000)?.text = FEED
-        if (!tap(By.text("Add this feed"), timeout = 10_000)) {
-            device.pressBack()
-            device.pressBack()
-            return
-        }
+        if (!tap(By.text("Add this feed"), timeout = 10_000)) return backToTabs()
         // The show's page, once its feed is read.
         device.wait(Until.hasObject(By.text(Pattern.compile("Follow|Following"))), 30_000)
         tap(By.text("Follow"), timeout = 0)
@@ -77,10 +71,7 @@ class BaselineProfileGenerator {
         flingList()
         tap(By.descStartsWith("Play"))
         device.wait(Until.hasObject(By.desc("Pause")), 15_000)
-        device.pressBack() // the show
-        device.waitForIdle()
-        if (!device.hasObject(By.text("Shows"))) device.pressBack() // search
-        device.wait(Until.hasObject(By.text("Shows")), 5_000)
+        backToTabs()
     }
 
     private fun MacrobenchmarkScope.browseTabs() {
@@ -100,30 +91,40 @@ class BaselineProfileGenerator {
         } catch (_: StaleObjectException) {
             return
         }
-        if (!device.wait(Until.hasObject(By.desc("Close player")), 5_000)) return
+        if (!device.wait(Until.hasObject(By.desc("Close player")), 5_000)) return backToTabs()
         Thread.sleep(1_500) // a few seek bar and time updates
         if (tap(By.textEndsWith("×"))) {
             device.waitForIdle()
             device.pressBack() // the speed sheet
             device.waitForIdle()
         }
-        device.pressBack() // Now Playing
-        device.wait(Until.hasObject(By.text("Shows")), 5_000)
+        backToTabs()
     }
 
     private fun MacrobenchmarkScope.openSettings() {
         if (!tap(By.desc("Settings"))) return
         device.wait(Until.hasObject(By.text("Appearance")), 5_000)
         flingList()
-        device.pressBack()
-        device.waitForIdle()
+        backToTabs()
+    }
+
+    /**
+     * Goes back until the tabs show: past the keyboard (where the device has one), search, a show
+     * and Now Playing. One press at a time, so it never backs out of the app.
+     */
+    private fun MacrobenchmarkScope.backToTabs() {
+        repeat(4) {
+            if (device.wait(Until.hasObject(By.pkg(PACKAGE).text("Shows")), 2_000)) return
+            device.pressBack()
+            device.waitForIdle()
+        }
     }
 
     /** Fails the run with what's on screen, so a stuck step shows in the test report. */
     private fun MacrobenchmarkScope.expect(ok: Boolean, what: () -> String) {
         if (!ok) {
             val screen = ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
-            throw AssertionError("${what()}. On screen:\n${screen.take(20_000)}")
+            throw AssertionError("${what()}. In ${device.currentPackageName}, on screen:\n${screen.take(20_000)}")
         }
     }
 
