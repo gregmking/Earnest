@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonShapes
@@ -26,21 +27,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gregmking.earnest.core.haptics.Haptics
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 
 /** One half of a [ConnectedButtons] pair. */
-class ConnectedButton(@param:DrawableRes val icon: Int, val label: String, val onClick: () -> Unit)
+class ConnectedButton(
+    @param:DrawableRes val icon: Int,
+    val label: String,
+    val feedback: (Haptics) -> Unit = { it.press() },
+    val onClick: () -> Unit,
+)
 
 /**
  * A connected button pair: the main action filled, the other tonal ("Latest" and "Following" on a
  * show, "Play" and "Mark played" on an episode). Outer corners are fully round, the inner ones
  * small; pressing a button tightens its corners and widens it slightly while its neighbour yields,
- * matching M3E ButtonGroup.
+ * matching M3E ButtonGroup. Without a [secondary], the main action has the row to itself.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ConnectedButtons(primary: ConnectedButton, secondary: ConnectedButton, modifier: Modifier = Modifier) {
+fun ConnectedButtons(primary: ConnectedButton, secondary: ConnectedButton?, modifier: Modifier = Modifier) {
     val pressed = RoundedCornerShape(16.dp)
     val haptics = rememberHaptics()
     val firstSource = remember { MutableInteractionSource() }
@@ -59,13 +66,13 @@ fun ConnectedButtons(primary: ConnectedButton, secondary: ConnectedButton, modif
     )
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(
-            onClick = { haptics.press(); primary.onClick() },
-            shapes = ButtonShapes(RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp), pressed),
+            onClick = { primary.feedback(haptics); primary.onClick() },
+            shapes = ButtonShapes(if (secondary == null) CircleShape else RoundedCornerShape(28.dp, 8.dp, 8.dp, 28.dp), pressed),
             interactionSource = firstSource,
             modifier = Modifier.weight(firstWeight).height(56.dp),
         ) { ButtonContent(primary) }
-        FilledTonalButton(
-            onClick = { haptics.press(); secondary.onClick() },
+        if (secondary != null) FilledTonalButton(
+            onClick = { secondary.feedback(haptics); secondary.onClick() },
             shapes = ButtonShapes(RoundedCornerShape(8.dp, 28.dp, 28.dp, 8.dp), pressed),
             interactionSource = secondSource,
             modifier = Modifier.weight(secondWeight).height(56.dp),

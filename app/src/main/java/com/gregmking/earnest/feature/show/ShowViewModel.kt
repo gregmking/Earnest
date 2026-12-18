@@ -25,6 +25,9 @@ data class ShowState(
     val oldestFirst: Boolean,
     val hidePlayed: Boolean,
     val totalEpisodes: Int,
+    /** The newest full episode, for the Latest button. */
+    val latest: EpisodeEntity?,
+    val cadence: Cadence?,
 )
 
 @HiltViewModel(assistedFactory = ShowViewModel.Factory::class)
@@ -43,7 +46,11 @@ class ShowViewModel @AssistedInject constructor(
         repository.show(showId), repository.episodes(showId), oldestFirst, hidePlayed,
     ) { show, episodes, oldest, hide ->
         val shown = episodes.filter { !hide || !it.played }
-        ShowState(show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size)
+        ShowState(
+            show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size,
+            latest = episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
+            cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {

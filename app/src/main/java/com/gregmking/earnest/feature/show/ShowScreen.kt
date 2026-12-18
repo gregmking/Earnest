@@ -5,28 +5,26 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -34,7 +32,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -57,7 +54,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -67,13 +63,18 @@ import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.ConnectedButton
+import com.gregmking.earnest.core.ui.ConnectedButtons
+import com.gregmking.earnest.core.ui.ConnectedToggle
 import com.gregmking.earnest.core.ui.GroupedMenu
+import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.count
 import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.feature.episodes.EpisodeRow
+import com.gregmking.earnest.feature.player.LocalPlayerActions
 
 /**
  * A show's page: artwork, name and who makes it, Follow, what it's about, then its episodes,
@@ -158,7 +159,7 @@ fun ShowScreen(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 ) {
                     item(key = "header", contentType = "header") {
-                        Header(current.show, current.totalEpisodes, onFollow = vm::setFollowed)
+                        Header(current.show, current, onFollow = vm::setFollowed)
                     }
                     if (refreshFailed) item(key = "failed") {
                         Text(
@@ -188,83 +189,102 @@ fun ShowScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** The cover beside the show's name, who makes it and how often; then Latest and Follow, and what it's about. */
 @Composable
-private fun Header(show: ShowEntity, episodeCount: Int, onFollow: (Boolean) -> Unit) {
-    val haptics = rememberHaptics()
+private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Artwork(show.imageUrl, 200.dp)
-        Text(
-            show.title,
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 20.dp).semantics { heading() },
-        )
-        show.author?.let {
-            Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+    val nowPlaying = LocalNowPlaying.current
+    val actions = LocalPlayerActions.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Artwork(show.imageUrl, 128.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    show.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                show.author?.let {
+                    Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                val kind = listOfNotNull(show.categoryList.firstOrNull(), state.cadence?.let { stringResource(it.label) }).joinToString(" · ")
+                val episodes = if (state.totalEpisodes > 0) count(R.plurals.episode_count, state.totalEpisodes) else ""
+                for (line in listOf(kind, episodes)) if (line.isNotEmpty()) {
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
-        val details = listOfNotNull(show.categoryList.firstOrNull(), count(R.plurals.episode_count, episodeCount).takeIf { episodeCount > 0 })
-        if (details.isNotEmpty()) Text(
-            details.joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
+        val follow = ConnectedButton(
+            icon = if (show.followed) AppIcons.Check else AppIcons.Add,
+            label = stringResource(if (show.followed) R.string.following else R.string.follow),
+            feedback = { if (show.followed) it.toggle(false) else it.follow() },
+            onClick = { onFollow(!show.followed) },
         )
-        ToggleButton(
-            checked = show.followed,
-            onCheckedChange = { if (it) haptics.follow() else haptics.toggle(false); onFollow(it) },
-            modifier = Modifier.padding(top = 20.dp).fillMaxWidth().heightIn(min = 56.dp),
-        ) {
-            Icon(painterResource(if (show.followed) AppIcons.Check else AppIcons.Add), contentDescription = null, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(if (show.followed) R.string.following else R.string.follow), style = MaterialTheme.typography.titleMedium)
+        val latest = state.latest?.let { episode ->
+            val current = nowPlaying.isCurrent(episode.id)
+            ConnectedButton(
+                icon = if (current && nowPlaying.playing) AppIcons.PauseFilled else AppIcons.PlayArrowFilled,
+                label = stringResource(R.string.latest),
+                onClick = { if (current) actions.togglePause() else actions.play(episode.id, null) },
+            )
         }
+        ConnectedButtons(
+            primary = latest ?: follow,
+            secondary = follow.takeIf { latest != null },
+            modifier = Modifier.padding(top = 20.dp),
+        )
         show.description?.let { html ->
             val text = remember(html) { AnnotatedString.fromHtml(html.trim()) }
+            // Only a description that's cut off has more to show.
+            var long by rememberSaveable(html) { mutableStateOf(false) }
             Text(
                 text,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow) long = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp).animateContentSize(),
             )
-            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.Start)) {
+            if (long) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.Start)) {
                 Text(stringResource(if (expanded) R.string.less_about_show else R.string.more_about_show))
             }
         }
     }
 }
 
+/** "Episodes", with their order and whether to hide the ones you've played. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EpisodesHeader(oldestFirst: Boolean, hidePlayed: Boolean, onOldestFirst: (Boolean) -> Unit, onHidePlayed: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    // The buttons drop to a line of their own when large text leaves them no room.
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(R.string.episodes),
             style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.weight(1f).semantics { heading() },
+            modifier = Modifier.padding(end = 8.dp).semantics { heading() },
         )
-        FilterChip(
-            selected = false,
-            onClick = { haptics.tick(); onOldestFirst(!oldestFirst) },
-            label = { Text(stringResource(if (oldestFirst) R.string.sort_oldest else R.string.sort_newest)) },
-            leadingIcon = { Icon(painterResource(AppIcons.Sort), contentDescription = null, modifier = Modifier.size(18.dp)) },
-        )
-        FilterChip(
-            selected = hidePlayed,
-            onClick = { haptics.toggle(!hidePlayed); onHidePlayed(!hidePlayed) },
-            label = { Text(stringResource(R.string.hide_played)) },
-            leadingIcon = { Icon(painterResource(if (hidePlayed) AppIcons.Check else AppIcons.VisibilityOff), contentDescription = null, modifier = Modifier.size(18.dp)) },
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            ConnectedToggle(
+                stringResource(if (oldestFirst) R.string.sort_oldest else R.string.sort_newest),
+                checked = oldestFirst,
+                onCheckedChange = { haptics.tick(); onOldestFirst(it) },
+                index = 0, count = 2, icon = AppIcons.Sort,
+            )
+            ConnectedToggle(
+                stringResource(R.string.hide_played),
+                checked = hidePlayed,
+                onCheckedChange = { haptics.toggle(it); onHidePlayed(it) },
+                index = 1, count = 2, icon = AppIcons.VisibilityOff,
+            )
+        }
     }
 }
 
