@@ -92,6 +92,9 @@ fun NowPlayingScreen(
     onClose: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
     onOpenShow: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    /** A finger is on the seek bar: the page must not move until it lifts. */
+    onScrubbing: (Boolean) -> Unit = {},
 ) {
     val item = rememberCurrentMediaItemState(player)
     val metadata = item.mediaMetadata
@@ -108,7 +111,7 @@ fun NowPlayingScreen(
 
     CoverTheme(seed) {
         val c = MaterialTheme.colorScheme
-        Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = Modifier.fillMaxSize()) {
+        Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
                 // Landscape on a wide window: the cover on the left, everything else beside it.
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
@@ -175,6 +178,7 @@ fun NowPlayingScreen(
                     playing = player.isPlaying,
                     onSeek = { f -> if (duration > 0) player.seekTo((f * duration).toLong()) },
                     valueText = clockTime(progress.currentPositionMs),
+                    onTouch = onScrubbing,
                 )
                 Row(Modifier.fillMaxWidth()) {
                     Text(clockTime(progress.currentPositionMs), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
@@ -229,8 +233,10 @@ fun NowPlayingScreen(
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { Artwork(artUrl, artSize) }
                         Spacer(Modifier.width(24.dp))
+                        // Scrolls only when it has to, so a swipe down still closes the player.
+                        val scroll = rememberScrollState()
                         Column(
-                            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxHeight().verticalScroll(scroll, enabled = scroll.maxValue > 0),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {

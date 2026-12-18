@@ -1,38 +1,19 @@
 package com.gregmking.earnest.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import com.gregmking.earnest.core.ui.LocalNowPlaying
-import com.gregmking.earnest.feature.episode.EpisodeScreen
-import com.gregmking.earnest.feature.player.LocalPlayerActions
-import com.gregmking.earnest.feature.player.MiniPlayer
-import com.gregmking.earnest.feature.player.NowPlayingScreen
-import com.gregmking.earnest.feature.player.PlayerActions
-import com.gregmking.earnest.feature.player.PlayerViewModel
-import com.gregmking.earnest.feature.player.rememberNowPlaying
-import androidx.activity.compose.BackHandler
-import androidx.compose.runtime.getValue
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gregmking.earnest.feature.settings.rememberOpmlActions
-import com.gregmking.earnest.feature.welcome.WelcomeScreen
-import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -49,11 +30,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
@@ -63,12 +44,20 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -81,16 +70,27 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
 import com.gregmking.earnest.core.ui.FitText
+import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
+import com.gregmking.earnest.feature.episode.EpisodeScreen
 import com.gregmking.earnest.feature.home.HistoryTab
 import com.gregmking.earnest.feature.home.NewTab
 import com.gregmking.earnest.feature.home.ShowsTab
+import com.gregmking.earnest.feature.player.LocalPlayerActions
+import com.gregmking.earnest.feature.player.MiniPlayer
+import com.gregmking.earnest.feature.player.NowPlayingScreen
+import com.gregmking.earnest.feature.player.PlayerActions
+import com.gregmking.earnest.feature.player.PlayerViewModel
+import com.gregmking.earnest.feature.player.rememberNowPlaying
 import com.gregmking.earnest.feature.search.LocalPodcastSearch
 import com.gregmking.earnest.feature.search.PodcastSearch
 import com.gregmking.earnest.feature.search.PodcastSearchView
 import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
+import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
+import com.gregmking.earnest.feature.welcome.WelcomeScreen
+import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import kotlinx.coroutines.launch
 
 /**
@@ -128,6 +128,9 @@ fun AppShell(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
+    // Now Playing is mostly on screen: the app underneath is hidden from TalkBack, which would
+    // otherwise wander into it.
+    var playerCovers by remember { mutableStateOf(false) }
     // Wide windows (landscape, unfolded, tablets) get a navigation rail at the side instead of
     // the bar along the bottom.
     val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -165,7 +168,7 @@ fun AppShell(
         LocalPlayerActions provides playerActions,
     ) {
     // Surface provides the page color and the matching content color for everything below.
-    Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
+    Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize().semantics { if (playerCovers) hideFromAccessibility() }) {
     Row(Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = wide && showNav,
@@ -262,20 +265,17 @@ fun AppShell(
     }
     PodcastSearchView(onOpenShow = { push(ShowRoute(it)) }, onOpenEpisode = { push(EpisodeRoute(it)) })
 
-    // Now Playing rises over everything; Back or the arrow lowers it again.
-    AnimatedVisibility(
-        visible = playerOpen && player != null,
-        enter = slideInVertically(Motion.surface()) { it / 3 } + fadeIn(Motion.fade()),
-        exit = slideOutVertically(Motion.surface()) { it / 3 } + fadeOut(Motion.fade()),
-    ) {
-        BackHandler { playerOpen = false }
-        player?.let { p ->
+    // Now Playing rises over everything; a swipe down, Back or the arrow lowers it again.
+    player?.let { p ->
+        PlayerSheet(open = playerOpen, onClose = { playerOpen = false }, onCovers = { playerCovers = it }) { modifier, onScrubbing ->
             NowPlayingScreen(
                 player = p,
                 vm = playerVm,
                 onClose = { playerOpen = false },
-                onOpenEpisode = { id -> playerOpen = false; push(EpisodeRoute(id)) },
-                onOpenShow = { id -> playerOpen = false; push(ShowRoute(id)) },
+                onOpenEpisode = { id -> playerOpen = false; if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id)) },
+                onOpenShow = { id -> playerOpen = false; if (backStack.lastOrNull() != ShowRoute(id)) push(ShowRoute(id)) },
+                onScrubbing = onScrubbing,
+                modifier = modifier,
             )
         }
     }
