@@ -5,6 +5,14 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.getValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gregmking.earnest.feature.settings.rememberOpmlActions
+import com.gregmking.earnest.feature.welcome.WelcomeScreen
+import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
@@ -77,7 +85,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AppShell() {
+fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
     // The newest tab root in the stack is the selected tab.
@@ -209,5 +217,18 @@ fun AppShell() {
     }
     }
     PodcastSearchView(onOpenShow = { push(ShowRoute(it)) })
+
+    // First launch: the welcome covers the app until you pick a way in. Importing stays on it
+    // until the shows are followed, then lands on New with their episodes.
+    val welcomed by welcome.welcomed.collectAsStateWithLifecycle()
+    val opml = rememberOpmlActions(onImported = welcome::done)
+    AnimatedVisibility(visible = welcomed == false, enter = fadeIn(), exit = fadeOut(Motion.fade())) {
+        BackHandler { welcome.done() }
+        WelcomeScreen(
+            importing = opml.importing,
+            onFindShow = { welcome.done(); findShow() },
+            onImport = opml.import,
+        )
+    }
     }
 }
