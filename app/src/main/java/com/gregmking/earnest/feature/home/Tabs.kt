@@ -66,6 +66,7 @@ import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 import com.gregmking.earnest.feature.episodes.sectionHeader
+import com.gregmking.earnest.feature.player.LocalPlayerActions
 import com.gregmking.earnest.settings.ShowsSort
 
 /** New: new episodes from the shows you follow, newest first, grouped by day. */
@@ -74,7 +75,7 @@ fun NewTab(
     padding: PaddingValues,
     onSettings: () -> Unit,
     onFindShow: () -> Unit,
-    onOpenShow: (Long) -> Unit,
+    onOpenEpisode: (Long) -> Unit,
     vm: NewViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -82,13 +83,18 @@ fun NewTab(
     RefreshProblems(vm)
     val s = state
     val haptics = rememberHaptics()
+    val actions = LocalPlayerActions.current
     TabScaffold(
         title = stringResource(R.string.tab_new),
         subtitle = s?.takeIf { it.total > 0 }?.let { count(R.plurals.episode_count, it.total) + " · " + count(R.plurals.show_count, it.showCount) },
         contentPadding = padding,
         onSettings = onSettings,
-        // Playing arrives with the player.
-        action = HeaderAction(AppIcons.PlayArrowFilled, stringResource(R.string.play_all), enabled = false) {},
+        action = HeaderAction(
+            AppIcons.PlayArrowFilled,
+            stringResource(R.string.play_all),
+            enabled = s?.episodes?.any { !it.episode.played } == true,
+            onClick = actions.playNew,
+        ),
         controls = s?.takeIf { it.total > 0 }?.let { current ->
             {
                 Row(
@@ -115,7 +121,7 @@ fun NewTab(
             else -> null
         },
     ) {
-        if (s != null) groupedEpisodes(s.episodes, onOpenShow, vm::setPlayed)
+        if (s != null) groupedEpisodes(s.episodes, onOpenEpisode, vm::setPlayed)
     }
 }
 
@@ -176,7 +182,7 @@ fun ShowsTab(
 fun HistoryTab(
     padding: PaddingValues,
     onSettings: () -> Unit,
-    onOpenShow: (Long) -> Unit,
+    onOpenEpisode: (Long) -> Unit,
     vm: HistoryViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -198,11 +204,11 @@ fun HistoryTab(
         if (s == null) return@TabScaffold
         if (s.inProgress.isNotEmpty()) {
             sectionHeader("in-progress") { stringResource(R.string.continue_listening) }
-            episodes(s.inProgress, onOpenShow, vm::setPlayed)
+            episodes(s.inProgress, onOpenEpisode, vm::setPlayed)
         }
         if (s.played.isNotEmpty()) {
             sectionHeader("played") { stringResource(R.string.played) }
-            episodes(s.played, onOpenShow, vm::setPlayed)
+            episodes(s.played, onOpenEpisode, vm::setPlayed)
         }
     }
     if (confirmClear) AlertDialog(
@@ -215,21 +221,21 @@ fun HistoryTab(
 }
 
 /** Episodes under Today, Yesterday, Earlier this week and Earlier. */
-private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, onOpenShow: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
+private fun LazyListScope.groupedEpisodes(all: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
     val now = System.currentTimeMillis()
     all.groupBy { dateGroup(it.episode.publishedAt, now) }.toSortedMap().forEach { (group, items) ->
         sectionHeader("group:" + group.name) { group.label() }
-        episodes(items, onOpenShow, onPlayed)
+        episodes(items, onOpenEpisode, onPlayed)
     }
 }
 
-private fun LazyListScope.episodes(items: List<EpisodeWithShow>, onOpenShow: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
+private fun LazyListScope.episodes(items: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit, onPlayed: (Long, Boolean) -> Unit) {
     itemsIndexed(items, key = { _, e -> e.episode.id }, contentType = { _, _ -> "episode" }) { i, e ->
         EpisodeRow(
             episode = e.episode,
             index = i,
             count = items.size,
-            onClick = { onOpenShow(e.episode.showId) },
+            onClick = { onOpenEpisode(e.episode.id) },
             onPlayedChange = { onPlayed(e.episode.id, it) },
             showTitle = e.showTitle,
             artUrl = e.imageUrl,

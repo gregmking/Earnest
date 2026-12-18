@@ -6,6 +6,20 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.feature.episode.EpisodeScreen
+import com.gregmking.earnest.feature.player.LocalPlayerActions
+import com.gregmking.earnest.feature.player.MiniPlayer
+import com.gregmking.earnest.feature.player.NowPlayingScreen
+import com.gregmking.earnest.feature.player.PlayerActions
+import com.gregmking.earnest.feature.player.PlayerViewModel
+import com.gregmking.earnest.feature.player.rememberNowPlaying
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -25,6 +39,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -80,12 +95,26 @@ import kotlinx.coroutines.launch
 
 /**
  * The app frame: tabs in a bottom bar (or a rail on wide windows), the shared search, page
- * transitions with predictive back, and edge-to-edge content. The mini player and Now Playing
- * join it with playback.
+ * transitions with predictive back, edge-to-edge content, the mini player above the bar, and
+ * Now Playing over everything.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
+fun AppShell(
+    welcome: WelcomeViewModel = hiltViewModel(),
+    playerVm: PlayerViewModel = hiltViewModel(),
+) {
+    LaunchedEffect(playerVm) { playerVm.connect() }
+    val player by playerVm.player.collectAsStateWithLifecycle()
+    val nowPlaying = rememberNowPlaying(player)
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    val playerActions = remember(playerVm) {
+        PlayerActions(
+            play = { id, start -> playerVm.play(id, start) },
+            togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
+            playNew = playerVm::playNew,
+        )
+    }
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
     // The newest tab root in the stack is the selected tab.
@@ -129,7 +158,12 @@ fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
         snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed) searchField.clearText() }
     }
 
-    CompositionLocalProvider(LocalPodcastSearch provides search, LocalSnackbarHostState provides snackbar) {
+    CompositionLocalProvider(
+        LocalPodcastSearch provides search,
+        LocalSnackbarHostState provides snackbar,
+        LocalNowPlaying provides nowPlaying,
+        LocalPlayerActions provides playerActions,
+    ) {
     // Surface provides the page color and the matching content color for everything below.
     Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize()) {
@@ -164,20 +198,29 @@ fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
             modifier = if (wide && showNav) Modifier.consumeWindowInsets(barInsets.only(WindowInsetsSides.Start)) else Modifier,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                AnimatedVisibility(
-                    visible = showNav && !wide,
-                    enter = expandVertically(Motion.surface()),
-                    exit = shrinkVertically(Motion.surface()),
-                ) {
-                    ShortNavigationBar {
-                        Tab.entries.forEach { tab ->
-                            val selected = tab == currentTab
-                            ShortNavigationBarItem(
-                                selected = selected,
-                                onClick = { selectTab(tab) },
-                                icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
-                                label = { FitText(stringResource(tab.label)) },
-                            )
+                Column {
+                    player?.let { p ->
+                        // Without the bar below it, the card keeps clear of the system navigation itself.
+                        MiniPlayer(
+                            p, expanded = playerOpen, onOpen = { playerOpen = true },
+                            modifier = if (showNav && !wide) Modifier else Modifier.navigationBarsPadding(),
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = showNav && !wide,
+                        enter = expandVertically(Motion.surface()),
+                        exit = shrinkVertically(Motion.surface()),
+                    ) {
+                        ShortNavigationBar {
+                            Tab.entries.forEach { tab ->
+                                val selected = tab == currentTab
+                                ShortNavigationBarItem(
+                                    selected = selected,
+                                    onClick = { selectTab(tab) },
+                                    icon = { Icon(painterResource(if (selected) tab.selectedIcon else tab.icon), contentDescription = null) },
+                                    label = { FitText(stringResource(tab.label)) },
+                                )
+                            }
                         }
                     }
                 }
@@ -205,10 +248,11 @@ fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
                 entryProvider = entryProvider {
-                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
+                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
-                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenShow = { push(ShowRoute(it)) }) }
-                    entry<ShowRoute> { ShowScreen(it.showId, padding, onBack = ::pop) }
+                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
+                    entry<ShowRoute> { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) }
+                    entry<EpisodeRoute> { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) }
                     entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
                 },
@@ -216,7 +260,27 @@ fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
         }
     }
     }
-    PodcastSearchView(onOpenShow = { push(ShowRoute(it)) })
+    PodcastSearchView(onOpenShow = { push(ShowRoute(it)) }, onOpenEpisode = { push(EpisodeRoute(it)) })
+
+    // Now Playing rises over everything; Back or the arrow lowers it again.
+    AnimatedVisibility(
+        visible = playerOpen && player != null,
+        enter = slideInVertically(Motion.surface()) { it / 3 } + fadeIn(Motion.fade()),
+        exit = slideOutVertically(Motion.surface()) { it / 3 } + fadeOut(Motion.fade()),
+    ) {
+        BackHandler { playerOpen = false }
+        player?.let { p ->
+            NowPlayingScreen(
+                player = p,
+                vm = playerVm,
+                onClose = { playerOpen = false },
+                onOpenEpisode = { id -> playerOpen = false; push(EpisodeRoute(id)) },
+                onOpenShow = { id -> playerOpen = false; push(ShowRoute(id)) },
+            )
+        }
+    }
+    // Nothing left to show: close it.
+    LaunchedEffect(nowPlaying.episodeId) { if (nowPlaying.episodeId == null) playerOpen = false }
 
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.

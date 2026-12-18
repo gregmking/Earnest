@@ -83,6 +83,7 @@ fun ShowScreen(
     showId: Long,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
+    onOpenEpisode: (Long) -> Unit,
     vm: ShowViewModel = hiltViewModel<ShowViewModel, ShowViewModel.Factory>(key = "show-$showId") { it.create(showId) },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -172,7 +173,7 @@ fun ShowScreen(
                             episode = episode,
                             index = i,
                             count = current.episodes.size,
-                            onClick = {},
+                            onClick = { onOpenEpisode(episode.id) },
                             onPlayedChange = { vm.setPlayed(episode.id, it) },
                             modifier = Modifier.animateItem(),
                         )
