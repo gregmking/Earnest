@@ -59,6 +59,14 @@
     <string name="close_player">Close player</string>
     <string name="now_playing">Now playing</string>
     <string name="speed_button">Playback speed, <xliff:g id="speed" example="1.5">%1$s</xliff:g> times</string>
+    <string name="up_next">Up next</string>
+    <string name="nothing_up_next">Nothing up next</string>
+    <string name="play_next">Play next</string>
+    <string name="playing_next">Playing next</string>
+    <string name="remove_from_up_next">Remove from Up next</string>
+    <string name="clear_up_next">Clear</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
     <string name="playing_from_new">Playing from New</string>
     <string name="go_to_show">Go to show</string>
     <string name="sleep_timer">Sleep timer</string>

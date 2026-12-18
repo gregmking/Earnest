@@ -133,6 +133,12 @@ fun AppShell(
             play = { id, start -> playerVm.play(id, start) },
             togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
             playNew = playerVm::playNew,
+            playNext = { id ->
+                if (playerVm.playNext(id)) scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(resources.getString(R.string.playing_next), duration = SnackbarDuration.Short)
+                }
+            },
             setPlayed = { id, played ->
                 playerVm.setPlayed(id, played) { before ->
                     // The row may have just left the list, so there has to be a way back.

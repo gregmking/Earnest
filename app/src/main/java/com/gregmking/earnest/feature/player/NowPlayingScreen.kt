@@ -165,6 +165,9 @@ fun NowPlayingScreen(
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { sheet = Sheet.UpNext }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(painterResource(AppIcons.Queue), contentDescription = stringResource(R.string.up_next))
+                        }
                         IconButton(onClick = { sheet = Sheet.Sleep }, shapes = IconButtonDefaults.shapes()) {
                             BadgedBox(badge = { if (timer.on) Badge(containerColor = c.primary) }) {
                                 Icon(painterResource(AppIcons.Bedtime), contentDescription = stringResource(R.string.sleep_timer))
@@ -281,12 +284,13 @@ fun NowPlayingScreen(
                 onDismiss = { sheet = null },
             )
             Sheet.Sleep -> SleepTimerSheet(timer, onSet = vm::setSleepTimer, onDismiss = { sheet = null })
+            Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}
         }
     }
 }
 
-private enum class Sheet { Speed, Chapters, Sleep }
+private enum class Sheet { Speed, Chapters, Sleep, UpNext }
 
 /** From this width, a landscape window puts the cover beside the controls. */
 private val WIDE_WINDOW = 600.dp

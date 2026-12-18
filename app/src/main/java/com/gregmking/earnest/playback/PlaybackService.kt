@@ -306,7 +306,7 @@ class PlaybackService : MediaSessionService() {
                 // Played on after being marked played: you're listening to it again.
                 val id = currentId ?: return
                 val at = player.currentPosition
-                scope.launch { if (repository.isPlayed(id)) repository.startAgain(id, at) }
+                scope.launch { if (repository.episodeNow(id)?.played == true) repository.startAgain(id, at) }
             }
         }
 

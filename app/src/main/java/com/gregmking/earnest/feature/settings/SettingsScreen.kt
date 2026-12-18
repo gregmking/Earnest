@@ -319,6 +319,7 @@ private val Libraries = listOf(
     "Guava" to "Apache License 2.0",
     "OkHttp and Okio" to "Apache License 2.0",
     "Coil" to "Apache License 2.0",
+    "Reorderable" to "Apache License 2.0",
     "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
     "Dagger and Hilt" to "Apache License 2.0",
     "Material Symbols" to "Apache License 2.0",
