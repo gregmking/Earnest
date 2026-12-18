@@ -15,6 +15,7 @@ sealed interface Route : NavKey
 @Serializable data object SettingsRoute : Route
 @Serializable data object LicensesRoute : Route
 @Serializable data class ShowRoute(val showId: Long) : Route
+@Serializable data class EpisodeRoute(val episodeId: Long) : Route
 
 /** The bottom-nav tabs, in order. New is where the app opens. */
 enum class Tab(

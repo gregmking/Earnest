@@ -67,6 +67,34 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE id = :id")
     fun episode(id: Long): Flow<EpisodeEntity?>
 
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id = :id")
+    fun withShow(id: Long): Flow<EpisodeWithShow?>
+
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
+    suspend fun withShowNow(ids: List<Long>): List<EpisodeWithShow>
+
+    /** What keeps playing after an episode: New's unplayed episodes, in New's order. */
+    @Query(
+        """
+        SELECT e.id FROM episodes e JOIN shows s ON s.id = e.showId
+        WHERE s.followed = 1 AND e.isNew = 1 AND e.played = 0 AND e.publishedAt >= :since
+        ORDER BY e.publishedAt DESC, e.id DESC
+        """,
+    )
+    suspend fun unplayedNewIds(since: Long): List<Long>
+
+    /** Where you stopped, and that you listened just now (for History). */
+    @Query("UPDATE episodes SET positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id")
+    suspend fun savePosition(id: Long, positionMs: Long, now: Long)
+
+    /** Played to the end. */
+    @Query("UPDATE episodes SET played = 1, positionMs = 0, lastPlayedAt = :now WHERE id = :id")
+    suspend fun finish(id: Long, now: Long)
+
+    /** The length the player found, for an episode whose feed didn't say. */
+    @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NULL")
+    suspend fun setDurationIfMissing(id: Long, durationMs: Long)
+
     /** The New tab: new episodes of followed shows published since [since], newest first. */
     @Query(
         """
@@ -120,6 +148,9 @@ interface EpisodeDao {
 interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE episodeId = :episodeId ORDER BY startMs")
     fun forEpisode(episodeId: Long): Flow<List<ChapterEntity>>
+
+    @Query("SELECT COUNT(*) FROM chapters WHERE episodeId = :episodeId")
+    suspend fun count(episodeId: Long): Int
 
     @Query("DELETE FROM chapters WHERE episodeId = :episodeId")
     suspend fun clear(episodeId: Long)

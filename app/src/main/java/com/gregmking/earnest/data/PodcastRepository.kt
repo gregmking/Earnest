@@ -8,12 +8,14 @@ import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.db.ShowSummary
+import com.gregmking.earnest.data.feed.ChaptersJson
 import com.gregmking.earnest.data.feed.Feed
 import com.gregmking.earnest.data.feed.FeedEpisode
 import com.gregmking.earnest.data.feed.FeedParser
 import com.gregmking.earnest.data.network.await
 import com.gregmking.earnest.data.opml.Opml
 import com.gregmking.earnest.data.opml.OpmlFeed
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -57,10 +59,69 @@ class PodcastRepository @Inject constructor(
     fun episode(id: Long): Flow<EpisodeEntity?> = episodes.episode(id)
     fun chapters(episodeId: Long) = chapters.forEpisode(episodeId)
     fun history(): Flow<List<EpisodeWithShow>> = episodes.history()
+    fun episodeWithShow(id: Long): Flow<EpisodeWithShow?> = episodes.withShow(id)
+
+    /**
+     * What to play when you start [episodeId]: that episode, then (with [keepPlaying]) New's
+     * other unplayed episodes after it, or all of them when it isn't in New.
+     */
+    suspend fun playQueue(episodeId: Long, keepPlaying: Boolean): List<EpisodeWithShow> {
+        val ids = if (!keepPlaying) {
+            listOf(episodeId)
+        } else {
+            val newIds = episodes.unplayedNewIds(newSince())
+            val at = newIds.indexOf(episodeId)
+            listOf(episodeId) + if (at >= 0) newIds.drop(at + 1) else newIds.filter { it != episodeId }
+        }
+        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
+        return ids.mapNotNull(byId::get)
+    }
+
+    /** New's unplayed episodes, for Play all. */
+    suspend fun newQueue(): List<EpisodeWithShow> {
+        val ids = episodes.unplayedNewIds(newSince())
+        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
+        return ids.mapNotNull(byId::get)
+    }
+
+    suspend fun episodesNow(ids: List<Long>): List<EpisodeWithShow> {
+        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
+        return ids.mapNotNull(byId::get)
+    }
+
+    suspend fun savePosition(episodeId: Long, positionMs: Long) =
+        episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
+
+    suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
+
+    suspend fun setDurationIfMissing(episodeId: Long, durationMs: Long) = episodes.setDurationIfMissing(episodeId, durationMs)
+
+    /**
+     * Reads an episode's chapters file (Podcasting 2.0 JSON chapters) the first time it's needed.
+     * Chapters already in the feed, or already read, are kept. Failures are quiet: chapters are a
+     * nice extra, never a reason to show an error.
+     */
+    suspend fun loadChapters(episodeId: Long, chaptersUrl: String) {
+        if (chapters.count(episodeId) > 0) return
+        val list = try {
+            client.newCall(Request.Builder().url(chaptersUrl).build()).await().use { response ->
+                if (!response.isSuccessful) return
+                ChaptersJson.parse(response.body.string())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (list.isNotEmpty()) {
+            chapters.replace(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl) })
+        }
+    }
+
+    private fun newSince() = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS)
 
     /** New episodes from the last [NEW_DAYS] days; older ones age out of New on their own. */
-    fun newEpisodes(): Flow<List<EpisodeWithShow>> =
-        episodes.newEpisodes(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS))
+    fun newEpisodes(): Flow<List<EpisodeWithShow>> = episodes.newEpisodes(newSince())
 
     suspend fun searchEpisodes(query: String): List<EpisodeWithShow> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

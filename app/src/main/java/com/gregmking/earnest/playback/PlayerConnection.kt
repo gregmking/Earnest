@@ -1,0 +1,95 @@
+package com.gregmking.earnest.playback
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import com.gregmking.earnest.di.ApplicationScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The app's handle on [PlaybackService]: one MediaController for the whole process. Screens ask
+ * it to play; Now Playing and the mini player read [player].
+ */
+@Singleton
+class PlayerConnection @Inject constructor(
+    @ApplicationContext private val context: Context,
+    @ApplicationScope private val scope: CoroutineScope,
+) {
+    private val _player = MutableStateFlow<MediaController?>(null)
+    val player: StateFlow<Player?> = _player.asStateFlow()
+    private var connecting = false // touched on the main thread only
+
+    /**
+     * Connects once. If nothing is loaded, puts the last episode back paused, so the mini player
+     * shows it. A failed connection is tried again a moment later, and a lost one is made again.
+     */
+    fun connect() {
+        if (connecting) return
+        connecting = true
+        scope.launch(Dispatchers.Main) {
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            var wait = 500L
+            while (true) {
+                try {
+                    val controller = MediaController.Builder(context, token)
+                        .setListener(object : MediaController.Listener {
+                            override fun onDisconnected(controller: MediaController) {
+                                if (_player.value !== controller) return
+                                Log.w(TAG, "Lost the connection to playback; reconnecting")
+                                _player.value = null
+                                controller.release()
+                                connecting = false
+                                connect()
+                            }
+                        })
+                        .buildAsync().await()
+                    if (controller.mediaItemCount == 0) {
+                        controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY)
+                    }
+                    _player.value = controller
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Couldn't connect to playback; trying again", e)
+                    delay(wait)
+                    wait = (wait * 2).coerceAtMost(10_000)
+                }
+            }
+        }
+    }
+
+    /** Plays an episode from where you left it, or from [startMs] (a chapter). */
+    fun playEpisode(episodeId: Long, startMs: Long? = null) =
+        send(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
+
+    /** Plays New's unplayed episodes. */
+    fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)
+
+    private fun send(command: SessionCommand, args: Bundle) {
+        connect()
+        scope.launch(Dispatchers.Main) { _player.filterNotNull().first().sendCustomCommand(command, args) }
+    }
+
+    private companion object {
+        const val TAG = "PlayerConnection"
+    }
+}

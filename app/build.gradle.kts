@@ -156,6 +156,13 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.datasource.okhttp) // streams through the app's HTTP client
+    implementation(libs.androidx.media3.ui.compose)
+    implementation(libs.kotlinx.coroutines.guava)
+    implementation(libs.material.color.utilities) // Now Playing's colors from the artwork
+
     testImplementation(libs.junit)
     // A plain-Java XML pull parser (the one Android itself ships), so feed parsing tests run on the JVM.
     testImplementation(libs.kxml2)

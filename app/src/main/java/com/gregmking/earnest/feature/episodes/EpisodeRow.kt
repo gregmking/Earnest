@@ -33,6 +33,11 @@ import com.gregmking.earnest.core.design.listItem
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.core.ui.NowPlayingBars
+import com.gregmking.earnest.feature.player.LocalPlayerActions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.publishDate
@@ -42,8 +47,8 @@ import com.gregmking.earnest.data.db.EpisodeEntity
 
 /**
  * One episode in a segmented list: artwork (in lists that mix shows), a line naming the show
- * and date, the title, and how long it is or how much is left. The check button marks it
- * played. Tapping the row opens [onClick].
+ * and date, the title, and a play button showing how long it is or how much is left. The check
+ * button marks it played. Tapping the row opens [onClick], the episode's page.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -58,6 +63,8 @@ fun EpisodeRow(
     showTitle: String? = null,
     artUrl: String? = null,
 ) {
+    val nowPlaying = LocalNowPlaying.current
+    val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
     val c = MaterialTheme.colorScheme
     val titleColor by animateColorAsState(if (episode.played) c.onSurfaceVariant else c.onSurface, Motion.fade(), label = "episode-title")
@@ -97,7 +104,16 @@ fun EpisodeRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                EpisodeMeta(episode, Modifier.padding(top = 4.dp))
+                PlayChip(
+                    episode = episode,
+                    current = nowPlaying.isCurrent(episode.id),
+                    playing = nowPlaying.isCurrent(episode.id) && nowPlaying.playing,
+                    onClick = {
+                        haptics.press()
+                        if (nowPlaying.isCurrent(episode.id)) actions.togglePause() else actions.play(episode.id, null)
+                    },
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
             IconToggleButton(
                 checked = episode.played,
@@ -114,14 +130,56 @@ fun EpisodeRow(
     }
 }
 
+/**
+ * The button under an episode's title: play (or pause, for the one playing) with how long it is,
+ * how much is left, or that it's played.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (current) c.primary else c.secondaryContainer, Motion.fade(), label = "chip")
+    val content by animateColorAsState(if (current) c.onPrimary else c.onSecondaryContainer, Motion.fade(), label = "chip-content")
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = container,
+        contentColor = content,
+        modifier = modifier.heightIn(min = 32.dp),
+    ) {
+        Row(
+            Modifier.padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (current && playing) {
+                NowPlayingBars(playing = true, color = content, size = 16.dp)
+            } else {
+                Icon(
+                    painterResource(if (episode.played && !current) AppIcons.Check else AppIcons.PlayArrowFilled),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            EpisodeMeta(episode, showIcon = false, color = content, label = if (current && playing) stringResource(R.string.playing) else null)
+        }
+    }
+}
+
 /** "47 min", "12 min left" with a progress bar, or "Played · 58 min"; trailers and bonuses say so. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun EpisodeMeta(episode: EpisodeEntity, modifier: Modifier = Modifier) {
-    val c = MaterialTheme.colorScheme
+fun EpisodeMeta(
+    episode: EpisodeEntity,
+    modifier: Modifier = Modifier,
+    showIcon: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** Replaces the usual text, such as "Playing". */
+    label: String? = null,
+) {
     val length = episode.durationMs?.let { runningTime(it) }
     val started = !episode.played && episode.positionMs > 0
-    val label = when {
+    val timeLabel = when {
         episode.played -> length?.let { stringResource(R.string.played_length, it) } ?: stringResource(R.string.played)
         started && episode.durationMs != null -> stringResource(R.string.time_left, runningTime((episode.durationMs - episode.positionMs).coerceAtLeast(0)))
         else -> length
@@ -131,17 +189,19 @@ fun EpisodeMeta(episode: EpisodeEntity, modifier: Modifier = Modifier) {
         "bonus" -> stringResource(R.string.bonus)
         else -> null
     }
-    val text = listOfNotNull(kind, label).joinToString(" · ")
+    val text = label ?: listOfNotNull(kind, timeLabel).joinToString(" · ")
     if (text.isEmpty() && !started) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (episode.played) Icon(painterResource(AppIcons.Check), contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
-        if (started && episode.durationMs != null) {
+        if (showIcon && episode.played) Icon(painterResource(AppIcons.Check), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+        if (started && label == null && episode.durationMs != null) {
             LinearWavyProgressIndicator(
                 progress = { (episode.positionMs.toFloat() / episode.durationMs).coerceIn(0f, 1f) },
-                modifier = Modifier.size(width = 48.dp, height = 10.dp),
+                color = color,
+                trackColor = color.copy(alpha = 0.3f),
+                modifier = Modifier.size(width = 40.dp, height = 10.dp),
             )
         }
-        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1)
+        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
     }
 }
 
