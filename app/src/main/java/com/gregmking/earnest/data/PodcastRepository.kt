@@ -52,7 +52,7 @@ class PodcastRepository @Inject constructor(
     private val episodes = db.episodes()
     private val chapters = db.chapters()
 
-    fun followedShows(): Flow<List<ShowSummary>> = shows.followed()
+    fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
@@ -100,7 +100,7 @@ class PodcastRepository @Inject constructor(
 
     suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
 
-    suspend fun setDurationIfMissing(episodeId: Long, durationMs: Long) = episodes.setDurationIfMissing(episodeId, durationMs)
+    suspend fun setDuration(episodeId: Long, durationMs: Long) = episodes.setDuration(episodeId, durationMs)
 
     /**
      * Reads an episode's chapters file (Podcasting 2.0 JSON chapters) the first time it's needed.
@@ -248,6 +248,8 @@ class PodcastRepository @Inject constructor(
                 val merged = fresh.copy(
                     id = old.id, isNew = old.isNew, played = old.played,
                     positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
+                    // Once you've listened, the length is the player's own, which the feed's may not match.
+                    durationMs = old.durationMs.takeIf { old.lastPlayedAt != null || old.positionMs > 0 } ?: fresh.durationMs,
                 )
                 if (merged != old) changed += merged
             }

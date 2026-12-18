@@ -10,17 +10,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
+    /** The shows you follow. New episodes are counted from [since], as the New tab lists them. */
     @Query(
         """
         SELECT s.*,
-            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0) AS newCount,
+            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0 AND e.publishedAt >= :since) AS newCount,
             (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.positionMs > 0 AND e.played = 0) AS inProgressCount,
             (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id) AS episodeCount,
             (SELECT MAX(e.publishedAt) FROM episodes e WHERE e.showId = s.id) AS latestAt
         FROM shows s WHERE s.followed = 1
         """,
     )
-    fun followed(): Flow<List<ShowSummary>>
+    fun followed(since: Long): Flow<List<ShowSummary>>
 
     @Query("SELECT * FROM shows WHERE followed = 1")
     suspend fun followedNow(): List<ShowEntity>
@@ -102,9 +103,9 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET played = 1, positionMs = 0, lastPlayedAt = :now WHERE id = :id")
     suspend fun finish(id: Long, now: Long)
 
-    /** The length the player found, for an episode whose feed didn't say. */
-    @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NULL")
-    suspend fun setDurationIfMissing(id: Long, durationMs: Long)
+    /** The length the player found: feeds leave it out, or give one without the ads put in since. */
+    @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NOT :durationMs")
+    suspend fun setDuration(id: Long, durationMs: Long)
 
     /** The New tab: new episodes of followed shows published since [since], newest first. */
     @Query(

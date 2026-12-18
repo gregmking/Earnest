@@ -357,6 +357,13 @@ class PlaybackService : MediaLibraryService() {
     /** Android Auto, which may also browse and choose what plays. */
     private fun MediaSession.ControllerInfo.isCar() = Car.isCar(this@PlaybackService, packageName, uid)
 
+    /** Keeps the playing episode's real length, once the player knows it, so lists and Now Playing agree. */
+    private fun saveLength() {
+        val id = player.currentMediaItem?.episodeId ?: return
+        val duration = player.duration
+        if (duration > 0) scope.launch { repository.setDuration(id, duration) }
+    }
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(
@@ -390,6 +397,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             currentId = mediaItem?.episodeId
+            saveLength()
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
             scope.launch { settings.setLastEpisodeId(currentId) }
@@ -400,6 +408,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            // The next episode is made ready while this one still plays, so its length can arrive here.
+            saveLength()
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
             val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }.filterNotNull()
             scope.launch { settings.setQueue(ids) }
@@ -407,11 +417,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
-                Player.STATE_READY -> {
-                    val id = currentId ?: return
-                    val duration = player.duration
-                    if (duration > 0) scope.launch { repository.setDurationIfMissing(id, duration) }
-                }
+                Player.STATE_READY -> saveLength()
                 Player.STATE_ENDED -> {
                     // The last episode in the player ended: mark it played and unload it.
                     finishCurrent(::unload)

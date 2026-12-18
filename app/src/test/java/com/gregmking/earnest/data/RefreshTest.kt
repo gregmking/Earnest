@@ -70,12 +70,14 @@ class RefreshTest {
         val show = follow()
         val (second, first) = repository.episodes(show).first()
         repository.savePosition(second.id, 90_000)
+        repository.setDuration(second.id, 1_234_000)
         repository.finish(first.id)
         feed = listOf("b" to "Second, corrected")
         repository.refreshAll()
         val now = repository.episodes(show).first()
         assertEquals(listOf("Second, corrected", "First"), now.map { it.title })
         assertEquals(second.id to 90_000L, now[0].id to now[0].positionMs)
+        assertEquals(1_234_000L, now[0].durationMs)
         assertTrue(now[1].played)
     }
 
