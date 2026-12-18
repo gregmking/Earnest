@@ -1,0 +1,288 @@
+package com.gregmking.earnest.data
+
+import android.util.Xml
+import androidx.room.withTransaction
+import com.gregmking.earnest.data.db.ChapterEntity
+import com.gregmking.earnest.data.db.EarnestDatabase
+import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.db.ShowSummary
+import com.gregmking.earnest.data.feed.Feed
+import com.gregmking.earnest.data.feed.FeedEpisode
+import com.gregmking.earnest.data.feed.FeedParser
+import com.gregmking.earnest.data.network.await
+import com.gregmking.earnest.data.opml.Opml
+import com.gregmking.earnest.data.opml.OpmlFeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** The address isn't a podcast feed Earnest can read. */
+class NotAFeedException(cause: Throwable? = null) : IOException("Not a podcast feed", cause)
+
+/**
+ * Shows and episodes: following, reading feeds, and what you've played. Feeds come straight from
+ * each publisher; nothing goes anywhere else.
+ */
+@Singleton
+class PodcastRepository @Inject constructor(
+    private val db: EarnestDatabase,
+    private val client: OkHttpClient,
+) {
+    private val shows = db.shows()
+    private val episodes = db.episodes()
+    private val chapters = db.chapters()
+
+    fun followedShows(): Flow<List<ShowSummary>> = shows.followed()
+    fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
+    fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
+    fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
+    fun episode(id: Long): Flow<EpisodeEntity?> = episodes.episode(id)
+    fun chapters(episodeId: Long) = chapters.forEpisode(episodeId)
+    fun history(): Flow<List<EpisodeWithShow>> = episodes.history()
+
+    /** New episodes from the last [NEW_DAYS] days; older ones age out of New on their own. */
+    fun newEpisodes(): Flow<List<EpisodeWithShow>> =
+        episodes.newEpisodes(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS))
+
+    suspend fun searchEpisodes(query: String): List<EpisodeWithShow> {
+        val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return if (escaped.isEmpty()) emptyList() else episodes.search(escaped)
+    }
+
+    /**
+     * The show at [feedUrl], read from its feed the first time and stored (unfollowed) so its page
+     * can show it. Returns its id. A show already known comes back at once.
+     */
+    suspend fun openShow(feedUrl: String): Long {
+        val url = normalizeFeedUrl(feedUrl) ?: throw NotAFeedException()
+        shows.byFeedUrl(url)?.let { return it.id }
+        val fetched = fetch(url, null, null) as? FetchResult.Fetched ?: throw NotAFeedException()
+        return db.withTransaction {
+            // Opened twice at once: the first one stored it.
+            shows.byFeedUrl(url)?.id ?: run {
+                val id = shows.insert(fetched.feed.toShow(url, fetched.etag, fetched.lastModified))
+                merge(id, fetched.feed.episodes, markNew = false)
+                id
+            }
+        }
+    }
+
+    suspend fun follow(showId: Long) = db.withTransaction {
+        shows.setFollowed(showId, true, System.currentTimeMillis())
+        // The newest episode goes to New, so a show you just followed has something to play.
+        val all = episodes.forShowNow(showId)
+        if (all.none { it.isNew }) {
+            all.filter { !it.played }.maxByOrNull { it.publishedAt }?.let { episodes.update(listOf(it.copy(isNew = true))) }
+        }
+    }
+
+    suspend fun unfollow(showId: Long) = shows.setFollowed(showId, false, System.currentTimeMillis())
+
+    /** Follows the show at [feedUrl], reading it first if it's new to Earnest. */
+    suspend fun follow(feedUrl: String): Long = openShow(feedUrl).also { follow(it) }
+
+    suspend fun setPlayed(episodeId: Long, played: Boolean) =
+        episodes.setPlayed(episodeId, played, System.currentTimeMillis())
+
+    suspend fun clearHistory() = episodes.clearHistory()
+
+    /** Follows every show in an OPML file, a few at a time. Shows already followed count as followed. */
+    suspend fun importOpml(feeds: List<OpmlFeed>): ImportSummary = coroutineScope {
+        val gate = Semaphore(4)
+        val results = feeds.map { feed ->
+            async { gate.withPermit { runCatching { follow(feed.url) } } }
+        }.awaitAll()
+        ImportSummary(followed = results.count { it.isSuccess }, failed = results.count { it.isFailure })
+    }
+
+    /** Your followed shows as an OPML file, for another app. */
+    suspend fun exportOpml(): String {
+        val followed = shows.followedNow().sortedBy { it.title.lowercase() }
+        val created = DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC))
+        return Opml.write(followed.map { OpmlFeed(it.feedUrl, it.title) }, created)
+    }
+
+    /** Checks one show's feed for changes. Returns how many new episodes arrived. */
+    suspend fun refresh(showId: Long): Int {
+        val show = shows.showNow(showId) ?: return 0
+        return when (val result = fetch(show.feedUrl, show.etag, show.lastModified)) {
+            FetchResult.NotModified -> {
+                shows.update(show.copy(refreshedAt = System.currentTimeMillis()))
+                0
+            }
+            is FetchResult.Fetched -> db.withTransaction {
+                // A feed that says it has moved is followed to its new address, unless that's a show already here.
+                val moved = result.feed.newFeedUrl?.let(::normalizeFeedUrl)
+                    ?.takeIf { it != show.feedUrl && shows.byFeedUrl(it) == null }
+                val updated = result.feed.toShow(moved ?: show.feedUrl, result.etag, result.lastModified)
+                shows.update(updated.copy(id = show.id, followed = show.followed, followedAt = show.followedAt))
+                merge(show.id, result.feed.episodes, markNew = show.followed)
+            }
+        }
+    }
+
+    /**
+     * Checks every followed show, a few at a time. One unreadable feed doesn't stop the rest.
+     * Returns how many new episodes arrived, and how many shows couldn't be read.
+     */
+    suspend fun refreshAll(): RefreshSummary = coroutineScope {
+        val gate = Semaphore(4)
+        val results = shows.followedNow().map { show ->
+            async { gate.withPermit { runCatching { refresh(show.id) } } }
+        }.awaitAll()
+        // Looked at from search and left alone for a while.
+        shows.deleteUnused(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7))
+        RefreshSummary(checked = results.size, newEpisodes = results.sumOf { it.getOrDefault(0) }, failed = results.count { it.isFailure })
+    }
+
+    /**
+     * Brings a show's stored episodes in line with its feed. Your state on each episode is kept.
+     * Episodes gone from the feed are removed unless you've listened to them.
+     */
+    private suspend fun merge(showId: Long, feedEpisodes: List<FeedEpisode>, markNew: Boolean): Int {
+        val existing = episodes.forShowNow(showId).associateBy { it.guid }
+        // Each guid once; a feed that repeats one keeps its first (newest) copy.
+        val incoming = feedEpisodes.distinctBy { it.guid }
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS)
+        // A show's first read never fills New with its back catalogue.
+        val firstRead = existing.isEmpty()
+        val added = mutableListOf<EpisodeEntity>()
+        val changed = mutableListOf<EpisodeEntity>()
+        for (item in incoming) {
+            val old = existing[item.guid]
+            val fresh = item.toEntity(showId)
+            if (old == null) {
+                added += fresh.copy(isNew = markNew && !firstRead && item.publishedAt >= cutoff)
+            } else {
+                val merged = fresh.copy(
+                    id = old.id, isNew = old.isNew, played = old.played,
+                    positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
+                )
+                if (merged != old) changed += merged
+            }
+        }
+        val gone = (existing.keys - incoming.map { it.guid }.toSet())
+            .mapNotNull { existing[it] }
+            .filter { it.lastPlayedAt == null && !it.played && it.positionMs == 0L }
+        if (gone.isNotEmpty()) episodes.delete(gone.map { it.id })
+        if (changed.isNotEmpty()) episodes.update(changed)
+        val ids = if (added.isNotEmpty()) episodes.insert(added) else emptyList()
+
+        // Chapters written into the feed. A chapters file (chaptersUrl) is read when the episode is opened.
+        val idByGuid = existing.mapValues { it.value.id } + added.zip(ids).associate { (e, id) -> e.guid to id }
+        for (item in incoming) {
+            if (item.chapters.isEmpty()) continue
+            val id = idByGuid[item.guid]?.takeIf { it > 0 } ?: continue
+            chapters.replace(id, item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl) })
+        }
+        return added.count { it.isNew }
+    }
+
+    private sealed interface FetchResult {
+        data object NotModified : FetchResult
+        class Fetched(val feed: Feed, val etag: String?, val lastModified: String?) : FetchResult
+    }
+
+    private suspend fun fetch(url: String, etag: String?, lastModified: String?): FetchResult {
+        val request = Request.Builder().url(url)
+            // The validators below already skip unchanged feeds; there's no need to keep a copy.
+            .cacheControl(CacheControl.Builder().noStore().build())
+            .apply {
+                etag?.let { header("If-None-Match", it) }
+                lastModified?.let { header("If-Modified-Since", it) }
+            }
+            .build()
+        return client.newCall(request).await().use { response ->
+            if (response.code == 304) return@use FetchResult.NotModified
+            if (!response.isSuccessful) throw IOException("Feed answered ${response.code}")
+            val feed = withContext(Dispatchers.Default) {
+                try {
+                    response.body.byteStream().use { stream ->
+                        // The XML prolog names the encoding when the server doesn't.
+                        FeedParser.parse(stream, Xml.newPullParser(), response.body.contentType()?.charset()?.name())
+                    }
+                } catch (e: Exception) {
+                    throw NotAFeedException(e)
+                }
+            }
+            FetchResult.Fetched(feed, response.header("ETag"), response.header("Last-Modified"))
+        }
+    }
+
+    private fun Feed.toShow(feedUrl: String, etag: String?, lastModified: String?) = ShowEntity(
+        feedUrl = feedUrl,
+        title = title,
+        author = author,
+        description = description,
+        imageUrl = imageUrl,
+        link = link,
+        categories = categories.joinToString("\n"),
+        followed = false,
+        followedAt = null,
+        etag = etag,
+        lastModified = lastModified,
+        refreshedAt = System.currentTimeMillis(),
+    )
+
+    private fun FeedEpisode.toEntity(showId: Long) = EpisodeEntity(
+        showId = showId,
+        guid = guid,
+        title = title,
+        description = description,
+        publishedAt = publishedAt,
+        durationMs = durationMs,
+        audioUrl = audioUrl,
+        audioType = audioType,
+        audioBytes = audioBytes,
+        imageUrl = imageUrl,
+        link = link,
+        season = season,
+        number = number,
+        type = type,
+        chaptersUrl = chaptersUrl,
+    )
+
+    companion object {
+        /** How long a new episode stays in New. */
+        const val NEW_DAYS = 30L
+
+        /**
+         * A feed address as typed or pasted: "feed://", "pcast://" and "itpc://" links become
+         * https, a bare host gets https, and anything that still isn't http(s) is refused.
+         */
+        fun normalizeFeedUrl(raw: String): String? {
+            var s = raw.trim()
+            if (s.isEmpty() || s.any { it.isWhitespace() }) return null
+            Regex("^(feed|pcast|itpc|podcast)://", RegexOption.IGNORE_CASE).find(s)?.let { s = "https://" + s.substring(it.range.last + 1) }
+            Regex("^feed:", RegexOption.IGNORE_CASE).find(s)?.let { s = s.substring(it.range.last + 1) }
+            if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) s = "https://$s"
+            val url = s.toHttpUrlOrNull() ?: return null
+            return url.takeIf { it.host.contains('.') }?.toString()
+        }
+    }
+}
+
+data class ImportSummary(val followed: Int, val failed: Int)
+
+data class RefreshSummary(val checked: Int, val newEpisodes: Int, val failed: Int) {
+    /** Every feed failed: likely the connection, not the feeds. */
+    val allFailed: Boolean get() = checked > 0 && failed == checked
+}

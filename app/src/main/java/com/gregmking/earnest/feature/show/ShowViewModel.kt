@@ -1,0 +1,89 @@
+package com.gregmking.earnest.feature.show
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.ShowEntity
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
+
+data class ShowState(
+    val show: ShowEntity?,
+    val episodes: List<EpisodeEntity>,
+    val oldestFirst: Boolean,
+    val hidePlayed: Boolean,
+    val totalEpisodes: Int,
+)
+
+@HiltViewModel(assistedFactory = ShowViewModel.Factory::class)
+class ShowViewModel @AssistedInject constructor(
+    @Assisted private val showId: Long,
+    private val repository: PodcastRepository,
+) : ViewModel() {
+    private val oldestFirst = MutableStateFlow(false)
+    private val hidePlayed = MutableStateFlow(false)
+
+    /** Refreshing the feed: true while it runs; [refreshFailed] if it couldn't be read. */
+    val refreshing = MutableStateFlow(false)
+    val refreshFailed = MutableStateFlow(false)
+
+    val state: StateFlow<ShowState?> = combine(
+        repository.show(showId), repository.episodes(showId), oldestFirst, hidePlayed,
+    ) { show, episodes, oldest, hide ->
+        val shown = episodes.filter { !hide || !it.played }
+        ShowState(show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        // A show not checked in the last hour is checked when you open it.
+        viewModelScope.launch {
+            val show = repository.show(showId).first() ?: return@launch
+            if (System.currentTimeMillis() - show.refreshedAt > TimeUnit.HOURS.toMillis(1)) refresh()
+        }
+    }
+
+    fun refresh() {
+        if (refreshing.value) return
+        viewModelScope.launch {
+            refreshing.value = true
+            refreshFailed.value = false
+            try {
+                repository.refresh(showId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                refreshFailed.value = true
+            } finally {
+                refreshing.value = false
+            }
+        }
+    }
+
+    fun setFollowed(follow: Boolean) {
+        viewModelScope.launch { if (follow) repository.follow(showId) else repository.unfollow(showId) }
+    }
+
+    fun setOldestFirst(value: Boolean) { oldestFirst.value = value }
+    fun setHidePlayed(value: Boolean) { hidePlayed.value = value }
+
+    fun setPlayed(episodeId: Long, played: Boolean) {
+        viewModelScope.launch { repository.setPlayed(episodeId, played) }
+    }
+
+    @AssistedFactory
+    interface Factory {
+        fun create(showId: Long): ShowViewModel
+    }
+}

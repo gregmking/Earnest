@@ -101,7 +101,7 @@ private fun feedbackUrl(): String {
     return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
 }
 
-/** Settings: Appearance and About. Playback and feed settings join them with those features. */
+/** Settings: your shows (import, export), Appearance and About. Playback settings join them with the player. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -112,7 +112,30 @@ fun SettingsScreen(
     val theme by vm.themeMode.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
+    val opml = rememberOpmlActions()
+
     SubScreen(stringResource(R.string.settings), onBack) {
+        group(R.string.settings_your_shows)
+        item {
+            SettingRow(
+                icon = AppIcons.Sync, title = stringResource(R.string.check_new_episodes),
+                subtitle = stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.UploadFile, title = stringResource(R.string.import_opml),
+                subtitle = stringResource(if (opml.importing) R.string.opml_importing else R.string.import_opml_summary),
+                index = 1, count = 3, onClick = opml.import.takeIf { !opml.importing },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.Download, title = stringResource(R.string.export_opml),
+                subtitle = stringResource(R.string.export_opml_summary), index = 2, count = 3, onClick = opml.export,
+            )
+        }
+
         group(R.string.settings_appearance)
         item {
             Surface(shape = segmentShape(0, 1), color = MaterialTheme.colorScheme.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
@@ -191,7 +214,9 @@ private enum class License(val title: String, @param:RawRes val text: Int) {
 
 /** Everything bundled in the app, and its license. */
 private val Libraries = listOf(
-    "Android Jetpack: Compose, Material 3, Navigation 3, Lifecycle, DataStore" to "Apache License 2.0",
+    "Android Jetpack: Compose, Material 3, Navigation 3, Lifecycle, DataStore, Room, WorkManager" to "Apache License 2.0",
+    "OkHttp and Okio" to "Apache License 2.0",
+    "Coil" to "Apache License 2.0",
     "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
     "Dagger and Hilt" to "Apache License 2.0",
     "Material Symbols" to "Apache License 2.0",

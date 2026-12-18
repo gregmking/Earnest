@@ -10,6 +10,17 @@ Earnest follows the shows you choose and streams their new episodes. It's built 
 
 Earnest has no accounts, ads, analytics or crash reporting. It goes online only to read your shows' feeds, to stream their episodes from the show's own host, and to search [Podcast Index](https://podcastindex.org) when you look for a show. Your subscriptions and listening history stay on your phone.
 
+## Building
+
+Open the project in Android Studio, or run `./gradlew assembleDebug`. Search needs a free [Podcast Index API key](https://api.podcastindex.org/signup). Add it to `local.properties`, which git ignores:
+
+```properties
+podcastindex.key=YOUR_KEY
+podcastindex.secret=YOUR_SECRET
+```
+
+The build also reads `PODCASTINDEX_KEY` and `PODCASTINDEX_SECRET` from the environment. Without them, everything except search still works.
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,114 @@
+package com.gregmking.earnest.data.feed
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import org.kxml2.io.KXmlParser
+import java.time.ZonedDateTime
+
+class FeedParserTest {
+    private fun parse(xml: String) = FeedParser.parse(xml.byteInputStream(), KXmlParser(), "UTF-8")
+
+    private val feed = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"
+            xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+            xmlns:content="http://purl.org/rss/1.0/modules/content/"
+            xmlns:podcast="https://podcastindex.org/namespace/1.0"
+            xmlns:psc="http://podlove.org/simple-chapters">
+          <channel>
+            <title>Paper Trail</title>
+            <link>https://example.com</link>
+            <description><![CDATA[<p>Forgotten diaries &amp; letters.</p>]]></description>
+            <itunes:author>June Ashby</itunes:author>
+            <itunes:image href="https://example.com/art.jpg"/>
+            <image><url>https://example.com/small.jpg</url><title>Paper Trail</title></image>
+            <itunes:category text="History"/>
+            <itunes:category text="Society &amp; Culture"><itunes:category text="Documentary"/></itunes:category>
+            <item>
+              <title>The lighthouse keepers' logbooks</title>
+              <guid isPermaLink="false">pt-142</guid>
+              <pubDate>Wed, 17 Dec 2026 10:00:00 GMT</pubDate>
+              <description>Short</description>
+              <content:encoded><![CDATA[<p>Long notes</p>]]></content:encoded>
+              <enclosure url="https://cdn.example.com/142.mp3" length="45000000" type="audio/mpeg"/>
+              <itunes:duration>1:02:15</itunes:duration>
+              <itunes:episode>142</itunes:episode>
+              <itunes:season>3</itunes:season>
+              <itunes:episodeType>Full</itunes:episodeType>
+              <podcast:chapters url="https://example.com/142.json" type="application/json+chapters"/>
+            </item>
+            <item>
+              <title>Mapping the old post roads</title>
+              <pubDate>Thu, 4 Dec 2025 09:30 EST</pubDate>
+              <enclosure url="https://cdn.example.com/141.mp3" type="audio/mpeg"/>
+              <itunes:duration>2820</itunes:duration>
+              <psc:chapters version="1.2">
+                <psc:chapter start="00:12:00" title="The roads"/>
+                <psc:chapter start="00:00:00" title="Intro" href="https://example.com"/>
+              </psc:chapters>
+            </item>
+            <item>
+              <title>A post with no audio</title>
+              <guid>no-audio</guid>
+            </item>
+          </channel>
+        </rss>
+    """.trimIndent()
+
+    @Test fun readsTheChannel() {
+        val f = parse(feed)
+        assertEquals("Paper Trail", f.title)
+        assertEquals("June Ashby", f.author)
+        assertEquals("<p>Forgotten diaries &amp; letters.</p>", f.description)
+        assertEquals("https://example.com/art.jpg", f.imageUrl)
+        assertEquals(listOf("History", "Society & Culture"), f.categories)
+    }
+
+    @Test fun readsEpisodesAndSkipsOnesWithoutAudio() {
+        val (first, second) = parse(feed).episodes.also { assertEquals(2, it.size) }
+        assertEquals("pt-142", first.guid)
+        assertEquals("<p>Long notes</p>", first.description)
+        assertEquals(ZonedDateTime.parse("2026-12-17T10:00:00Z").toInstant().toEpochMilli(), first.publishedAt)
+        assertEquals(3_735_000L, first.durationMs)
+        assertEquals(45_000_000L, first.audioBytes)
+        assertEquals(142, first.number)
+        assertEquals(3, first.season)
+        assertEquals("full", first.type)
+        assertEquals("https://example.com/142.json", first.chaptersUrl)
+
+        // No guid: the audio URL stands in.
+        assertEquals("https://cdn.example.com/141.mp3", second.guid)
+        assertEquals(ZonedDateTime.parse("2025-12-04T09:30:00-05:00").toInstant().toEpochMilli(), second.publishedAt)
+        assertEquals(2_820_000L, second.durationMs)
+        assertEquals(listOf("Intro", "The roads"), second.chapters.map { it.title })
+        assertEquals(720_000L, second.chapters[1].startMs)
+    }
+
+    @Test fun rejectsANonFeed() {
+        assertThrows(FeedException::class.java) { parse("<html><body>Not here</body></html>") }
+        assertThrows(FeedException::class.java) { parse("not xml at all") }
+    }
+
+    @Test fun readsDatesLeniently() {
+        val expected = ZonedDateTime.parse("2026-03-05T14:07:00Z").toInstant().toEpochMilli()
+        assertEquals(expected, FeedParser.parseDate("Thu, 05 Mar 2026 14:07:00 +0000"))
+        assertEquals(expected, FeedParser.parseDate("Thu, 5 Mar 2026 14:07:00 GMT"))
+        assertEquals(expected, FeedParser.parseDate("thu, 5 mar 2026 14:07 UT"))
+        assertEquals(expected, FeedParser.parseDate("5 Mar 2026 14:07:00 +0000"))
+        assertEquals(expected, FeedParser.parseDate("Thurs, 05 Mar 2026 14:07:00 +0000")) // bad weekday
+        assertEquals(expected, FeedParser.parseDate("2026-03-05T14:07:00Z"))
+        assertEquals(expected, FeedParser.parseDate("Thu, 05 Mar 2026 06:07:00 PST"))
+        assertNull(FeedParser.parseDate("sometime soon"))
+    }
+
+    @Test fun readsDurations() {
+        assertEquals(3_735_000L, FeedParser.parseDuration("1:02:15"))
+        assertEquals(3_735_000L, FeedParser.parseDuration("62:15"))
+        assertEquals(3_735_000L, FeedParser.parseDuration("3735"))
+        assertEquals(3_735_500L, FeedParser.parseDuration("3735.5"))
+        assertNull(FeedParser.parseDuration("0"))
+        assertNull(FeedParser.parseDuration("about an hour"))
+    }
+}

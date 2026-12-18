@@ -28,6 +28,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +48,7 @@ class HeaderAction(@param:DrawableRes val icon: Int, val label: String, val enab
  * Shared frame for the tabs: pinned search bar, then a scrolling big title (with an optional
  * action beside it) and a count line, then the tab's content, or [empty] when there's nothing yet.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TabScaffold(
     title: String,
@@ -55,6 +56,11 @@ fun TabScaffold(
     contentPadding: PaddingValues,
     onSettings: () -> Unit,
     action: HeaderAction? = null,
+    /** Below the title, such as filter chips. */
+    controls: (@Composable () -> Unit)? = null,
+    /** Pull to refresh, where the tab has it. */
+    refreshing: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
     empty: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit = {},
 ) {
@@ -70,7 +76,7 @@ fun TabScaffold(
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         PodcastSearchBar(onSettings = onSettings)
-        LazyColumn(
+        val list: @Composable () -> Unit = { LazyColumn(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
@@ -114,7 +120,13 @@ fun TabScaffold(
                     )
                 }
             }
+            if (controls != null) item(contentType = "controls") { controls() }
             if (empty != null) item(contentType = "empty") { empty() } else content()
+        } }
+        if (onRefresh != null) {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { haptics.threshold(); onRefresh() }, modifier = Modifier.fillMaxSize()) { list() }
+        } else {
+            list()
         }
     }
 }

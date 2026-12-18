@@ -41,8 +41,113 @@
     <string name="show">Show</string>
     <string name="hide">Hide</string>
 
+    <!-- Episodes -->
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="this_week">Earlier this week</string>
+    <string name="earlier">Earlier</string>
+    <string name="mark_played">Mark played</string>
+    <string name="mark_unplayed">Mark unplayed</string>
+    <string name="played">Played</string>
+    <string name="played_length">Played · <xliff:g id="length" example="49 min">%1$s</xliff:g></string>
+    <string name="time_left"><xliff:g id="time" example="12 min">%1$s</xliff:g> left</string>
+    <string name="show_and_date"><xliff:g id="show" example="Paper Trail">%1$s</xliff:g> · <xliff:g id="date" example="Dec 10">%2$s</xliff:g></string>
+    <string name="trailer">Trailer</string>
+    <string name="bonus">Bonus</string>
+    <string name="filter_all">All</string>
+    <string name="filter_unplayed">Unplayed</string>
+    <string name="filter_started">Started</string>
+    <string name="refresh">Check for new episodes</string>
+    <string name="refresh_failed">Couldn\'t reach some of your shows. Try again later.</string>
+    <string name="refresh_offline">You\'re offline. Showing what was saved.</string>
+    <string name="nothing_matches">Nothing here with this filter.</string>
+    <string name="continue_listening">Continue listening</string>
+    <string name="clear_history">Clear</string>
+    <string name="clear_history_title">Clear your history?</string>
+    <string name="clear_history_message">Episodes you\'ve played stay marked played. Only this list is cleared.</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Shows -->
+    <string name="follow">Follow</string>
+    <string name="following">Following</string>
+    <string name="unfollow">Unfollow</string>
+    <string name="share">Share</string>
+    <string name="more_options">More options</string>
+    <string name="open_website">Open website</string>
+    <string name="more_about_show">More about this show</string>
+    <string name="less_about_show">Less</string>
+    <string name="episodes">Episodes</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="hide_played">Hide played</string>
+    <string name="sort_recent">Recently updated</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_followed">Recently followed</string>
+    <string name="view_grid">Grid</string>
+    <string name="view_list">List</string>
+    <string name="up_to_date">Up to date</string>
+    <string name="show_load_failed">Couldn\'t load this show. Check your connection and try again.</string>
+    <string name="not_a_feed">That address isn\'t a podcast feed.</string>
+
+    <!-- Search results -->
+    <string name="search_podcasts">Podcasts</string>
+    <string name="search_your_episodes">In your shows</string>
+    <string name="search_add_by_url">Add this feed</string>
+    <string name="search_no_results">No shows match \u201c<xliff:g id="query" example="history">%1$s</xliff:g>\u201d.</string>
+    <string name="search_failed">Search isn\'t working right now. Check your connection and try again.</string>
+    <string name="search_not_configured">Search isn\'t set up in this build. You can still add a show by pasting its feed address.</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Your shows,\nnothing else.</string>
+    <string name="welcome_message">Follow podcasts and stream new episodes. No accounts, no ads, no tracking.</string>
+    <string name="welcome_import">Import from another app</string>
+    <string name="welcome_import_summary">Brings your shows over from an OPML file.</string>
+
+    <!-- OPML -->
+    <string name="settings_your_shows">Your shows</string>
+    <string name="import_opml">Import from OPML</string>
+    <string name="import_opml_summary">Bring shows over from another app</string>
+    <string name="export_opml">Export subscriptions</string>
+    <string name="export_opml_summary">Save your shows as an OPML file</string>
+    <string name="opml_empty">That file has no podcast feeds in it.</string>
+    <string name="opml_unreadable">That file isn\'t an OPML file Earnest can read.</string>
+    <string name="opml_exported">Saved your shows</string>
+    <string name="opml_export_failed">Couldn\'t save the file.</string>
+    <string name="opml_importing">Following your shows…</string>
+    <string name="check_new_episodes">Check for new episodes</string>
+    <string name="check_new_episodes_summary">Every 4 hours, when you\'re online</string>
+
     <!-- Running time -->
     <string name="running_time_minutes"><xliff:g id="minutes" example="44">%1$d</xliff:g> min</string>
     <string name="running_time_hours"><xliff:g id="hours" example="2">%1$d</xliff:g> hr</string>
     <string name="running_time_hours_minutes"><xliff:g id="hours" example="1">%1$d</xliff:g> hr <xliff:g id="minutes" example="32">%2$d</xliff:g> min</string>
+
+    <plurals name="episode_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> episode</item>
+        <item quantity="other"><xliff:g id="count" example="142">%1$s</xliff:g> episodes</item>
+    </plurals>
+    <plurals name="show_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> show</item>
+        <item quantity="other"><xliff:g id="count" example="8">%1$s</xliff:g> shows</item>
+    </plurals>
+    <plurals name="new_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> new</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$s</xliff:g> new</item>
+    </plurals>
+    <plurals name="new_episode_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> new episode</item>
+        <item quantity="other"><xliff:g id="count" example="13">%1$s</xliff:g> new episodes</item>
+    </plurals>
+    <plurals name="in_progress_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> in progress</item>
+        <item quantity="other"><xliff:g id="count" example="2">%1$s</xliff:g> in progress</item>
+    </plurals>
+    <plurals name="opml_imported">
+        <item quantity="one">Following <xliff:g id="count" example="1">%1$s</xliff:g> show</item>
+        <item quantity="other">Following <xliff:g id="count" example="12">%1$s</xliff:g> shows</item>
+    </plurals>
+    <plurals name="opml_some_failed">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> show couldn\'t be read</item>
+        <item quantity="other"><xliff:g id="count" example="2">%1$s</xliff:g> shows couldn\'t be read</item>
+    </plurals>
 </resources>

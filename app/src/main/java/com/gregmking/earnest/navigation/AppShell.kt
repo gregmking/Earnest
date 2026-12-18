@@ -5,6 +5,14 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.getValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gregmking.earnest.feature.settings.rememberOpmlActions
+import com.gregmking.earnest.feature.welcome.WelcomeScreen
+import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
@@ -26,6 +34,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
@@ -56,6 +66,7 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
 import com.gregmking.earnest.core.ui.FitText
+import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.feature.home.HistoryTab
 import com.gregmking.earnest.feature.home.NewTab
 import com.gregmking.earnest.feature.home.ShowsTab
@@ -64,6 +75,7 @@ import com.gregmking.earnest.feature.search.PodcastSearch
 import com.gregmking.earnest.feature.search.PodcastSearchView
 import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
+import com.gregmking.earnest.feature.show.ShowScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -73,7 +85,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AppShell() {
+fun AppShell(welcome: WelcomeViewModel = hiltViewModel()) {
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
     // The newest tab root in the stack is the selected tab.
@@ -86,6 +98,7 @@ fun AppShell() {
     val search = remember(searchState, searchField) { PodcastSearch(searchState, searchField) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
+    val snackbar = remember { SnackbarHostState() }
     // Wide windows (landscape, unfolded, tablets) get a navigation rail at the side instead of
     // the bar along the bottom.
     val wide = currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -116,7 +129,7 @@ fun AppShell() {
         snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed) searchField.clearText() }
     }
 
-    CompositionLocalProvider(LocalPodcastSearch provides search) {
+    CompositionLocalProvider(LocalPodcastSearch provides search, LocalSnackbarHostState provides snackbar) {
     // Surface provides the page color and the matching content color for everything below.
     Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize()) {
@@ -149,6 +162,7 @@ fun AppShell() {
             contentWindowInsets = barInsets,
             // The rail already keeps clear of the side the system bars or cutout are on.
             modifier = if (wide && showNav) Modifier.consumeWindowInsets(barInsets.only(WindowInsetsSides.Start)) else Modifier,
+            snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 AnimatedVisibility(
                     visible = showNav && !wide,
@@ -191,9 +205,10 @@ fun AppShell() {
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
                 entryProvider = entryProvider {
-                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
-                    entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
-                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }) }
+                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
+                    entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
+                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenShow = { push(ShowRoute(it)) }) }
+                    entry<ShowRoute> { ShowScreen(it.showId, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
                 },
@@ -201,6 +216,19 @@ fun AppShell() {
         }
     }
     }
-    PodcastSearchView()
+    PodcastSearchView(onOpenShow = { push(ShowRoute(it)) })
+
+    // First launch: the welcome covers the app until you pick a way in. Importing stays on it
+    // until the shows are followed, then lands on New with their episodes.
+    val welcomed by welcome.welcomed.collectAsStateWithLifecycle()
+    val opml = rememberOpmlActions(onImported = welcome::done)
+    AnimatedVisibility(visible = welcomed == false, enter = fadeIn(), exit = fadeOut(Motion.fade())) {
+        BackHandler { welcome.done() }
+        WelcomeScreen(
+            importing = opml.importing,
+            onFindShow = { welcome.done(); findShow() },
+            onImport = opml.import,
+        )
+    }
     }
 }
