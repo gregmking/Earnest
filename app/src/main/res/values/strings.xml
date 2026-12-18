@@ -80,7 +80,6 @@
     <string name="sort_newest">Newest</string>
     <string name="sort_oldest">Oldest</string>
     <string name="hide_played">Hide played</string>
-    <string name="sort_shows">Sort shows</string>
     <string name="sort_recent">Recently updated</string>
     <string name="sort_title">Title</string>
     <string name="sort_followed">Recently followed</string>
@@ -89,9 +88,6 @@
     <string name="up_to_date">Up to date</string>
     <string name="show_load_failed">Couldn\'t load this show. Check your connection and try again.</string>
     <string name="not_a_feed">That address isn\'t a podcast feed.</string>
-    <string name="try_again">Try again</string>
-    <string name="unfollowed_show">Unfollowed <xliff:g id="show" example="Paper Trail">%1$s</xliff:g></string>
-    <string name="undo">Undo</string>
 
     <!-- Search results -->
     <string name="search_podcasts">Podcasts</string>
