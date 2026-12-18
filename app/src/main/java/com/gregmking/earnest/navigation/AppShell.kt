@@ -96,6 +96,8 @@ import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
 import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
+import com.gregmking.earnest.feature.transcript.TranscriptScreen
+import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
@@ -354,7 +356,8 @@ fun AppShell(
                     entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
-                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) } }
+                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }
+                    entry<TranscriptRoute> { TranscriptScreen(it.episodeId, it.title, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(padding, onBack = ::pop) }
                 },
@@ -365,11 +368,13 @@ fun AppShell(
     PodcastSearchView(onOpenShow = { pushResult(ShowRoute(it)) }, onOpenEpisode = { pushResult(EpisodeRoute(it)) })
 
     // Now Playing rises over everything; a swipe down, Back or the arrow lowers it again.
+    val transcriptVm: TranscriptViewModel = hiltViewModel()
     player?.let { p ->
         PlayerSheet(open = playerOpen, onClose = { playerOpen = false }, onCovers = { playerCovers = it }) { modifier, onScrubbing ->
             NowPlayingScreen(
                 player = p,
                 vm = playerVm,
+                transcriptVm = transcriptVm,
                 onClose = { playerOpen = false },
                 onOpenEpisode = { id -> playerOpen = false; if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id)) },
                 onOpenShow = { id -> playerOpen = false; if (backStack.lastOrNull() != ShowRoute(id)) push(ShowRoute(id)) },

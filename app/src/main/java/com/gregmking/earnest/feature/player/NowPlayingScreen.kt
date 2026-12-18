@@ -1,6 +1,7 @@
 package com.gregmking.earnest.feature.player
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
@@ -55,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,6 +118,8 @@ import com.gregmking.earnest.core.ui.clockTime
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.transcript.TranscriptView
+import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
@@ -131,6 +135,7 @@ import java.text.DecimalFormat
 fun NowPlayingScreen(
     player: Player,
     vm: PlayerViewModel,
+    transcriptVm: TranscriptViewModel,
     onClose: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
     onOpenShow: (Long) -> Unit,
@@ -157,6 +162,12 @@ fun NowPlayingScreen(
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
+    // The transcript takes the cover's place. Fetched only once it's opened.
+    var showTranscript by rememberSaveable { mutableStateOf(false) }
+    val transcript by transcriptVm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(showTranscript, episodeId) { if (showTranscript && episodeId != null) transcriptVm.show(episodeId) }
+    // Back leaves the transcript for the cover first, rather than closing Now Playing.
+    BackHandler(enabled = showTranscript) { showTranscript = false }
 
     val appDark = MaterialTheme.colorScheme.isDark
     val dark = if (matchCover) look?.dark ?: appDark else appDark
@@ -170,12 +181,22 @@ fun NowPlayingScreen(
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
                 // Little height (a phone on its side, a small phone): closer together, so it all fits.
                 val gap = if (maxHeight < if (wide) COMPACT_HEIGHT else SHORT_HEIGHT) 4.dp else 16.dp
+                // Split screen leaves no room for the cover, so none for the transcript either.
+                val hasCoverRoom = wide || maxHeight >= COMPACT_HEIGHT
                 val topBar: @Composable () -> Unit = {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        if (hasCoverRoom) IconToggleButton(
+                            checked = showTranscript,
+                            onCheckedChange = { haptics.toggle(it); showTranscript = it },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = c.secondaryContainer, checkedContentColor = c.onSecondaryContainer),
+                        ) {
+                            Icon(painterResource(AppIcons.Transcript), contentDescription = stringResource(R.string.transcript))
+                        }
                         IconButton(onClick = { sheet = Sheet.UpNext }, shapes = IconButtonDefaults.shapes()) {
                             Icon(painterResource(AppIcons.Queue), contentDescription = stringResource(R.string.up_next))
                         }
@@ -189,6 +210,15 @@ fun NowPlayingScreen(
                 }
                 // The cover rests a little smaller while paused, and springs back on play.
                 val coverScale by animateFloatAsState(if (playPause.showPlay) 0.94f else 1f, Motion.surface(), label = "cover-scale")
+                val transcriptView: @Composable () -> Unit = {
+                    TranscriptView(
+                        state = transcript,
+                        positionMs = { progress.currentPositionMs },
+                        onSeek = { player.seekTo(it); if (!player.playWhenReady) player.play() },
+                        onRetry = transcriptVm::retry,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 val cover: @Composable (Dp) -> Unit = { size ->
                     Crossfade(
                         artUrl, animationSpec = Motion.albumChange(), label = "cover",
@@ -246,7 +276,9 @@ fun NowPlayingScreen(
                 if (wide) {
                     val artSize = min(maxWidth / 2 - 48.dp, maxHeight - 48.dp).coerceAtMost(420.dp)
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { cover(artSize) }
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            if (showTranscript) transcriptView() else cover(artSize)
+                        }
                         Spacer(Modifier.width(24.dp))
                         // Scrolls only when it has to, so a swipe down still closes the player.
                         val scroll = rememberScrollState()
@@ -270,7 +302,7 @@ fun NowPlayingScreen(
                         Column(Modifier.weight(1f, fill = !compact).padding(horizontal = 24.dp)) {
                             // The cover takes the room the controls leave, so nothing runs off the bottom.
                             if (!compact) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = gap), contentAlignment = Alignment.Center) {
-                                cover(min(maxWidth, maxHeight).coerceAtMost(420.dp))
+                                if (showTranscript) transcriptView() else cover(min(maxWidth, maxHeight).coerceAtMost(420.dp))
                             }
                             details()
                         }

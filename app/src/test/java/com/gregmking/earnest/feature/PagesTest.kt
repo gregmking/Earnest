@@ -107,7 +107,7 @@ class PagesTest {
     }
 
     private fun episodePage(loaded: Long? = null) = set(loaded, waitFor = "Afterword") {
-        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, vm = androidx.compose.runtime.remember { EpisodeViewModel(ids[0], repository) })
+        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = androidx.compose.runtime.remember { EpisodeViewModel(ids[0], repository) })
     }
 
     @Test fun `a show says how often it comes out, and plays its latest`() {

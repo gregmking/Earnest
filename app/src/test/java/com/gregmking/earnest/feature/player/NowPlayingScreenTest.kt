@@ -29,6 +29,8 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.transcript.TranscriptRepository
+import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import kotlinx.coroutines.MainScope
@@ -94,10 +96,12 @@ class NowPlayingScreenTest {
 
     private fun show() {
         val settings = SettingsRepository(PreferenceDataStoreFactory.create { files.newFile("settings.preferences_pb") })
-        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), PodcastRepository(db, OkHttpClient()), settings)
+        val podcasts = PodcastRepository(db, OkHttpClient())
+        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, settings)
+        val transcriptVm = TranscriptViewModel(TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts)
         rule.setContent {
             CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
-                EarnestTheme { NowPlayingScreen(player, vm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }
+                EarnestTheme { NowPlayingScreen(player, vm, transcriptVm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }
             }
         }
         // Its details come from the database a moment later.

@@ -70,6 +70,17 @@
     <string name="playing_next">Added to Up next</string>
     <string name="remove_from_up_next">Remove from Up next</string>
     <string name="add_to_up_next">Add to Up next</string>
+    <string name="transcript">Transcript</string>
+    <string name="try_again">Try again</string>
+    <string name="transcript_none">No transcript</string>
+    <string name="transcript_none_detail">This episode didn\'t come with one.</string>
+    <string name="transcript_offline">Can\'t get the transcript</string>
+    <string name="transcript_offline_detail">Check your connection and try again.</string>
+    <string name="transcript_failed">Couldn\'t read the transcript</string>
+    <string name="transcript_failed_detail">The show\'s transcript file couldn\'t be opened.</string>
+    <string name="transcript_not_timed">This transcript doesn\'t follow along with the episode.</string>
+    <string name="transcript_from_show">Transcript from the show</string>
+    <string name="transcript_from_device">Transcribed on this phone</string>
     <string name="removed_from_up_next">Removed from Up next</string>
     <string name="clear_up_next">Clear</string>
     <string name="move_up">Move up</string>
