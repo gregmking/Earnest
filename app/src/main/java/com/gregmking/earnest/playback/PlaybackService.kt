@@ -19,6 +19,7 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
@@ -204,6 +205,7 @@ class PlaybackService : MediaSessionService() {
                     player.clearMediaItems()
                     scope.launch { settings.setLastEpisodeId(null) }
                 }
+                Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
             }
         }
 
@@ -259,7 +261,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 Commands.PLAY_NEW -> play(repository.newQueue(), null)
                 Commands.RESTORE -> restore()
-                else -> return@future SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED)
+                else -> return@future SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
             SessionResult(SessionResult.RESULT_SUCCESS)
         }
