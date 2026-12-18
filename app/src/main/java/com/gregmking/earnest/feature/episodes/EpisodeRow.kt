@@ -208,8 +208,14 @@ fun EpisodeMeta(
     }
 }
 
+/**
+ * A heading's key in a lazy list, kept apart from the rows' own: a list with the same key twice
+ * crashes, and a heading is often named after what it heads ("notes" above the notes).
+ */
+internal fun headingKey(name: String) = "heading:$name"
+
 /** A heading above a group of rows ("Today", "Episodes"). */
-fun LazyListScope.sectionHeader(key: Any, text: @Composable () -> String) = item(key = key, contentType = "header") {
+fun LazyListScope.sectionHeader(key: String, text: @Composable () -> String) = item(key = headingKey(key), contentType = "header") {
     Text(
         text(),
         style = MaterialTheme.typography.labelLarge,
