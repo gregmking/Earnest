@@ -1,11 +1,16 @@
 package com.gregmking.earnest.core.ui
 
+import android.text.format.DateUtils
 import androidx.annotation.PluralsRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.gregmking.earnest.R
 import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** A whole number in the user's format: "1,204". */
 fun formatNumber(n: Int): String = NumberFormat.getIntegerInstance().format(n)
@@ -35,3 +40,46 @@ fun runningTime(ms: Long): String {
         else -> stringResource(R.string.running_time_hours_minutes, h, m)
     }
 }
+
+/** A publish date: "Today", "Yesterday", "Dec 10", or "Dec 4, 2025" for other years. */
+@Composable
+fun publishDate(ms: Long): String {
+    if (ms <= 0L) return ""
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    val context = LocalContext.current
+    return when (day) {
+        today -> stringResource(R.string.today)
+        today.minusDays(1) -> stringResource(R.string.yesterday)
+        else -> {
+            val year = if (day.year == today.year) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
+            DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or year)
+        }
+    }
+}
+
+/** Which part of a dated list an episode falls in. */
+enum class DateGroup { Today, Yesterday, ThisWeek, Earlier }
+
+fun dateGroup(ms: Long, now: Long = System.currentTimeMillis()): DateGroup {
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when {
+        !day.isBefore(today) -> DateGroup.Today
+        day == today.minusDays(1) -> DateGroup.Yesterday
+        day.isAfter(today.minusDays(7)) -> DateGroup.ThisWeek
+        else -> DateGroup.Earlier
+    }
+}
+
+@Composable
+fun DateGroup.label(): String = stringResource(
+    when (this) {
+        DateGroup.Today -> R.string.today
+        DateGroup.Yesterday -> R.string.yesterday
+        DateGroup.ThisWeek -> R.string.this_week
+        DateGroup.Earlier -> R.string.earlier
+    },
+)
