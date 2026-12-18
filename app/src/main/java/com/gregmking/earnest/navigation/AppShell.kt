@@ -64,6 +64,7 @@ import com.gregmking.earnest.feature.search.PodcastSearch
 import com.gregmking.earnest.feature.search.PodcastSearchView
 import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
+import com.gregmking.earnest.feature.show.ShowScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -194,6 +195,7 @@ fun AppShell() {
                     entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
                     entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }) }
+                    entry<ShowRoute> { ShowScreen(it.showId, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(onBack = ::pop) }
                 },
