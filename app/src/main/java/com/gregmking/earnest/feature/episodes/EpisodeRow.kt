@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -34,17 +36,15 @@ import com.gregmking.earnest.core.design.listItem
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.NowPlayingBars
-import com.gregmking.earnest.feature.player.LocalPlayerActions
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
-import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.publishDate
 import com.gregmking.earnest.core.ui.runningTime
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.feature.player.LocalPlayerActions
 
 /**
  * One episode in a segmented list: artwork (in lists that mix shows), a line naming the show
@@ -197,11 +197,14 @@ fun EpisodeMeta(
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showIcon && episode.played) Icon(painterResource(AppIcons.Check), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
         if (started && label == null && episode.durationMs != null) {
-            LinearWavyProgressIndicator(
+            // Flat: this only shows for an episode that isn't playing, and a wave means playing.
+            LinearProgressIndicator(
                 progress = { (episode.positionMs.toFloat() / episode.durationMs).coerceIn(0f, 1f) },
                 color = color,
                 trackColor = color.copy(alpha = 0.3f),
-                modifier = Modifier.size(width = 40.dp, height = 10.dp),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+                modifier = Modifier.size(width = 44.dp, height = 4.dp),
             )
         }
         if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
