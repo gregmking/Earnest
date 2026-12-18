@@ -173,7 +173,14 @@ fun EpisodeScreen(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
                         groups = listOf(
-                            listOfNotNull(MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episodeId) }.takeIf { !nowPlaying.isCurrent(episodeId) }),
+                            listOfNotNull(
+                                MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episodeId) }.takeIf { !nowPlaying.isCurrent(episodeId) },
+                                when {
+                                    nowPlaying.isCurrent(episodeId) -> null
+                                    nowPlaying.isUpNext(episodeId) -> MenuAction(R.string.remove_from_up_next, AppIcons.RemoveFromQueue) { actions.removeFromUpNext(episodeId) }
+                                    else -> MenuAction(R.string.add_to_up_next, AppIcons.AddToQueue) { actions.addToUpNext(episodeId) }
+                                },
+                            ),
                             listOfNotNull(
                                 MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(e.episode.showId) },
                                 e.episode.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } },
