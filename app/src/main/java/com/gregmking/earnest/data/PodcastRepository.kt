@@ -12,6 +12,8 @@ import com.gregmking.earnest.data.feed.Feed
 import com.gregmking.earnest.data.feed.FeedEpisode
 import com.gregmking.earnest.data.feed.FeedParser
 import com.gregmking.earnest.data.network.await
+import com.gregmking.earnest.data.opml.Opml
+import com.gregmking.earnest.data.opml.OpmlFeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,6 +27,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -98,6 +103,22 @@ class PodcastRepository @Inject constructor(
         episodes.setPlayed(episodeId, played, System.currentTimeMillis())
 
     suspend fun clearHistory() = episodes.clearHistory()
+
+    /** Follows every show in an OPML file, a few at a time. Shows already followed count as followed. */
+    suspend fun importOpml(feeds: List<OpmlFeed>): ImportSummary = coroutineScope {
+        val gate = Semaphore(4)
+        val results = feeds.map { feed ->
+            async { gate.withPermit { runCatching { follow(feed.url) } } }
+        }.awaitAll()
+        ImportSummary(followed = results.count { it.isSuccess }, failed = results.count { it.isFailure })
+    }
+
+    /** Your followed shows as an OPML file, for another app. */
+    suspend fun exportOpml(): String {
+        val followed = shows.followedNow().sortedBy { it.title.lowercase() }
+        val created = DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now(ZoneOffset.UTC))
+        return Opml.write(followed.map { OpmlFeed(it.feedUrl, it.title) }, created)
+    }
 
     /** Checks one show's feed for changes. Returns how many new episodes arrived. */
     suspend fun refresh(showId: Long): Int {
@@ -258,6 +279,8 @@ class PodcastRepository @Inject constructor(
         }
     }
 }
+
+data class ImportSummary(val followed: Int, val failed: Int)
 
 data class RefreshSummary(val checked: Int, val newEpisodes: Int, val failed: Int) {
     /** Every feed failed: likely the connection, not the feeds. */

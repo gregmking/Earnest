@@ -116,6 +116,8 @@
     <string name="opml_empty">That file has no podcast feeds in it.</string>
     <string name="opml_unreadable">That file isn\'t an OPML file Earnest can read.</string>
     <string name="opml_exported">Saved your shows</string>
+    <string name="opml_export_failed">Couldn\'t save the file.</string>
+    <string name="opml_importing">Following your shows…</string>
     <string name="check_new_episodes">Check for new episodes</string>
     <string name="check_new_episodes_summary">Every 4 hours, when you\'re online</string>
 
