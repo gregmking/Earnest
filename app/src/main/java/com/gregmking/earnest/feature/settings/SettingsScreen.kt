@@ -119,25 +119,26 @@ fun SettingsScreen(
     onLicenses: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
-    val theme by vm.themeMode.collectAsStateWithLifecycle()
+    // Your saved settings, already read when the app started: the switches never show defaults first.
+    val saved by vm.state.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
     val opml = rememberOpmlActions()
-    val keepPlaying by vm.keepPlaying.collectAsStateWithLifecycle()
-    val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
-    val speed by vm.speed.collectAsStateWithLifecycle()
     var speedOpen by rememberSaveable { mutableStateOf(false) }
-    if (speedOpen) SpeedSheet(speed, trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false })
+    saved?.let { if (speedOpen) SpeedSheet(it.speed, it.trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false }) }
 
     SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
+        // Only if the screen opens before the app's first read of the store: rather than defaults, nothing, for a frame.
+        val s = saved ?: return@SubScreen
+        val speed = s.speed
+        val trimSilence = s.trimSilence
+        val keepPlaying = s.keepPlaying
         group(R.string.settings_playback)
         item {
-            val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 6)
+            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 6)
         }
         item {
-            val seconds by vm.skipForwardSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 6)
+            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 6)
         }
         item {
             // One speed for everything; the same control as in Now Playing.
@@ -164,7 +165,7 @@ fun SettingsScreen(
             )
         }
         item {
-            val nearEnd by vm.playedNearEnd.collectAsStateWithLifecycle()
+            val nearEnd = s.playedNearEnd
             SettingRow(
                 icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
                 subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 6,
@@ -175,7 +176,7 @@ fun SettingsScreen(
 
         group(R.string.settings_your_shows)
         item {
-            val lastChecked by vm.lastChecked.collectAsStateWithLifecycle()
+            val lastChecked = s.lastChecked
             SettingRow(
                 icon = AppIcons.Sync, title = stringResource(R.string.check_new_episodes),
                 subtitle = lastChecked?.let { stringResource(R.string.last_checked, timeAgo(it)) } ?: stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
@@ -202,13 +203,13 @@ fun SettingsScreen(
                 icon = { Icon(painterResource(AppIcons.Palette), contentDescription = null) },
                 title = stringResource(R.string.theme),
                 options = modes.map { (_, label) -> stringResource(label) },
-                selected = modes.indexOfFirst { it.first == theme },
+                selected = modes.indexOfFirst { it.first == s.themeMode },
                 onSelect = { vm.setThemeMode(modes[it].first) },
                 index = 0, count = 2,
             )
         }
         item {
-            val match by vm.matchCoverBrightness.collectAsStateWithLifecycle()
+            val match = s.matchCoverBrightness
             SettingRow(
                 icon = AppIcons.Contrast, title = stringResource(R.string.match_cover_brightness),
                 subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2,
@@ -225,7 +226,7 @@ fun SettingsScreen(
             )
         }
         item {
-            val ask by vm.askBeforeLinks.collectAsStateWithLifecycle()
+            val ask = s.askBeforeLinks
             SettingRow(
                 icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
                 subtitle = stringResource(R.string.ask_before_links_summary), index = 1, count = 2,
