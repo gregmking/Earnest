@@ -77,11 +77,11 @@ interface EpisodeDao {
     )
     fun newEpisodes(since: Long): Flow<List<EpisodeWithShow>>
 
-    /** History: everything you've listened to, most recent first. */
+    /** History: everything you've listened to or marked played, most recent first, until cleared. */
     @Query(
         """
         SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId
-        WHERE e.lastPlayedAt IS NOT NULL OR e.played = 1
+        WHERE e.lastPlayedAt IS NOT NULL
         ORDER BY e.lastPlayedAt DESC, e.publishedAt DESC
         """,
     )
