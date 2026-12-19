@@ -10,3 +10,7 @@
 
 # sherpa-onnx's native code reads its config classes' fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# ML Kit (Gemini Nano, for ad detection) creates its registrars by reflection. Its own rule keeps the
+# classes but not their constructors, which R8 then removes, and the model can't start.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

@@ -71,6 +71,7 @@ import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import com.gregmking.earnest.transcription.TranscriptionStatus
+import com.gregmking.earnest.transcription.TranscriptionWorker
 import java.text.NumberFormat
 
 /**
@@ -105,12 +106,13 @@ fun TranscriptView(
             Message(R.string.transcript_none, R.string.transcribe_detail) { TranscribeButton(state.modelDownloadBytes, state.lastRun, onTranscribe) }
         }
         is TranscriptState.Transcribing -> Centered(modifier) { Progress(state.status, onStop, Modifier.padding(horizontal = 32.dp)) }
-        is TranscriptState.Ready -> Box(modifier) {
+        is TranscriptState.Ready -> Column(modifier) {
             val t = state.transcript
-            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clearTop, Modifier.fillMaxSize(), ads)
-            else PlainLines(t.lines, t.transcript, clearTop, Modifier.fillMaxSize())
-            // Still being transcribed: how far along, over the top of the lines so far.
-            state.running?.let { Progress(it, onStop, Modifier.align(Alignment.TopCenter).padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
+            // Still being transcribed: how far along, above the lines so far rather than over them.
+            state.running?.let { Progress(it, onStop, Modifier.padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
+            val clear = if (state.running == null) clearTop else 0.dp
+            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clear, Modifier.weight(1f).fillMaxWidth(), ads)
+            else PlainLines(t.lines, t.transcript, clear, Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
@@ -149,14 +151,17 @@ private fun TranscribeButton(modelDownloadBytes: Long?, lastRun: TranscriptionSt
 @Composable
 private fun Progress(status: TranscriptionStatus.Running, onStop: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val percent = NumberFormat.getPercentInstance().format(status.fraction)
+        // Unpacking has no measure of how far along it is.
+        val measured = status.stage != TranscriptionWorker.Stage.Unpack
+        val label = stringResource(status.stage.label)
         Text(
-            stringResource(R.string.transcribing_progress, stringResource(status.stage.label), percent),
+            if (measured) stringResource(R.string.transcribing_progress, label, NumberFormat.getPercentInstance().format(status.fraction)) else label,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         val shown by animateFloatAsState(status.fraction, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "transcribe-progress")
-        LinearWavyProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
+        if (measured) LinearWavyProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
+        else LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         TextButton(onClick = onStop) { Text(stringResource(R.string.stop)) }
     }
 }

@@ -20,6 +20,11 @@ class NotesChaptersTest {
         assertEquals(listOf("Intro", "Interview", "Wrap up"), NotesChapters.parse(notes).map { it.title })
     }
 
+    @Test fun `reads dashes and quotes written as codes`() {
+        val notes = "(00:00) &#8211; Introduction<br>(02:26) &#x2013; Tom &amp; Ann&#8217;s boat<br>(10:35) &ndash; The harbor"
+        assertEquals(listOf("Introduction", "Tom & Ann’s boat", "The harbor"), NotesChapters.parse(notes).map { it.title })
+    }
+
     @Test fun `starts the first chapter at the start`() {
         val notes = "0:45 Cold open\n10:00 News\n20:00 Deep dive"
         assertEquals(0L, NotesChapters.parse(notes).first().startMs)

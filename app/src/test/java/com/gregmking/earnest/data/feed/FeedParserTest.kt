@@ -89,6 +89,13 @@ class FeedParserTest {
         assertEquals(720_000L, second.chapters[1].startMs)
     }
 
+    @Test fun readsThePodcastNamespaceByItsOtherAddress() {
+        val other = feed.replace("https://podcastindex.org/namespace/1.0", "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md")
+        val first = parse(other).episodes.first()
+        assertEquals("https://example.com/142.json", first.chaptersUrl)
+        assertEquals("https://example.com/142.vtt", first.transcriptUrl)
+    }
+
     @Test fun keepsTheBestTranscript() {
         val (first, second) = parse(feed).episodes
         assertEquals("https://example.com/142.vtt", first.transcriptUrl)

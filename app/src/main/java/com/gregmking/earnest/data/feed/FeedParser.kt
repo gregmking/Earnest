@@ -24,7 +24,11 @@ class FeedException(message: String, cause: Throwable? = null) : Exception(messa
  */
 object FeedParser {
     private const val ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
-    private const val PODCAST = "https://podcastindex.org/namespace/1.0"
+    // The podcast namespace goes by two addresses, and feeds use both.
+    private val PODCAST = setOf(
+        "https://podcastindex.org/namespace/1.0",
+        "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md",
+    )
     private const val CONTENT = "http://purl.org/rss/1.0/modules/content/"
     private const val PSC = "http://podlove.org/simple-chapters"
     private const val MEDIA = "http://search.yahoo.com/mrss/"
@@ -139,9 +143,9 @@ object FeedParser {
                 ns == ITUNES && p.name == "season" -> season = text(p).trim().toIntOrNull()
                 ns == ITUNES && p.name == "episode" -> number = text(p).trim().toIntOrNull()
                 ns == ITUNES && p.name == "episodeType" -> type = text(p).trim().lowercase(Locale.ROOT)
-                ns == PODCAST && p.name == "chapters" -> { chaptersUrl = p.attr("url"); skip(p) }
+                ns in PODCAST && p.name == "chapters" -> { chaptersUrl = p.attr("url"); skip(p) }
                 // An episode may offer several: keep the one that reads best (timed, with speakers).
-                ns == PODCAST && p.name == "transcript" -> {
+                ns in PODCAST && p.name == "transcript" -> {
                     val url = p.attr("url").orBlankNull()
                     val mime = p.attr("type")
                     val rank = TranscriptFormats.rank(mime)

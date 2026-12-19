@@ -87,6 +87,7 @@
     <string name="transcribing">Transcribing</string>
     <string name="transcribing_channel">Transcribing episodes</string>
     <string name="transcribing_model">Downloading the speech model</string>
+    <string name="transcribing_unpack">Setting up the speech model</string>
     <string name="transcribing_audio">Getting the episode</string>
     <string name="transcribing_speech">Transcribing on this phone</string>
     <!-- Transcription progress: what it's doing, then how far along, e.g. "Getting the episode · 40%". -->

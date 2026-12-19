@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
+import com.gregmking.earnest.data.db.ReadFeedsAfresh
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,6 +54,18 @@ class RefreshTest {
                 "<item><title>$title</title><guid>$guid</guid><pubDate>${DateTimeFormatter.RFC_1123_DATE_TIME.format(now.minusHours(i + 1L))}</pubDate>" +
                     """<enclosure url="https://example.com/$guid.mp3" type="audio/mpeg" length="1"/></item>"""
             }.joinToString("") + "</channel></rss>"
+    }
+
+    @Test fun `updating the app reads every feed afresh, for what it newly keeps`() = runBlocking {
+        val show = follow()
+        db.shows().update(db.shows().showNow(show)!!.copy(etag = "\"abc\"", lastModified = "yesterday"))
+        val episode = repository.episodes(show).first().first().id
+        db.chapters().replace(episode, listOf(ChapterEntity(episode, 0, "&#8211; Intro", null, null, ChapterEntity.CHAPTERS_NOTES)))
+        ReadFeedsAfresh.migrate(db.openHelper.writableDatabase)
+        val after = db.shows().showNow(show)!!
+        assertEquals(null, after.etag)
+        assertEquals(null, after.lastModified)
+        assertEquals(0, db.chapters().count(episode))
     }
 
     private suspend fun follow(): Long = repository.follow("https://example.com/feed")

@@ -40,6 +40,15 @@ class AdRulesTest {
         assertEquals(listOf(AdBreak(100_000, 124_000, AdBreak.FROM_TRANSCRIPT)), AdRules.fromTranscript(lines))
     }
 
+    @Test fun `finds an ad read held in one long line`() {
+        val read = "This message comes from Acme, because how you make boots matters. Learn more at acme.com."
+        val lines = listOf(
+            TranscriptLineEntity(1, 0, 0, 20_000, null, read),
+            TranscriptLineEntity(1, 1, 21_000, 40_000, null, "From the newsroom, this is the harbor report."),
+        )
+        assertEquals(listOf(AdBreak(0, 20_000, AdBreak.FROM_TRANSCRIPT)), AdRules.fromTranscript(lines))
+    }
+
     @Test fun `one sponsor mention in conversation isn't an ad`() {
         val lines = listOf(
             line(0, 0, "The race was sponsored by the town council."),

@@ -124,8 +124,23 @@ object TranscriptFormats {
             if (m != null) TranscriptLine(null, null, m.groupValues[1].trim(), m.groupValues[2]) else TranscriptLine(null, null, null, line)
         }
 
-    private fun decodeEntities(s: String) = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+    private val Entity = Regex("&(?:#(\\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]+));")
+    private val NamedEntities = mapOf(
+        "nbsp" to " ", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "amp" to "&",
+        "ndash" to "–", "mdash" to "—", "hellip" to "…", "lsquo" to "‘", "rsquo" to "’", "ldquo" to "“", "rdquo" to "”",
+    )
+
+    /** HTML entities as text: numbered ones ("&#8211;") and the common named ones. Others are left as they are. */
+    private fun decodeEntities(s: String) = Entity.replace(s) { m ->
+        val (decimal, hex, name) = m.destructured
+        val code = decimal.toIntOrNull() ?: hex.toIntOrNull(16)
+        when {
+            code == null -> NamedEntities[name] ?: m.value
+            code == 160 -> " "
+            Character.isValidCodePoint(code) && code > 0 -> String(Character.toChars(code))
+            else -> m.value
+        }
+    }
 
     // --- Joining pieces into lines ---
 
