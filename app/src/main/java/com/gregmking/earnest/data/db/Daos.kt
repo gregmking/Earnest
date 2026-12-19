@@ -150,6 +150,10 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 
+    /** Played episodes' audio addresses, for letting go of copies kept for transcripts. */
+    @Query("SELECT audioUrl FROM episodes WHERE played = 1")
+    fun playedAudioUrls(): Flow<List<String>>
+
     @Query("UPDATE episodes SET played = :played, positionMs = 0, lastPlayedAt = CASE WHEN :played THEN :now ELSE lastPlayedAt END WHERE id = :id")
     suspend fun setPlayed(id: Long, played: Boolean, now: Long)
 

@@ -2,6 +2,7 @@ package com.gregmking.earnest.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
@@ -14,6 +15,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -35,6 +39,7 @@ import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.playback.widget.EarnestWidget
 import com.gregmking.earnest.playback.widget.WidgetState
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.EpisodeAudio
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +79,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var client: OkHttpClient
     @Inject lateinit var car: CarLibrary
     @Inject lateinit var covers: CoverFiles
+    @Inject lateinit var audio: EpisodeAudio
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
@@ -93,10 +99,21 @@ class PlaybackService : MediaLibraryService() {
     private var sleeping: Job? = null
     private var ticking: Job? = null
 
+    /**
+     * Streams through the app's HTTP client, but plays the phone's copy of an episode when one was
+     * kept for its transcript, so the transcript's times match what's heard.
+     */
+    private fun episodeAudioSource(): DataSource.Factory =
+        ResolvingDataSource.Factory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(client))) { spec ->
+            val scheme = spec.uri.scheme
+            if (scheme != "http" && scheme != "https") spec
+            else audio.copyOf(spec.uri.toString())?.let { spec.withUri(Uri.fromFile(it)) } ?: spec
+        }
+
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(episodeAudioSource()))
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
             .setWakeMode(C.WAKE_MODE_NETWORK) // streaming: keep Wi-Fi up with the screen off
