@@ -1,5 +1,6 @@
 package com.gregmking.earnest.data.feed
 
+import com.gregmking.earnest.data.transcript.TranscriptFormats
 import org.xmlpull.v1.XmlPullParser
 import java.io.InputStream
 import java.time.LocalDate
@@ -107,6 +108,7 @@ object FeedParser {
         var type: String? = null
         var chaptersUrl: String? = null
         var chapters: List<FeedChapter> = emptyList()
+        var transcript: Pair<String, String?>? = null
         val depth = p.depth
         while (p.next() != XmlPullParser.END_DOCUMENT) {
             if (p.eventType == XmlPullParser.END_TAG && p.depth == depth) break
@@ -138,6 +140,16 @@ object FeedParser {
                 ns == ITUNES && p.name == "episode" -> number = text(p).trim().toIntOrNull()
                 ns == ITUNES && p.name == "episodeType" -> type = text(p).trim().lowercase(Locale.ROOT)
                 ns == PODCAST && p.name == "chapters" -> { chaptersUrl = p.attr("url"); skip(p) }
+                // An episode may offer several: keep the one that reads best (timed, with speakers).
+                ns == PODCAST && p.name == "transcript" -> {
+                    val url = p.attr("url").orBlankNull()
+                    val mime = p.attr("type")
+                    val rank = TranscriptFormats.rank(mime)
+                    if (url != null && rank != null && (transcript == null || rank < TranscriptFormats.rank(transcript.second)!!)) {
+                        transcript = url to TranscriptFormats.normalize(mime)
+                    }
+                    skip(p)
+                }
                 ns == PSC && p.name == "chapters" -> chapters = readPodloveChapters(p)
                 // Some feeds put the audio only in Media RSS.
                 ns == MEDIA && p.name == "content" -> {
@@ -171,6 +183,8 @@ object FeedParser {
             type = type,
             chaptersUrl = chaptersUrl.orBlankNull(),
             chapters = chapters,
+            transcriptUrl = transcript?.first,
+            transcriptType = transcript?.second,
         )
     }
 

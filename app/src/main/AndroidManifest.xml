@@ -9,6 +9,8 @@
     <!-- Playing in the background, with the media notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Transcribing an episode on the phone: downloads the speech model and the episode, then works through it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Pixel primitive haptic compositions (magnetic detach, follow); honors USAGE_TOUCH system setting. -->
@@ -86,6 +88,12 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- WorkManager's foreground jobs: transcribing an episode. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- WorkManager starts from EarnestApplication, so workers can have Hilt dependencies. -->
         <provider

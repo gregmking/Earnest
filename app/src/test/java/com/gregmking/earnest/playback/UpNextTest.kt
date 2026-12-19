@@ -49,6 +49,15 @@ class UpNextTest {
         assertEquals(listOf(4L, 3L), queue())
     }
 
+    @Test fun `Add to Up next puts an episode last, once`() {
+        assertTrue(player.addToUpNext(1))
+        assertEquals(listOf(3L, 4L, 1L), queue())
+        assertEquals(setOf(3L, 4L, 1L), player.upNextIds())
+        assertFalse(player.addToUpNext(3))
+        assertFalse(player.addToUpNext(2))
+        assertEquals(listOf(3L, 4L, 1L), queue())
+    }
+
     @Test fun `episodes move, leave and clear without touching the current one`() {
         player.moveUpNext(3, 1)
         assertEquals(listOf(4L, 3L), queue())

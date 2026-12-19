@@ -15,6 +15,8 @@ object AppIcons {
     @DrawableRes val Share = R.drawable.ic_share
     @DrawableRes val Delete = R.drawable.ic_delete
     @DrawableRes val Bedtime = R.drawable.ic_bedtime
+    @DrawableRes val AdOff = R.drawable.ic_ad_off
+    @DrawableRes val ChevronLeft = R.drawable.ic_chevron_left
     @DrawableRes val ChevronRight = R.drawable.ic_chevron_right
     @DrawableRes val Info = R.drawable.ic_info
     @DrawableRes val Description = R.drawable.ic_description
@@ -60,6 +62,9 @@ object AppIcons {
     @DrawableRes val VisibilityOff = R.drawable.ic_visibility_off
     @DrawableRes val Remove = R.drawable.ic_remove
     @DrawableRes val PlaylistPlay = R.drawable.ic_playlist_play
+    @DrawableRes val AddToQueue = R.drawable.ic_playlist_add
+    @DrawableRes val Transcript = R.drawable.ic_subtitles
+    @DrawableRes val Transcribe = R.drawable.ic_transcribe
     @DrawableRes val DeleteSweep = R.drawable.ic_delete_sweep
     @DrawableRes val Queue = R.drawable.ic_queue_music
     @DrawableRes val RemoveFromQueue = R.drawable.ic_playlist_remove

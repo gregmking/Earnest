@@ -69,6 +69,44 @@
     <string name="play_next">Play next</string>
     <string name="playing_next">Added to Up next</string>
     <string name="remove_from_up_next">Remove from Up next</string>
+    <string name="add_to_up_next">Add to Up next</string>
+    <string name="transcript">Transcript</string>
+    <string name="try_again">Try again</string>
+    <string name="transcript_none">No transcript</string>
+    <string name="transcript_offline">Can\'t get the transcript</string>
+    <string name="transcript_offline_detail">Check your connection and try again.</string>
+    <string name="transcript_failed">Couldn\'t read the transcript</string>
+    <string name="transcript_failed_detail">The show\'s transcript file couldn\'t be opened.</string>
+    <string name="transcript_not_timed">This transcript doesn\'t follow along with the episode.</string>
+    <string name="transcript_from_show">Transcript from the show</string>
+    <string name="transcript_from_device">Transcribed on this phone</string>
+    <string name="transcribe">Transcribe</string>
+    <string name="transcribe_detail">Earnest can transcribe it on this phone. Nothing about the episode leaves your phone.</string>
+    <!-- Shown under Transcribe before the speech model has been downloaded. -->
+    <string name="transcribe_first_time">The first time, this downloads a <xliff:g id="size" example="251 MB">%1$s</xliff:g> speech model. The episode\'s audio is kept until you\'ve played it.</string>
+    <string name="transcribing">Transcribing</string>
+    <string name="transcribing_channel">Transcribing episodes</string>
+    <string name="transcribing_model">Downloading the speech model</string>
+    <string name="transcribing_audio">Getting the episode</string>
+    <string name="transcribing_speech">Transcribing on this phone</string>
+    <!-- Transcription progress: what it's doing, then how far along, e.g. "Getting the episode · 40%". -->
+    <string name="transcribing_progress"><xliff:g id="stage" example="Getting the episode">%1$s</xliff:g> · <xliff:g id="percent" example="40%">%2$s</xliff:g></string>
+    <string name="stop">Stop</string>
+    <string name="transcribe_failed">Couldn\'t transcribe this episode</string>
+    <string name="transcribe_failed_network">Couldn\'t transcribe this episode. Check your connection and try again.</string>
+    <string name="settings_transcripts">Transcripts</string>
+    <string name="speech_model">Speech model</string>
+    <string name="speech_model_standard">Standard</string>
+    <string name="speech_model_small">Small</string>
+    <!-- Speech model setting's summary: which one, its size, and whether it's on the phone. -->
+    <string name="speech_model_summary_ready">Downloaded · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
+    <string name="speech_model_summary_not_ready">Downloads when you first transcribe · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
+    <string name="remove_speech_model">Remove speech models</string>
+    <string name="kept_audio">Episode audio kept for transcripts</string>
+    <!-- How much space kept episode audio takes, e.g. "120 MB · tap to remove". -->
+    <string name="kept_audio_summary"><xliff:g id="size" example="120 MB">%1$s</xliff:g> · tap to remove</string>
+    <string name="kept_audio_none">None</string>
+    <string name="removed_from_up_next">Removed from Up next</string>
     <string name="clear_up_next">Clear</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
@@ -85,6 +123,19 @@
     <string name="position_of_duration"><xliff:g id="position" example="12:08">%1$s</xliff:g> of <xliff:g id="duration" example="52:16">%2$s</xliff:g></string>
     <string name="playback_failed">Couldn\'t play this episode. Check your connection and try again.</string>
     <string name="chapters">Chapters</string>
+    <string name="previous_chapter">Previous chapter</string>
+    <string name="next_chapter">Next chapter</string>
+    <string name="chapter_link">Chapter link</string>
+    <string name="skip_ad">Skip ad</string>
+    <string name="ad_label">Ad · %1$s</string>
+    <string name="ads_setting">Ads</string>
+    <string name="ads_summary">Ad breaks found on your phone from chapters and transcripts</string>
+    <string name="ads_off">Off</string>
+    <string name="ads_button">Show Skip</string>
+    <string name="ads_auto">Auto-skip</string>
+    <string name="not_an_ad">Not an ad</string>
+    <string name="marked_not_ad">Marked as not an ad</string>
+    <string name="skipped_ad">Skipped a %1$s ad</string>
     <string name="show_notes">Show notes</string>
     <string name="episode_details">Episode details</string>
     <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>

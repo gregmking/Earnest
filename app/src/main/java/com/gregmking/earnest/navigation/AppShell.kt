@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
@@ -53,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -76,6 +80,8 @@ import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
 import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
+import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
@@ -96,6 +102,8 @@ import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
 import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
+import com.gregmking.earnest.feature.transcript.TranscriptScreen
+import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
@@ -122,6 +130,8 @@ fun AppShell(
     val player by playerVm.player.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying(player)
     val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
+    val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
+    val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
@@ -138,7 +148,24 @@ fun AppShell(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
+    // Now Playing covers the app's snackbars, so it has its own.
+    val playerSnackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    // An ad skipped on its own says so, with a way to hear it after all.
+    LaunchedEffect(playerVm) {
+        playerVm.skippedAds.collect { skip ->
+            launch {
+                val host = if (playerOpen) playerSnackbar else snackbar
+                host.currentSnackbarData?.dismiss()
+                val result = host.showSnackbar(
+                    resources.getString(R.string.skipped_ad, clockTime(skip.ad.lengthMs)),
+                    actionLabel = resources.getString(R.string.undo),
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) playerVm.undoSkip(skip)
+            }
+        }
+    }
     val playerActions = remember(playerVm, resources, backStack, searchState) {
         PlayerActions(
             play = { id, start -> playerVm.play(id, start) },
@@ -148,6 +175,30 @@ fun AppShell(
                 if (playerVm.playNext(id)) scope.launch {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar(resources.getString(R.string.playing_next), duration = SnackbarDuration.Short)
+                }
+            },
+            addToUpNext = { id ->
+                if (playerVm.addToUpNext(id)) scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(
+                        resources.getString(R.string.playing_next),
+                        actionLabel = resources.getString(R.string.undo),
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) playerVm.removeFromUpNext(id) {}
+                }
+            },
+            removeFromUpNext = { id ->
+                playerVm.removeFromUpNext(id) { at ->
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            resources.getString(R.string.removed_from_up_next),
+                            actionLabel = resources.getString(R.string.undo),
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) playerVm.insertUpNext(id, at)
+                    }
                 }
             },
             setPlayed = { id, played ->
@@ -282,6 +333,8 @@ fun AppShell(
                         MiniPlayer(
                             p, expanded = playerOpen, onOpen = { playerOpen = true },
                             modifier = if (showNav && !wide) Modifier else Modifier.navigationBarsPadding(),
+                            ads = if (adsMode == AdsMode.Off) emptyList() else miniAds,
+                            onSkipAd = playerVm::skipAd,
                         )
                     }
                     AnimatedVisibility(
@@ -330,7 +383,8 @@ fun AppShell(
                     entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
-                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }) } }
+                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }
+                    entry<TranscriptRoute> { TranscriptScreen(it.episodeId, it.title, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(padding, onBack = ::pop) }
                 },
@@ -341,18 +395,35 @@ fun AppShell(
     PodcastSearchView(onOpenShow = { pushResult(ShowRoute(it)) }, onOpenEpisode = { pushResult(EpisodeRoute(it)) })
 
     // Now Playing rises over everything; a swipe down, Back or the arrow lowers it again.
+    val transcriptVm: TranscriptViewModel = hiltViewModel()
     player?.let { p ->
         PlayerSheet(open = playerOpen, onClose = { playerOpen = false }, onCovers = { playerCovers = it }) { modifier, onScrubbing ->
             NowPlayingScreen(
                 player = p,
                 vm = playerVm,
+                transcriptVm = transcriptVm,
                 onClose = { playerOpen = false },
                 onOpenEpisode = { id -> playerOpen = false; if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id)) },
                 onOpenShow = { id -> playerOpen = false; if (backStack.lastOrNull() != ShowRoute(id)) push(ShowRoute(id)) },
                 onScrubbing = onScrubbing,
                 covers = playerCovers,
+                onNotAnAd = { id, ad ->
+                    playerVm.notAnAd(id, ad)
+                    scope.launch {
+                        playerSnackbar.currentSnackbarData?.dismiss()
+                        val result = playerSnackbar.showSnackbar(
+                            resources.getString(R.string.marked_not_ad),
+                            actionLabel = resources.getString(R.string.undo),
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) playerVm.undoNotAnAd(id, ad)
+                    }
+                },
                 modifier = modifier,
             )
+        }
+        if (playerOpen) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.BottomCenter) {
+            EarnestSnackbarHost(playerSnackbar)
         }
     }
     // Nothing left to show: close it.

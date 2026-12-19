@@ -22,6 +22,9 @@ reorderable = "3.1.0"
 okhttp = "5.5.1"
 kxml2 = "2.3.0"
 media3 = "1.11.1"
+sherpaOnnx = "2.0.3"
+commonsCompress = "1.28.0"
+mlkitGenaiPrompt = "1.0.0"
 materialColorUtilities = "6.1.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -31,6 +34,9 @@ uiautomator = "2.4.1"
 androidxTestExtJunit = "1.3.0"
 
 [libraries]
+sherpa-onnx = { group = "com.k2fsa.sherpa.onnx", name = "sherpa-onnx", version.ref = "sherpaOnnx" }
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
+mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }

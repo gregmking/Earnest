@@ -24,8 +24,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -70,6 +72,7 @@ import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.core.ui.publishDate
 import com.gregmking.earnest.core.ui.runningTime
+import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
@@ -115,7 +118,7 @@ class EpisodeViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             val e = repository.episode(episodeId).first() ?: return@launch
-            e.chaptersUrl?.let { repository.loadChapters(episodeId, it) }
+            repository.loadChapters(e)
         }
     }
 
@@ -136,6 +139,7 @@ fun EpisodeScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onOpenShow: (Long) -> Unit,
+    onOpenTranscript: (episodeId: Long, title: String) -> Unit,
     vm: EpisodeViewModel = hiltViewModel<EpisodeViewModel, EpisodeViewModel.Factory>(key = "episode-$episodeId") { it.create(episodeId) },
 ) {
     val item by vm.episode.collectAsStateWithLifecycle()
@@ -173,7 +177,14 @@ fun EpisodeScreen(
                         expanded = menuOpen,
                         onDismissRequest = { menuOpen = false },
                         groups = listOf(
-                            listOfNotNull(MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episodeId) }.takeIf { !nowPlaying.isCurrent(episodeId) }),
+                            listOfNotNull(
+                                MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episodeId) }.takeIf { !nowPlaying.isCurrent(episodeId) },
+                                when {
+                                    nowPlaying.isCurrent(episodeId) -> null
+                                    nowPlaying.isUpNext(episodeId) -> MenuAction(R.string.remove_from_up_next, AppIcons.RemoveFromQueue) { actions.removeFromUpNext(episodeId) }
+                                    else -> MenuAction(R.string.add_to_up_next, AppIcons.AddToQueue) { actions.addToUpNext(episodeId) }
+                                },
+                            ),
                             listOfNotNull(
                                 MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(e.episode.showId) },
                                 e.episode.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } },
@@ -277,6 +288,17 @@ fun EpisodeScreen(
                             modifier = Modifier.padding(top = 20.dp),
                         )
                     }
+                }
+                item(key = "transcript") {
+                    SegmentedListItem(
+                        onClick = { haptics.press(); onOpenTranscript(episode.id, episode.title) },
+                        shapes = ListItemDefaults.segmentedShapes(0, 1),
+                        colors = segmentedColors(),
+                        leadingContent = { Icon(painterResource(AppIcons.Transcript), contentDescription = null) },
+                        supportingContent = episode.transcriptUrl?.let { { Text(stringResource(R.string.transcript_from_show)) } },
+                        trailingContent = { Icon(painterResource(AppIcons.ChevronRight), contentDescription = null) },
+                        modifier = Modifier.padding(top = 20.dp),
+                    ) { Text(stringResource(R.string.transcript)) }
                 }
                 if (chapters.isNotEmpty()) {
                     sectionHeader("chapters") { stringResource(R.string.chapters) }

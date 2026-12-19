@@ -2,6 +2,7 @@ package com.gregmking.earnest.feature.settings
 
 import android.net.Uri
 import android.os.Build
+import android.text.format.Formatter
 import androidx.annotation.RawRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -89,7 +91,9 @@ import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.core.ui.timeAgo
 import com.gregmking.earnest.feature.player.SpeedSheet
 import com.gregmking.earnest.feature.player.formatSpeed
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.SpeechModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -119,38 +123,39 @@ fun SettingsScreen(
     onLicenses: () -> Unit,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
-    val theme by vm.themeMode.collectAsStateWithLifecycle()
+    // Your saved settings, already read when the app started: the switches never show defaults first.
+    val saved by vm.state.collectAsStateWithLifecycle()
     val haptics = rememberHaptics()
 
     val opml = rememberOpmlActions()
-    val keepPlaying by vm.keepPlaying.collectAsStateWithLifecycle()
-    val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
-    val speed by vm.speed.collectAsStateWithLifecycle()
     var speedOpen by rememberSaveable { mutableStateOf(false) }
-    if (speedOpen) SpeedSheet(speed, trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false })
+    saved?.let { if (speedOpen) SpeedSheet(it.speed, it.trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false }) }
 
     SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
+        // Only if the screen opens before the app's first read of the store: rather than defaults, nothing, for a frame.
+        val s = saved ?: return@SubScreen
+        val speed = s.speed
+        val trimSilence = s.trimSilence
+        val keepPlaying = s.keepPlaying
         group(R.string.settings_playback)
         item {
-            val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 6)
+            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 7)
         }
         item {
-            val seconds by vm.skipForwardSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 6)
+            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 7)
         }
         item {
             // One speed for everything; the same control as in Now Playing.
             SettingRow(
                 icon = AppIcons.Speed, title = stringResource(R.string.playback_speed),
-                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 6,
+                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 7,
                 onClick = { speedOpen = true },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 6,
+                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 7,
                 onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
                 trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
             )
@@ -158,24 +163,37 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 6,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 7,
                 onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
                 trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
             )
         }
         item {
-            val nearEnd by vm.playedNearEnd.collectAsStateWithLifecycle()
+            val nearEnd = s.playedNearEnd
             SettingRow(
                 icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
-                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 6,
+                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 7,
                 onClick = { haptics.toggle(!nearEnd); vm.setPlayedNearEnd(!nearEnd) },
                 trailing = { Switch(checked = nearEnd, onCheckedChange = null) },
+            )
+        }
+        item {
+            // Found on the phone, from chapters and transcripts; nothing about what you hear leaves it.
+            val modes = listOf(AdsMode.Off to R.string.ads_off, AdsMode.Button to R.string.ads_button, AdsMode.Auto to R.string.ads_auto)
+            OptionsRow(
+                icon = { Icon(painterResource(AppIcons.AdOff), contentDescription = null) },
+                title = stringResource(R.string.ads_setting),
+                subtitle = stringResource(R.string.ads_summary),
+                options = modes.map { (_, label) -> stringResource(label) },
+                selected = modes.indexOfFirst { it.first == s.ads },
+                onSelect = { vm.setAds(modes[it].first) },
+                index = 6, count = 7,
             )
         }
 
         group(R.string.settings_your_shows)
         item {
-            val lastChecked by vm.lastChecked.collectAsStateWithLifecycle()
+            val lastChecked = s.lastChecked
             SettingRow(
                 icon = AppIcons.Sync, title = stringResource(R.string.check_new_episodes),
                 subtitle = lastChecked?.let { stringResource(R.string.last_checked, timeAgo(it)) } ?: stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
@@ -195,6 +213,38 @@ fun SettingsScreen(
             )
         }
 
+        group(R.string.settings_transcripts)
+        item {
+            val installed by vm.installedModels.collectAsStateWithLifecycle()
+            val kept by vm.keptAudio.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val models = listOf(SpeechModel.Standard to R.string.speech_model_standard, SpeechModel.Small to R.string.speech_model_small)
+            val chosen = s.speechModel
+            val size = Formatter.formatShortFileSize(context, chosen.downloadBytes)
+            val rows = if (installed.isEmpty()) 2 else 3
+            Column {
+                OptionsRow(
+                    icon = { Icon(painterResource(AppIcons.Transcribe), contentDescription = null) },
+                    title = stringResource(R.string.speech_model),
+                    options = models.map { (_, label) -> stringResource(label) },
+                    selected = models.indexOfFirst { it.first == chosen },
+                    onSelect = { vm.setSpeechModel(models[it].first) },
+                    index = 0, count = rows,
+                    subtitle = stringResource(if (chosen in installed) R.string.speech_model_summary_ready else R.string.speech_model_summary_not_ready, size),
+                )
+                SettingRow(
+                    icon = AppIcons.Download, title = stringResource(R.string.kept_audio),
+                    subtitle = if (kept > 0) stringResource(R.string.kept_audio_summary, Formatter.formatShortFileSize(context, kept)) else stringResource(R.string.kept_audio_none),
+                    index = 1, count = rows, onClick = vm::clearKeptAudio.takeIf { kept > 0 },
+                )
+                if (installed.isNotEmpty()) SettingRow(
+                    icon = AppIcons.Delete, title = stringResource(R.string.remove_speech_model),
+                    subtitle = null,
+                    index = 2, count = rows, onClick = vm::removeSpeechModels,
+                )
+            }
+        }
+
         group(R.string.settings_appearance)
         item {
             val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
@@ -202,13 +252,13 @@ fun SettingsScreen(
                 icon = { Icon(painterResource(AppIcons.Palette), contentDescription = null) },
                 title = stringResource(R.string.theme),
                 options = modes.map { (_, label) -> stringResource(label) },
-                selected = modes.indexOfFirst { it.first == theme },
+                selected = modes.indexOfFirst { it.first == s.themeMode },
                 onSelect = { vm.setThemeMode(modes[it].first) },
                 index = 0, count = 2,
             )
         }
         item {
-            val match by vm.matchCoverBrightness.collectAsStateWithLifecycle()
+            val match = s.matchCoverBrightness
             SettingRow(
                 icon = AppIcons.Contrast, title = stringResource(R.string.match_cover_brightness),
                 subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2,
@@ -225,7 +275,7 @@ fun SettingsScreen(
             )
         }
         item {
-            val ask by vm.askBeforeLinks.collectAsStateWithLifecycle()
+            val ask = s.askBeforeLinks
             SettingRow(
                 icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
                 subtitle = stringResource(R.string.ask_before_links_summary), index = 1, count = 2,
@@ -360,6 +410,10 @@ private val Libraries = listOf(
     "OkHttp and Okio" to "Apache License 2.0",
     "Coil" to "Apache License 2.0",
     "Reorderable" to "Apache License 2.0",
+    "sherpa-onnx and ONNX Runtime" to "Apache License 2.0; ONNX Runtime, MIT License",
+    "Moonshine speech models (downloaded when first used)" to "MIT License",
+    "Silero VAD" to "MIT License",
+    "Apache Commons Compress" to "Apache License 2.0",
     "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
     "Dagger and Hilt" to "Apache License 2.0",
     "Material Symbols" to "Apache License 2.0",

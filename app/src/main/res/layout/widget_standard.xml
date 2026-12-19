@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A home screen widget is RemoteViews, where only android:tint works; AppCompat's app:tint lint (via ML Kit) doesn't apply. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:clipToOutline="true">
+    android:clipToOutline="true"
+    tools:ignore="UseAppTint">
 
     <LinearLayout
         android:layout_width="match_parent"

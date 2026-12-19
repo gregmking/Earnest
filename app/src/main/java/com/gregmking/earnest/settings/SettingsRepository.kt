@@ -9,11 +9,19 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.gregmking.earnest.core.design.ThemeMode
+import com.gregmking.earnest.di.ApplicationScope
+import com.gregmking.earnest.transcription.SpeechModel
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /**
  * App settings. Every flow here emits only when its own value changes: the store's data changes
@@ -21,11 +29,40 @@ import kotlinx.coroutines.flow.map
  * collects it.
  */
 @Singleton
-class SettingsRepository @Inject constructor(private val store: DataStore<Preferences>) {
+class SettingsRepository @Inject constructor(
+    private val store: DataStore<Preferences>,
+    @param:ApplicationScope scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
 
-    val themeMode: Flow<ThemeMode> = store.data.map { prefs ->
-        prefs[THEME]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.System
-    }.distinctUntilChanged()
+    /**
+     * Everything Settings shows, read once when the app starts and kept up to date, so the screen
+     * opens with your choices already in place rather than showing defaults for a frame first.
+     * Null only until the store has been read.
+     */
+    val snapshot: StateFlow<SettingsSnapshot?> = store.data
+        .map { prefs ->
+            SettingsSnapshot(
+                themeMode = prefs.themeMode(),
+                speed = prefs[SPEED] ?: 1f,
+                trimSilence = prefs[TRIM_SILENCE] ?: false,
+                skipBackSeconds = prefs[SKIP_BACK] ?: DEFAULT_SKIP_BACK,
+                skipForwardSeconds = prefs[SKIP_FORWARD] ?: DEFAULT_SKIP_FORWARD,
+                keepPlaying = prefs[KEEP_PLAYING] ?: true,
+                playedNearEnd = prefs[PLAYED_NEAR_END] ?: true,
+                matchCoverBrightness = prefs[MATCH_COVER_BRIGHTNESS] ?: false,
+                askBeforeLinks = prefs[ASK_BEFORE_LINKS] ?: true,
+                lastChecked = prefs[LAST_CHECKED],
+                speechModel = prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard,
+                ads = adsMode(prefs[ADS]),
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    val themeMode: Flow<ThemeMode> = store.data.map { it.themeMode() }.distinctUntilChanged()
+
+    private fun Preferences.themeMode() =
+        this[THEME]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.System
 
     suspend fun setThemeMode(mode: ThemeMode) {
         store.edit { it[THEME] = mode.name }
@@ -115,6 +152,24 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         store.edit { it[LAST_CHECKED] = at }
     }
 
+    /** The speech model for transcribing on the phone. */
+    val speechModel: Flow<SpeechModel> = store.data.map { prefs ->
+        prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard
+    }.distinctUntilChanged()
+
+    /** What happens at an ad break: nothing, a Skip ad button, or a skip on its own. */
+    val ads: Flow<AdsMode> = store.data.map { adsMode(it[ADS]) }.distinctUntilChanged()
+
+    suspend fun setAds(mode: AdsMode) {
+        store.edit { it[ADS] = mode.name }
+    }
+
+    private fun adsMode(name: String?) = AdsMode.entries.firstOrNull { it.name == name } ?: AdsMode.Button
+
+    suspend fun setSpeechModel(model: SpeechModel) {
+        store.edit { it[SPEECH_MODEL] = model.name }
+    }
+
     /** The episodes in the player, in order, to put back when the app starts. */
     val queue: Flow<List<Long>> = store.data
         .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
@@ -149,6 +204,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         private val QUEUE = stringPreferencesKey("queue")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
+        private val SPEECH_MODEL = stringPreferencesKey("speech_model")
+        private val ADS = stringPreferencesKey("ads")
         private val SHOWS_SORT = stringPreferencesKey("shows_sort")
         private val SHOWS_GRID = booleanPreferencesKey("shows_grid")
         private val WELCOMED = booleanPreferencesKey("welcomed")
@@ -157,3 +214,22 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
 
 /** Orders for the Shows tab: newest episode first, by name, or most recently followed. */
 enum class ShowsSort { Recent, Title, Followed }
+
+/** The settings on the Settings screen, as saved. */
+data class SettingsSnapshot(
+    val themeMode: ThemeMode,
+    val speed: Float,
+    val trimSilence: Boolean,
+    val skipBackSeconds: Int,
+    val skipForwardSeconds: Int,
+    val keepPlaying: Boolean,
+    val playedNearEnd: Boolean,
+    val matchCoverBrightness: Boolean,
+    val askBeforeLinks: Boolean,
+    val lastChecked: Long?,
+    val speechModel: SpeechModel,
+    val ads: AdsMode,
+)
+
+/** What happens at an ad break. */
+enum class AdsMode { Off, Button, Auto }

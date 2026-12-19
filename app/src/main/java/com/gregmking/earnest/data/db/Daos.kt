@@ -108,6 +108,9 @@ interface EpisodeDao {
     suspend fun finish(id: Long, now: Long)
 
     /** The length the player found: feeds leave it out, or give one without the ads put in since. */
+    @Query("SELECT durationMs FROM episodes WHERE id = :id")
+    fun durationOf(id: Long): Flow<Long?>
+
     @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NOT :durationMs")
     suspend fun setDuration(id: Long, durationMs: Long)
 
@@ -150,6 +153,10 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 
+    /** Played episodes' audio addresses, for letting go of copies kept for transcripts. */
+    @Query("SELECT audioUrl FROM episodes WHERE played = 1")
+    fun playedAudioUrls(): Flow<List<String>>
+
     @Query("UPDATE episodes SET played = :played, positionMs = 0, lastPlayedAt = CASE WHEN :played THEN :now ELSE lastPlayedAt END WHERE id = :id")
     suspend fun setPlayed(id: Long, played: Boolean, now: Long)
 
@@ -168,6 +175,9 @@ interface ChapterDao {
     @Query("SELECT COUNT(*) FROM chapters WHERE episodeId = :episodeId")
     suspend fun count(episodeId: Long): Int
 
+    @Query("SELECT source FROM chapters WHERE episodeId = :episodeId LIMIT 1")
+    suspend fun source(episodeId: Long): String?
+
     @Query("DELETE FROM chapters WHERE episodeId = :episodeId")
     suspend fun clear(episodeId: Long)
 
@@ -178,5 +188,81 @@ interface ChapterDao {
     suspend fun replace(episodeId: Long, chapters: List<ChapterEntity>) {
         clear(episodeId)
         insert(chapters)
+    }
+
+    /** Puts in [chapters] unless the episode already has chapters from a source as good or better. */
+    @Transaction
+    suspend fun offer(episodeId: Long, chapters: List<ChapterEntity>): Boolean {
+        val incoming = chapters.firstOrNull()?.source ?: return false
+        if (ChapterEntity.rank(source(episodeId)) >= ChapterEntity.rank(incoming)) return false
+        replace(episodeId, chapters)
+        return true
+    }
+}
+
+@Dao
+interface TranscriptDao {
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    fun transcript(episodeId: Long): Flow<TranscriptEntity?>
+
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun transcriptNow(episodeId: Long): TranscriptEntity?
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    fun lines(episodeId: Long): Flow<List<TranscriptLineEntity>>
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    suspend fun linesNow(episodeId: Long): List<TranscriptLineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(transcript: TranscriptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLines(lines: List<TranscriptLineEntity>)
+
+    @Query("DELETE FROM transcript_lines WHERE episodeId = :episodeId")
+    suspend fun clearLines(episodeId: Long)
+
+    @Query("DELETE FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun delete(episodeId: Long)
+
+    @Query("UPDATE transcripts SET adsChecked = 1 WHERE episodeId = :episodeId")
+    suspend fun setAdsChecked(episodeId: Long)
+
+    /** Takes away an episode's transcript and its lines. */
+    @Transaction
+    suspend fun remove(episodeId: Long) {
+        clearLines(episodeId)
+        delete(episodeId)
+    }
+
+    /** Replaces an episode's transcript and all its lines at once. */
+    @Transaction
+    suspend fun replace(transcript: TranscriptEntity, lines: List<TranscriptLineEntity>) {
+        clearLines(transcript.episodeId)
+        upsert(transcript)
+        insertLines(lines)
+    }
+}
+
+@Dao
+interface AdDao {
+    @Query("SELECT * FROM ad_marks WHERE episodeId = :episodeId ORDER BY startMs")
+    fun marks(episodeId: Long): Flow<List<AdMarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(marks: List<AdMarkEntity>)
+
+    @Query("DELETE FROM ad_marks WHERE episodeId = :episodeId AND kind = :kind")
+    suspend fun clear(episodeId: Long, kind: String)
+
+    @Query("DELETE FROM ad_marks WHERE episodeId = :episodeId AND startMs = :startMs AND kind = :kind")
+    suspend fun delete(episodeId: Long, startMs: Long, kind: String)
+
+    /** Replaces the ad breaks Gemini Nano found for an episode. */
+    @Transaction
+    suspend fun replaceModel(episodeId: Long, marks: List<AdMarkEntity>) {
+        clear(episodeId, AdMarkEntity.KIND_MODEL)
+        insert(marks)
     }
 }
