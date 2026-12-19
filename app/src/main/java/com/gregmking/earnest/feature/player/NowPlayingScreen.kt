@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,6 +109,7 @@ import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
@@ -152,6 +154,7 @@ fun NowPlayingScreen(
     val artUrl = metadata.artworkUri?.toString()
     val look = rememberCoverLook(artUrl)
     val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
+    val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val chapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val speed by vm.speed.collectAsStateWithLifecycle()
@@ -222,9 +225,13 @@ fun NowPlayingScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                // A chapter with its own picture shows it in the cover's place; the colors stay the episode's.
+                val chapterArt by remember(chapters) {
+                    derivedStateOf { chapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
+                }
                 val cover: @Composable (Dp) -> Unit = { size ->
                     Crossfade(
-                        artUrl, animationSpec = Motion.albumChange(), label = "cover",
+                        chapterArt ?: artUrl, animationSpec = Motion.albumChange(), label = "cover",
                         modifier = Modifier.graphicsLayer { scaleX = coverScale; scaleY = coverScale },
                     ) { Artwork(it, size) }
                 }
@@ -323,13 +330,15 @@ fun NowPlayingScreen(
                 onTrimSilence = vm::setTrimSilence,
                 onDismiss = { sheet = null },
             )
-            Sheet.Chapters -> ChaptersSheet(
-                chapters = chapters,
-                positionMs = progress.currentPositionMs,
-                playing = player.playWhenReady,
-                onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
-                onDismiss = { sheet = null },
-            )
+            Sheet.Chapters -> AskBeforeLinks(askBeforeLinks) {
+                ChaptersSheet(
+                    chapters = chapters,
+                    positionMs = progress.currentPositionMs,
+                    playing = player.playWhenReady,
+                    onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
+                    onDismiss = { sheet = null },
+                )
+            }
             Sheet.Sleep -> SleepTimerSheet(timer, onSet = vm::setSleepTimer, onDismiss = { sheet = null })
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}
