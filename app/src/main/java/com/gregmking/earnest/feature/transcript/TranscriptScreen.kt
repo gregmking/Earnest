@@ -61,6 +61,7 @@ fun TranscriptScreen(
             delay(500)
         }
     }
+    val ads by vm.ads.collectAsStateWithLifecycle()
     val layoutDirection = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().padding(
@@ -91,6 +92,7 @@ fun TranscriptScreen(
             onTranscribe = vm::transcribe,
             onStop = vm::stop,
             modifier = Modifier.fillMaxSize(),
+            ads = ads,
         )
     }
 }

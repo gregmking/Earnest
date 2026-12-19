@@ -15,6 +15,7 @@ object AppIcons {
     @DrawableRes val Share = R.drawable.ic_share
     @DrawableRes val Delete = R.drawable.ic_delete
     @DrawableRes val Bedtime = R.drawable.ic_bedtime
+    @DrawableRes val AdOff = R.drawable.ic_ad_off
     @DrawableRes val ChevronLeft = R.drawable.ic_chevron_left
     @DrawableRes val ChevronRight = R.drawable.ic_chevron_right
     @DrawableRes val Info = R.drawable.ic_info

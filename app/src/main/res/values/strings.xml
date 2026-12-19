@@ -126,6 +126,16 @@
     <string name="previous_chapter">Previous chapter</string>
     <string name="next_chapter">Next chapter</string>
     <string name="chapter_link">Chapter link</string>
+    <string name="skip_ad">Skip ad</string>
+    <string name="ad_label">Ad · %1$s</string>
+    <string name="ads_setting">Ads</string>
+    <string name="ads_summary">Ad breaks found on your phone from chapters and transcripts</string>
+    <string name="ads_off">Off</string>
+    <string name="ads_button">Show Skip</string>
+    <string name="ads_auto">Auto-skip</string>
+    <string name="not_an_ad">Not an ad</string>
+    <string name="marked_not_ad">Marked as not an ad</string>
+    <string name="skipped_ad">Skipped a %1$s ad</string>
     <string name="show_notes">Show notes</string>
     <string name="episode_details">Episode details</string>
     <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>

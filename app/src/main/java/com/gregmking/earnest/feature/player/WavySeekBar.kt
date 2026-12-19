@@ -54,6 +54,7 @@ import kotlin.math.sin
  * Seek bar: a wavy played part that flattens when paused, a tall thin
  * handle, then a flat track. Drag or tap to seek; [onSeek] fires once, on release. [marks] (chapter
  * starts, 0 to 1) cut small gaps in the track, and scrubbing across one gives a firmer tick.
+ * [highlights] (ad breaks) show on the track still to play in the tertiary color.
  * [progress] is read while drawing, so playback ticks redraw the bar without recomposing it.
  */
 @Composable
@@ -66,6 +67,7 @@ fun WavySeekBar(
     onScrub: (Float?) -> Unit = {},
     onTouch: (Boolean) -> Unit = {},
     marks: List<Float> = emptyList(),
+    highlights: List<ClosedFloatingPointRange<Float>> = emptyList(),
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val haptics = rememberHaptics()
@@ -109,6 +111,7 @@ fun WavySeekBar(
     val active = MaterialTheme.colorScheme.primary
     // Material's track color for sliders and wavy progress indicators.
     val inactive = MaterialTheme.colorScheme.secondaryContainer
+    val highlight = MaterialTheme.colorScheme.tertiary
 
     Canvas(
         modifier
@@ -200,7 +203,13 @@ fun WavySeekBar(
             // Remaining part.
             val start = x + handleW / 2 + gap
             if (start < size.width - stroke / 2) {
-                drawLine(inactive, Offset(start, cy), Offset(size.width - stroke / 2, cy), stroke, StrokeCap.Round)
+                val trackEnd = size.width - stroke / 2
+                drawLine(inactive, Offset(start, cy), Offset(trackEnd, cy), stroke, StrokeCap.Round)
+                for (h in highlights) {
+                    val from = maxOf(start, h.start * size.width)
+                    val to = minOf(trackEnd, h.endInclusive * size.width)
+                    if (to > from) drawLine(highlight, Offset(from, cy), Offset(to, cy), stroke, StrokeCap.Butt)
+                }
             }
         }
     }

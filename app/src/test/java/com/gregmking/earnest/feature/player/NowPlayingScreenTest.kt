@@ -27,12 +27,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdModel
+import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
+import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.SpeechModels
@@ -101,9 +104,10 @@ class NowPlayingScreenTest {
     private fun show() {
         val settings = SettingsRepository(PreferenceDataStoreFactory.create { files.newFile("settings.preferences_pb") })
         val podcasts = PodcastRepository(db, OkHttpClient())
-        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, settings)
+        val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel())
+        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, settings, ads, AdSkips())
         val transcriptVm = TranscriptViewModel(
-            TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings,
+            TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings, ads,
         )
         rule.setContent {
             CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
@@ -140,6 +144,26 @@ class NowPlayingScreenTest {
         rule.onNodeWithText("Playing from New").assertIsDisplayed()
         rule.onNodeWithText("Leaving the inland road").assertIsDisplayed().performClick()
         rule.onNodeWithText("Chapters").assertIsDisplayed()
+    }
+
+    @Test fun `an ad break offers Skip ad and Not an ad`() {
+        runBlocking {
+            val id = player.currentMediaItem!!.mediaId.toLong()
+            db.chapters().replace(
+                id,
+                listOf(
+                    ChapterEntity(id, 0, "Leaving the inland road", null, null),
+                    ChapterEntity(id, 600_000, "Sponsor: Acme", null, null),
+                    ChapterEntity(id, 660_000, "The harbor", null, null),
+                ),
+            )
+        }
+        show()
+        rule.runOnIdle { player.seekTo(610_000) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Skip ad").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Skip ad").assertIsDisplayed()
+        rule.onNodeWithText("Not an ad").assertIsDisplayed().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Skip ad").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun `chapters can be stepped through`() {

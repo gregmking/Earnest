@@ -40,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonShapes
 import androidx.compose.material3.FilledTonalButton
@@ -54,6 +55,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -109,6 +111,7 @@ import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
@@ -118,6 +121,7 @@ import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.SkipIcon
 import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
@@ -147,6 +151,8 @@ fun NowPlayingScreen(
     covers: Boolean = false,
     /** A finger is on the seek bar: the page must not move until it lifts. */
     onScrubbing: (Boolean) -> Unit = {},
+    /** You said this stretch of the episode isn't an ad. */
+    onNotAnAd: (Long, AdBreak) -> Unit = { id, ad -> vm.notAnAd(id, ad) },
 ) {
     val item = rememberCurrentMediaItemState(player)
     val metadata = item.mediaMetadata
@@ -157,6 +163,9 @@ fun NowPlayingScreen(
     val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val chapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val adsMode by vm.adsMode.collectAsStateWithLifecycle()
+    val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
     val speed by vm.speed.collectAsStateWithLifecycle()
     val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
@@ -223,6 +232,7 @@ fun NowPlayingScreen(
                         onTranscribe = transcriptVm::transcribe,
                         onStop = transcriptVm::stop,
                         modifier = Modifier.fillMaxSize(),
+                        ads = ads,
                     )
                 }
                 // A chapter with its own picture shows it in the cover's place; the colors stay the episode's.
@@ -272,7 +282,13 @@ fun NowPlayingScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                     Spacer(Modifier.height(gap / 2))
-                    SeekSection(player, progress, metadata.durationMs, playing = !playPause.showPlay, chapters, onScrubbing, onChapters = { sheet = Sheet.Chapters })
+                    SeekSection(
+                        player, progress, metadata.durationMs, playing = !playPause.showPlay, chapters, onScrubbing,
+                        onChapters = { sheet = Sheet.Chapters },
+                        ads = ads,
+                        onSkipAd = { haptics.press(); vm.skipAd(it) },
+                        onNotAnAd = { ad -> episodeId?.let { onNotAnAd(it, ad) } },
+                    )
                     Controls(player, speed, onSpeed = { sheet = Sheet.Speed }, Modifier.padding(top = gap / 2), playHeight = if (gap < 16.dp) 72.dp else 88.dp)
                     Row(
                         Modifier.fillMaxWidth().padding(top = gap, bottom = gap),
@@ -485,6 +501,9 @@ private fun ColumnScope.SeekSection(
     chapters: List<ChapterEntity>,
     onScrubbing: (Boolean) -> Unit,
     onChapters: () -> Unit,
+    ads: List<AdBreak> = emptyList(),
+    onSkipAd: (AdBreak) -> Unit = {},
+    onNotAnAd: (AdBreak) -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val duration = progress.durationMs.takeIf { it > 0 } ?: metadataDurationMs ?: 0L
@@ -500,6 +519,9 @@ private fun ColumnScope.SeekSection(
         marks = remember(chapters, duration) {
             if (duration <= 0) emptyList() else chapters.drop(1).map { it.startMs.toFloat() / duration }.filter { it in 0f..1f }
         },
+        highlights = remember(ads, duration) {
+            if (duration <= 0) emptyList() else ads.map { (it.startMs.toFloat() / duration).coerceIn(0f, 1f)..(it.endMs.toFloat() / duration).coerceIn(0f, 1f) }
+        },
     )
     val timeStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val elapsedColor by animateColorAsState(if (scrub != null) c.primary else c.onSurfaceVariant, Motion.fade(), label = "elapsed")
@@ -508,7 +530,24 @@ private fun ColumnScope.SeekSection(
         Spacer(Modifier.weight(1f))
         if (duration > 0) Text("\u2212" + clockTime((duration - position).coerceAtLeast(0)), style = timeStyle, color = c.onSurfaceVariant)
     }
-    if (chapters.isNotEmpty()) {
+    // In an ad: Skip ad takes the chapters' place until it's over.
+    val ad = ads.firstOrNull { position in it }
+    if (ad != null) {
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).height(40.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(onClick = { onSkipAd(ad) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxHeight()) {
+                Icon(painterResource(AppIcons.AdOff), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.skip_ad), style = MaterialTheme.typography.labelLarge)
+            }
+            TextButton(onClick = { onNotAnAd(ad) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxHeight()) {
+                Text(stringResource(R.string.not_an_ad), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    } else if (chapters.isNotEmpty()) {
         val here = chapters.indexOfLast { it.startMs <= position }
         ChapterButtons(
             title = chapters.getOrNull(here)?.title ?: stringResource(R.string.chapters),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,8 @@ import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import com.gregmking.earnest.transcription.TranscriptionStatus
@@ -89,6 +92,8 @@ fun TranscriptView(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
     clearTop: Dp = 0.dp,
+    /** Ad breaks: their lines are marked, so you can see what Skip ad would skip. */
+    ads: List<AdBreak> = emptyList(),
 ) {
     when (state) {
         TranscriptState.Loading -> Centered(modifier) { Message(loading = true) }
@@ -102,7 +107,7 @@ fun TranscriptView(
         is TranscriptState.Transcribing -> Centered(modifier) { Progress(state.status, onStop, Modifier.padding(horizontal = 32.dp)) }
         is TranscriptState.Ready -> Box(modifier) {
             val t = state.transcript
-            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clearTop, Modifier.fillMaxSize())
+            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clearTop, Modifier.fillMaxSize(), ads)
             else PlainLines(t.lines, t.transcript, clearTop, Modifier.fillMaxSize())
             // Still being transcribed: how far along, over the top of the lines so far.
             state.running?.let { Progress(it, onStop, Modifier.align(Alignment.TopCenter).padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
@@ -164,6 +169,7 @@ private fun TimedLines(
     onSeek: (Long) -> Unit,
     clearTop: Dp,
     modifier: Modifier,
+    ads: List<AdBreak>,
 ) {
     val starts = remember(lines) { LongArray(lines.size) { lines[it].startMs ?: 0L } }
     fun activeAt(ms: Long?) = if (ms == null) -1 else activeIndex(starts, ms + LEAD_MS)
@@ -211,8 +217,11 @@ private fun TimedLines(
                         .clickable { haptics.press(); line.startMs?.let(onSeek) }
                         .padding(vertical = 8.dp),
                 ) {
+                    val ad = adAt(ads, line)
+                    if (ad != null && ad != lines.getOrNull(i - 1)?.let { adAt(ads, it) }) AdLabel(ad, alpha)
                     if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker, alpha)
-                    Text(line.text, style = lineStyle(), color = LocalContentColor.current.copy(alpha = alpha))
+                    val color = if (ad != null) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current
+                    Text(line.text, style = lineStyle(), color = color.copy(alpha = alpha))
                 }
             }
             item { Source(transcript, Modifier.padding(top = 24.dp)) }
@@ -242,6 +251,20 @@ private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: Transcript
         }
         item { Source(transcript, Modifier.padding(top = 12.dp)) }
     }
+}
+
+private fun adAt(ads: List<AdBreak>, line: TranscriptLineEntity) = line.startMs?.let { at -> ads.firstOrNull { at in it } }
+
+/** Marks where an ad break starts, and how long it runs. */
+@Composable
+private fun AdLabel(ad: AdBreak, alpha: Float) = Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    modifier = Modifier.padding(bottom = 4.dp),
+) {
+    val color = MaterialTheme.colorScheme.tertiary.copy(alpha = alpha)
+    Icon(painterResource(AppIcons.AdOff), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+    Text(stringResource(R.string.ad_label, clockTime(ad.lengthMs)), style = MaterialTheme.typography.labelLarge, color = color)
 }
 
 @Composable

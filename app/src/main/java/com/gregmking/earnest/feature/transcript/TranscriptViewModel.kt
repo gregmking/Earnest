@@ -3,9 +3,12 @@ package com.gregmking.earnest.feature.transcript
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdBreak
+import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.transcript.FetchOutcome
 import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.data.transcript.TranscriptRepository
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.SpeechModels
 import com.gregmking.earnest.transcription.TranscriptionStatus
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -55,6 +59,7 @@ class TranscriptViewModel @Inject constructor(
     private val transcriptions: Transcriptions,
     private val models: SpeechModels,
     private val settings: SettingsRepository,
+    private val adRepository: AdRepository,
 ) : ViewModel() {
     private val episodeId = MutableStateFlow<Long?>(null)
     private val fetch = MutableStateFlow<FetchOutcome?>(null)
@@ -79,8 +84,18 @@ class TranscriptViewModel @Inject constructor(
                 episode.transcriptUrl != null && outcome == FetchOutcome.Failed -> TranscriptState.Failed
                 else -> TranscriptState.None(download, run as? TranscriptionStatus.Failed)
             }
+        }.onEach { shown ->
+            // A finished transcript is read for ads once, while it's on screen (where Gemini Nano may run).
+            if (shown is TranscriptState.Ready && shown.transcript.transcript.complete) viewModelScope.launch { adRepository.checkWithModel(id) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptState.Loading)
+
+    /** The episode's ad breaks, marked in its transcript; none with Ads off. */
+    val ads: StateFlow<List<AdBreak>> = combine(
+        episodeId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else adRepository.adBreaks(id) },
+        settings.ads,
+    ) { found, mode -> if (mode == AdsMode.Off) emptyList() else found }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Shows [id]'s transcript, fetching the show's own the first time. */
     fun show(id: Long) {
