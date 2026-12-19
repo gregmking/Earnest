@@ -1,6 +1,7 @@
 package com.gregmking.earnest.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -21,7 +22,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -107,6 +111,7 @@ class PlaybackService : MediaLibraryService() {
     private var sleeping: Job? = null
     private var ticking: Job? = null
     private lateinit var adSkipper: AdSkipper
+    private val enhanceDialogueProcessor = EnhanceDialogueProcessor()
 
     /**
      * Streams through the app's HTTP client, but plays the phone's copy of an episode when one was
@@ -121,7 +126,18 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(enhanceDialogueProcessor))
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(episodeAudioSource()))
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
@@ -155,6 +171,9 @@ class PlaybackService : MediaLibraryService() {
                 trimSilence = it
                 player.skipSilenceEnabled = it && player.currentMediaItem?.mediaMetadata?.isVideo != true
             }
+        }
+        scope.launch {
+            settings.enhanceDialogue.collect { enhanceDialogueProcessor.enabled = it }
         }
         scope.launch { settings.playedNearEnd.collect { playedNearEnd = it } }
         // The skip lengths apply at once, in the app and on the system's controls.

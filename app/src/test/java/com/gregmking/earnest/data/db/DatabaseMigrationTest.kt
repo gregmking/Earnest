@@ -26,13 +26,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class DatabaseMigrationTest {
 
-    @Test fun `migrates v3 to v5, preserving episodes and clearing cached JSON chapters`() = runBlocking {
+    @Test fun `migrates v3 to v6, preserving episodes and clearing cached JSON chapters`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v3-v5-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v3-v6-test.db").apply { delete() }
         try {
             createSchemaDatabase(dbFile, version = 3)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters)
+                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -40,11 +40,17 @@ class DatabaseMigrationTest {
                 assertEquals("Primary Technology", show.title)
                 assertNull(show.etag)
                 assertNull(show.lastModified)
+                assertFalse(show.notifyNew)
+                assertNull(show.autoDownload)
+                assertFalse(show.autoDownloadPaused)
 
                 val jsonEp = migrated.episodes().episodeNow(10L)!!
                 assertNull(jsonEp.videoUrl)
                 assertNull(jsonEp.videoType)
                 assertFalse(jsonEp.hasVideo)
+                assertNull(jsonEp.savedAt)
+                assertNull(jsonEp.downloadedAt)
+                assertFalse(jsonEp.autoDownloaded)
                 // Cached JSON chapters were cleared so toc = false artwork chapters are fetched afresh.
                 assertTrue(migrated.chapters().forEpisode(10L).first().isEmpty())
 
@@ -62,13 +68,13 @@ class DatabaseMigrationTest {
         }
     }
 
-    @Test fun `migrates v4 to v5, adding chaptersChecked defaulting to false`() = runBlocking {
+    @Test fun `migrates v4 to v6, adding chaptersChecked and v6 columns`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v4-v5-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v4-v6-test.db").apply { delete() }
         try {
             createSchemaDatabase(dbFile, version = 4)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddAutoChapters)
+                .addMigrations(AddAutoChapters, AddDownloadsSavedNotifications)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -76,6 +82,40 @@ class DatabaseMigrationTest {
                 assertTrue(transcript.complete)
                 assertTrue(transcript.adsChecked)
                 assertFalse(transcript.chaptersChecked)
+                val ep = migrated.episodes().episodeNow(10L)!!
+                assertFalse(ep.isSaved)
+                assertFalse(ep.isDownloaded)
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test fun `migrates v5 to v6, preserving data and adding downloads, saved, and notifications`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "migration-v5-v6-test.db").apply { delete() }
+        try {
+            createSchemaDatabase(dbFile, version = 5)
+            val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(AddDownloadsSavedNotifications)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val show = migrated.shows().showNow(1L)!!
+                assertFalse(show.notifyNew)
+                assertNull(show.autoDownload)
+                assertFalse(show.autoDownloadPaused)
+
+                val ep = migrated.episodes().episodeNow(10L)!!
+                assertNull(ep.savedAt)
+                assertNull(ep.downloadedAt)
+                assertNull(ep.downloadBytes)
+                assertFalse(ep.autoDownloaded)
+
+                migrated.episodes().setSaved(10L, 5000L)
+                assertEquals(1, migrated.episodes().savedCount().first())
             } finally {
                 migrated.close()
             }

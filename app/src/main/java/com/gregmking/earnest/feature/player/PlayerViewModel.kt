@@ -10,6 +10,7 @@ import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
@@ -46,11 +47,14 @@ class PlayerViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val ads: AdRepository,
     private val adSkips: AdSkips,
+    private val downloads: DownloadRepository,
 ) : ViewModel() {
     val player: StateFlow<Player?> = connection.player
 
     val speed: StateFlow<Float> = settings.speed.stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val enhanceDialogue: StateFlow<Boolean> = settings.enhanceDialogue.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val activeDownloads: StateFlow<Map<Long, Float>> get() = downloads.activeProgress
 
     val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -130,6 +134,20 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
+
+    fun setEnhanceDialogue(on: Boolean) { viewModelScope.launch { settings.setEnhanceDialogue(on) } }
+
+    fun setSaved(episodeId: Long, saved: Boolean, onDone: (EpisodeEntity) -> Unit = {}) {
+        viewModelScope.launch { repository.setSaved(episodeId, saved)?.let(onDone) }
+    }
+
+    fun undoSaved(before: EpisodeEntity) {
+        viewModelScope.launch { repository.restoreSaved(before.id, before.savedAt) }
+    }
+
+    fun download(episodeId: Long) = downloads.enqueue(episodeId)
+    fun cancelDownload(episodeId: Long) = downloads.cancel(episodeId)
+    fun removeDownload(episodeId: Long) { viewModelScope.launch { downloads.remove(episodeId) } }
 
     /** Marks an episode played or unplayed; [onDone] gets it as it was, for [undoPlayed]. */
     fun setPlayed(episodeId: Long, played: Boolean, onDone: (EpisodeEntity) -> Unit) {

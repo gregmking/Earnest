@@ -30,6 +30,12 @@ data class ShowEntity(
     val lastModified: String?,
     /** When the feed was last read successfully. */
     val refreshedAt: Long,
+    /** Notify when a new episode arrives for this show (opt-in per show). */
+    @ColumnInfo(defaultValue = "0") val notifyNew: Boolean = false,
+    /** Per-show auto-download override: null follows the global setting, true always downloads, false never does. */
+    val autoDownload: Boolean? = null,
+    /** Quietly paused after several consecutive auto-downloaded episodes went unplayed; resets on play. */
+    @ColumnInfo(defaultValue = "0") val autoDownloadPaused: Boolean = false,
 ) {
     val categoryList: List<String> get() = categories.lines().filter { it.isNotBlank() }
 }
@@ -45,6 +51,8 @@ data class ShowEntity(
         Index(value = ["showId", "guid"], unique = true),
         Index(value = ["isNew", "publishedAt"]),
         Index(value = ["lastPlayedAt"]),
+        Index(value = ["savedAt"]),
+        Index(value = ["downloadedAt"]),
     ],
 )
 data class EpisodeEntity(
@@ -77,8 +85,18 @@ data class EpisodeEntity(
     val positionMs: Long = 0,
     /** When you last listened, for History; null if never. */
     val lastPlayedAt: Long? = null,
+    /** When you saved/bookmarked this episode; null if not saved. */
+    val savedAt: Long? = null,
+    /** When this episode was downloaded for offline playback; null if streaming only. */
+    val downloadedAt: Long? = null,
+    /** Size on disk of the downloaded audio file, in bytes. */
+    val downloadBytes: Long? = null,
+    /** True if downloaded automatically (used for smart auto-pause on inactive shows). */
+    @ColumnInfo(defaultValue = "0") val autoDownloaded: Boolean = false,
 ) {
     val hasVideo: Boolean get() = !videoUrl.isNullOrBlank()
+    val isSaved: Boolean get() = savedAt != null
+    val isDownloaded: Boolean get() = downloadedAt != null
 }
 
 /**

@@ -1,7 +1,12 @@
 package com.gregmking.earnest.feature.show
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +35,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -42,6 +49,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -70,6 +79,7 @@ import com.gregmking.earnest.core.ui.ConnectedButtons
 import com.gregmking.earnest.core.ui.ConnectedToggle
 import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.core.ui.count
@@ -78,6 +88,7 @@ import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 import com.gregmking.earnest.feature.player.LocalPlayerActions
+import kotlinx.coroutines.launch
 
 /**
  * A show's page: artwork, name and who makes it, Follow, what it's about, then its episodes,
@@ -104,7 +115,27 @@ fun ShowScreen(
     val page = MaterialTheme.colorScheme.page
     var menuOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
+    val snackbar = LocalSnackbarHostState.current
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val s = show ?: return@rememberLauncherForActivityResult
+        if (granted) {
+            haptics.toggle(true)
+            vm.setNotifyNew(true)
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(resources.getString(R.string.notifications_enabled, s.title), duration = SnackbarDuration.Short)
+            }
+        } else {
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.showSnackbar(resources.getString(R.string.notifications_permission_denied), duration = SnackbarDuration.Short)
+            }
+        }
+    }
 
     Column(
         Modifier
@@ -127,6 +158,40 @@ fun ShowScreen(
             },
             actions = {
                 if (show != null) {
+                    if (show.followed) {
+                        IconToggleButton(
+                            checked = show.notifyNew,
+                            onCheckedChange = { enable ->
+                                if (!enable) {
+                                    haptics.toggle(false)
+                                    vm.setNotifyNew(false)
+                                    scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        snackbar.showSnackbar(resources.getString(R.string.notifications_disabled, show.title), duration = SnackbarDuration.Short)
+                                    }
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        haptics.toggle(true)
+                                        vm.setNotifyNew(true)
+                                        scope.launch {
+                                            snackbar.currentSnackbarData?.dismiss()
+                                            snackbar.showSnackbar(resources.getString(R.string.notifications_enabled, show.title), duration = SnackbarDuration.Short)
+                                        }
+                                    } else {
+                                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                }
+                            },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                        ) {
+                            Icon(
+                                painterResource(if (show.notifyNew) AppIcons.NotificationsActive else AppIcons.Notifications),
+                                contentDescription = stringResource(if (show.notifyNew) R.string.notifications_on else R.string.notifications_off),
+                                tint = if (show.notifyNew) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     IconButton(onClick = { context.startActivity(shareIntent(show)) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(painterResource(AppIcons.Share), contentDescription = stringResource(R.string.share))
                     }
@@ -134,14 +199,21 @@ fun ShowScreen(
                         IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes()) {
                             Icon(painterResource(AppIcons.MoreVert), contentDescription = stringResource(R.string.more_options))
                         }
+                        val autoOn = state?.autoDownloadEffective == true && !show.autoDownloadPaused
                         GroupedMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                             groups = listOf(
-                                listOf(MenuAction(R.string.refresh, AppIcons.Sync) { vm.refresh() }),
+                                listOfNotNull(
+                                    MenuAction(R.string.refresh, AppIcons.Sync) { vm.refresh() },
+                                    MenuAction(
+                                        if (autoOn) R.string.show_auto_download_off else R.string.show_auto_download_on,
+                                        if (autoOn) AppIcons.DownloadDone else AppIcons.Download,
+                                    ) { haptics.toggle(!autoOn); vm.setAutoDownload(!autoOn) }.takeIf { show.followed },
+                                ),
                                 listOfNotNull(show.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } }),
                                 listOfNotNull(MenuAction(R.string.unfollow, AppIcons.Remove) { vm.setFollowed(false) }.takeIf { show.followed }),
-                            ),
+                            ).filter { it.isNotEmpty() },
                         )
                     }
                 }
@@ -173,6 +245,14 @@ fun ShowScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (current.show.followed && current.show.autoDownloadPaused) item(key = "auto-download-paused") {
+                        Text(
+                            stringResource(R.string.show_auto_download_paused),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
                     item(key = "episodes-header", contentType = "episodes-header") {

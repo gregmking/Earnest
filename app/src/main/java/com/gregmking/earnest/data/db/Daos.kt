@@ -47,11 +47,23 @@ interface ShowDao {
     @Query("UPDATE shows SET followed = :followed, followedAt = CASE WHEN :followed THEN :now ELSE followedAt END WHERE id = :id")
     suspend fun setFollowed(id: Long, followed: Boolean, now: Long)
 
-    /** Shows you looked at but never followed or played, so they don't pile up. */
+    @Query("UPDATE shows SET notifyNew = :notify WHERE id = :id")
+    suspend fun setNotifyNew(id: Long, notify: Boolean)
+
+    @Query("UPDATE shows SET autoDownload = :autoDownload, autoDownloadPaused = 0 WHERE id = :id")
+    suspend fun setAutoDownload(id: Long, autoDownload: Boolean?)
+
+    @Query("UPDATE shows SET autoDownloadPaused = :paused WHERE id = :id")
+    suspend fun setAutoDownloadPaused(id: Long, paused: Boolean)
+
+    @Query("UPDATE shows SET autoDownloadPaused = 0 WHERE id = (SELECT showId FROM episodes WHERE id = :episodeId) AND autoDownloadPaused = 1")
+    suspend fun resumeAutoDownloadForEpisode(episodeId: Long)
+
+    /** Shows you looked at but never followed, played, saved, or downloaded, so they don't pile up. */
     @Query(
         """
         DELETE FROM shows WHERE followed = 0 AND refreshedAt < :before
-            AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.showId = shows.id AND (e.lastPlayedAt IS NOT NULL OR e.played = 1))
+            AND NOT EXISTS (SELECT 1 FROM episodes e WHERE e.showId = shows.id AND (e.lastPlayedAt IS NOT NULL OR e.played = 1 OR e.savedAt IS NOT NULL OR e.downloadedAt IS NOT NULL))
         """,
     )
     suspend fun deleteUnused(before: Long)
@@ -153,9 +165,57 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 
-    /** Played episodes' audio addresses, for letting go of copies kept for transcripts. */
-    @Query("SELECT audioUrl FROM episodes WHERE played = 1")
-    fun playedAudioUrls(): Flow<List<String>>
+    /**
+     * Played episodes' audio addresses, for letting go of copies kept for transcripts. Leaves out
+     * any address an episode still has downloaded (the same audio can be in two shows).
+     */
+    @Query(
+        """
+        SELECT DISTINCT e.audioUrl FROM episodes e WHERE e.played = 1 AND e.downloadedAt IS NULL
+            AND NOT EXISTS (SELECT 1 FROM episodes d WHERE d.downloadedAt IS NOT NULL AND d.audioUrl = e.audioUrl)
+        """,
+    )
+    fun playedTransientAudioUrls(): Flow<List<String>>
+
+    /**
+     * Downloaded episodes played since they were downloaded, for Remove played downloads. Saved
+     * episodes are kept, and so is a played episode downloaded again to hear it once more.
+     */
+    @Query("SELECT id FROM episodes WHERE played = 1 AND downloadedAt IS NOT NULL AND savedAt IS NULL AND COALESCE(lastPlayedAt, 0) >= downloadedAt")
+    fun playedAutoRemovableDownloads(): Flow<List<Long>>
+
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.savedAt IS NOT NULL ORDER BY e.savedAt DESC, e.publishedAt DESC")
+    fun savedEpisodes(): Flow<List<EpisodeWithShow>>
+
+    @Query("SELECT COUNT(*) FROM episodes WHERE savedAt IS NOT NULL")
+    fun savedCount(): Flow<Int>
+
+    @Query("UPDATE episodes SET savedAt = :savedAt WHERE id = :id")
+    suspend fun setSaved(id: Long, savedAt: Long?)
+
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.downloadedAt IS NOT NULL ORDER BY e.downloadedAt DESC, e.publishedAt DESC")
+    fun downloadedEpisodes(): Flow<List<EpisodeWithShow>>
+
+    @Query("SELECT * FROM episodes WHERE downloadedAt IS NOT NULL")
+    suspend fun downloadedEpisodesNow(): List<EpisodeEntity>
+
+    @Query("SELECT COUNT(*) FROM episodes WHERE downloadedAt IS NOT NULL")
+    fun downloadedCount(): Flow<Int>
+
+    @Query("SELECT COALESCE(SUM(downloadBytes), 0) FROM episodes WHERE downloadedAt IS NOT NULL")
+    fun downloadedBytes(): Flow<Long>
+
+    @Query("UPDATE episodes SET downloadedAt = :downloadedAt, downloadBytes = :downloadBytes, autoDownloaded = :autoDownloaded WHERE id = :id")
+    suspend fun setDownloaded(id: Long, downloadedAt: Long?, downloadBytes: Long?, autoDownloaded: Boolean)
+
+    @Query("UPDATE episodes SET downloadedAt = NULL, downloadBytes = NULL, autoDownloaded = 0 WHERE downloadedAt IS NOT NULL")
+    suspend fun clearAllDownloads()
+
+    @Query("SELECT COUNT(*) FROM episodes WHERE showId = :showId AND downloadedAt IS NOT NULL AND autoDownloaded = 1 AND played = 0 AND positionMs = 0")
+    suspend fun unplayedAutoDownloadedCount(showId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM episodes WHERE audioUrl = :audioUrl AND downloadedAt IS NOT NULL AND id != :excludeId")
+    suspend fun countOtherDownloadsWithUrl(audioUrl: String, excludeId: Long): Int
 
     @Query("UPDATE episodes SET played = :played, positionMs = 0, lastPlayedAt = CASE WHEN :played THEN :now ELSE lastPlayedAt END WHERE id = :id")
     suspend fun setPlayed(id: Long, played: Boolean, now: Long)

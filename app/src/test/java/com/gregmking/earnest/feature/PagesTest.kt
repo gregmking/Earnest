@@ -3,9 +3,11 @@ package com.gregmking.earnest.feature
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -21,6 +23,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.NowPlaying
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.gregmking.earnest.data.PodcastRepository
@@ -33,6 +36,7 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.episode.EpisodeScreen
 import com.gregmking.earnest.feature.episode.EpisodeViewModel
@@ -41,7 +45,9 @@ import com.gregmking.earnest.feature.player.PlayerActions
 import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.show.ShowViewModel
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.EpisodeAudio
 import java.io.File
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -103,7 +109,11 @@ class PagesTest {
         )
         rule.setContent {
             EarnestTheme {
-                CompositionLocalProvider(LocalPlayerActions provides actions, LocalNowPlaying provides NowPlaying(loaded, playing = false)) {
+                CompositionLocalProvider(
+                    LocalPlayerActions provides actions,
+                    LocalNowPlaying provides NowPlaying(loaded, playing = false),
+                    LocalSnackbarHostState provides remember { SnackbarHostState() },
+                ) {
                     Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.page) { content() }
                 }
             }
@@ -112,7 +122,13 @@ class PagesTest {
     }
 
     private fun showPage() = set(waitFor = "Mapping the old post roads") {
-        ShowScreen(show, PaddingValues(), onBack = {}, onOpenEpisode = {}, vm = androidx.compose.runtime.remember { ShowViewModel(show, repository) })
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = androidx.compose.runtime.remember {
+            val settings = SettingsRepository(PreferenceDataStoreFactory.create { File(context.cacheDir, "pages-show-${System.nanoTime()}.preferences_pb") })
+            val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, MainScope())
+            ShowViewModel(show, repository, settings, downloads)
+        }
+        ShowScreen(show, PaddingValues(), onBack = {}, onOpenEpisode = {}, vm = vm)
     }
 
     private fun episodePage(loaded: Long? = null) = set(loaded, waitFor = "Afterword") {

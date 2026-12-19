@@ -68,4 +68,11 @@ object AppIcons {
     @DrawableRes val Videocam = R.drawable.ic_videocam
     @DrawableRes val Fullscreen = R.drawable.ic_fullscreen
     @DrawableRes val FullscreenExit = R.drawable.ic_fullscreen_exit
+    @DrawableRes val Bookmark = R.drawable.ic_bookmark
+    @DrawableRes val BookmarkFilled = R.drawable.ic_bookmark_fill
+    @DrawableRes val DownloadDone = R.drawable.ic_download_done
+    @DrawableRes val Notifications = R.drawable.ic_notifications
+    @DrawableRes val NotificationsActive = R.drawable.ic_notifications_active
+    @DrawableRes val EnhanceDialogue = R.drawable.ic_graphic_eq
+    @DrawableRes val Wifi = R.drawable.ic_wifi
 }

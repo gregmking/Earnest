@@ -65,6 +65,11 @@ class PodcastRepository @Inject constructor(
     fun episode(id: Long): Flow<EpisodeEntity?> = episodes.episode(id)
     fun chapters(episodeId: Long) = chapters.forEpisode(episodeId)
     fun history(): Flow<List<EpisodeWithShow>> = episodes.history()
+    fun savedEpisodes(): Flow<List<EpisodeWithShow>> = episodes.savedEpisodes()
+    fun savedCount(): Flow<Int> = episodes.savedCount()
+    fun downloadedEpisodes(): Flow<List<EpisodeWithShow>> = episodes.downloadedEpisodes()
+    fun downloadedCount(): Flow<Int> = episodes.downloadedCount()
+    fun downloadedBytes(): Flow<Long> = episodes.downloadedBytes()
     fun episodeWithShow(id: Long): Flow<EpisodeWithShow?> = episodes.withShow(id)
 
     /**
@@ -95,16 +100,23 @@ class PodcastRepository @Inject constructor(
         return ids.mapNotNull(byId::get)
     }
 
-    suspend fun savePosition(episodeId: Long, positionMs: Long) =
+    suspend fun savePosition(episodeId: Long, positionMs: Long) {
         episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
+        shows.resumeAutoDownloadForEpisode(episodeId)
+    }
 
     suspend fun episodeNow(episodeId: Long): EpisodeEntity? = episodes.episodeNow(episodeId)
 
     /** Listening to a played episode again puts it back in progress, so your place is kept. */
-    suspend fun startAgain(episodeId: Long, positionMs: Long) =
+    suspend fun startAgain(episodeId: Long, positionMs: Long) {
         episodes.startAgain(episodeId, positionMs, System.currentTimeMillis())
+        shows.resumeAutoDownloadForEpisode(episodeId)
+    }
 
-    suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
+    suspend fun finish(episodeId: Long) {
+        episodes.finish(episodeId, System.currentTimeMillis())
+        shows.resumeAutoDownloadForEpisode(episodeId)
+    }
 
     suspend fun setDuration(episodeId: Long, durationMs: Long) = episodes.setDuration(episodeId, durationMs)
 
@@ -206,6 +218,19 @@ class PodcastRepository @Inject constructor(
 
     suspend fun unfollow(showId: Long) = shows.setFollowed(showId, false, System.currentTimeMillis())
 
+    suspend fun setNotifyNew(showId: Long, notify: Boolean) = shows.setNotifyNew(showId, notify)
+
+    suspend fun setShowAutoDownload(showId: Long, autoDownload: Boolean?) = shows.setAutoDownload(showId, autoDownload)
+
+    /** Saves or unsaves an episode. Returns it as it was, for [restoreSaved] (Undo). */
+    suspend fun setSaved(episodeId: Long, saved: Boolean): EpisodeEntity? = db.withTransaction {
+        episodes.episodeNow(episodeId).also {
+            episodes.setSaved(episodeId, if (saved) System.currentTimeMillis() else null)
+        }
+    }
+
+    suspend fun restoreSaved(episodeId: Long, savedAt: Long?) = episodes.setSaved(episodeId, savedAt)
+
     /** Follows the show at [feedUrl], reading it first if it's new to Earnest. */
     suspend fun follow(feedUrl: String): Long = openShow(feedUrl).also { follow(it) }
 
@@ -237,19 +262,31 @@ class PodcastRepository @Inject constructor(
     }
 
     /** Checks one show's feed for changes. Returns how many new episodes arrived. */
-    suspend fun refresh(showId: Long): Int {
-        val show = shows.showNow(showId) ?: return 0
+    suspend fun refresh(showId: Long): Int = refreshWithNewIds(showId).size
+
+    /** Checks one show's feed for changes. Returns the IDs of newly arrived episodes. */
+    suspend fun refreshWithNewIds(showId: Long): List<Long> {
+        val show = shows.showNow(showId) ?: return emptyList()
         return when (val result = fetch(show.feedUrl, show.etag, show.lastModified)) {
             FetchResult.NotModified -> {
                 shows.update(show.copy(refreshedAt = System.currentTimeMillis()))
-                0
+                emptyList()
             }
             is FetchResult.Fetched -> db.withTransaction {
                 // A feed that says it has moved is followed to its new address, unless that's a show already here.
                 val moved = result.feed.newFeedUrl?.let(::normalizeFeedUrl)
                     ?.takeIf { it != show.feedUrl && shows.byFeedUrl(it) == null }
                 val updated = result.feed.toShow(moved ?: show.feedUrl, result.etag, result.lastModified)
-                shows.update(updated.copy(id = show.id, followed = show.followed, followedAt = show.followedAt))
+                shows.update(
+                    updated.copy(
+                        id = show.id,
+                        followed = show.followed,
+                        followedAt = show.followedAt,
+                        notifyNew = show.notifyNew,
+                        autoDownload = show.autoDownload,
+                        autoDownloadPaused = show.autoDownloadPaused,
+                    ),
+                )
                 merge(show.id, result.feed.episodes, markNew = show.followed)
             }
         }
@@ -257,23 +294,29 @@ class PodcastRepository @Inject constructor(
 
     /**
      * Checks every followed show, a few at a time. One unreadable feed doesn't stop the rest.
-     * Returns how many new episodes arrived, and how many shows couldn't be read.
+     * Returns how many new episodes arrived, their IDs, and how many shows couldn't be read.
      */
     suspend fun refreshAll(): RefreshSummary = coroutineScope {
         val gate = Semaphore(4)
         val results = shows.followedNow().map { show ->
-            async { gate.withPermit { runCatching { refresh(show.id) } } }
+            async { gate.withPermit { runCatching { refreshWithNewIds(show.id) } } }
         }.awaitAll()
         // Looked at from search and left alone for a while.
         shows.deleteUnused(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7))
-        RefreshSummary(checked = results.size, newEpisodes = results.sumOf { it.getOrDefault(0) }, failed = results.count { it.isFailure })
+        val newIds = results.flatMap { it.getOrDefault(emptyList()) }
+        RefreshSummary(
+            checked = results.size,
+            newEpisodes = newIds.size,
+            failed = results.count { it.isFailure },
+            newEpisodeIds = newIds,
+        )
     }
 
     /**
      * Brings a show's stored episodes in line with its feed. Your state on each episode is kept.
-     * Episodes gone from the feed are removed unless you've listened to them.
+     * Episodes gone from the feed are removed unless you've listened to, saved, or downloaded them.
      */
-    private suspend fun merge(showId: Long, feedEpisodes: List<FeedEpisode>, markNew: Boolean): Int {
+    private suspend fun merge(showId: Long, feedEpisodes: List<FeedEpisode>, markNew: Boolean): List<Long> {
         val existing = episodes.forShowNow(showId).associateBy { it.guid }
         // Each guid once; a feed that repeats one keeps its first (newest) copy.
         val incoming = feedEpisodes.distinctBy { it.guid }
@@ -291,6 +334,8 @@ class PodcastRepository @Inject constructor(
                 val merged = fresh.copy(
                     id = old.id, isNew = old.isNew, played = old.played,
                     positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
+                    savedAt = old.savedAt, downloadedAt = old.downloadedAt,
+                    downloadBytes = old.downloadBytes, autoDownloaded = old.autoDownloaded,
                     // Once you've listened, the length is the player's own, which the feed's may not match.
                     durationMs = old.durationMs.takeIf { old.lastPlayedAt != null || old.positionMs > 0 } ?: fresh.durationMs,
                 )
@@ -299,7 +344,7 @@ class PodcastRepository @Inject constructor(
         }
         val gone = (existing.keys - incoming.map { it.guid }.toSet())
             .mapNotNull { existing[it] }
-            .filter { it.lastPlayedAt == null && !it.played && it.positionMs == 0L }
+            .filter { it.lastPlayedAt == null && !it.played && it.positionMs == 0L && it.savedAt == null && it.downloadedAt == null }
         if (gone.isNotEmpty()) episodes.delete(gone.map { it.id })
         if (changed.isNotEmpty()) episodes.update(changed)
         val ids = if (added.isNotEmpty()) episodes.insert(added) else emptyList()
@@ -311,7 +356,7 @@ class PodcastRepository @Inject constructor(
             val id = idByGuid[item.guid]?.takeIf { it > 0 } ?: continue
             chapters.replace(id, item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
         }
-        return added.count { it.isNew }
+        return added.zip(ids).mapNotNull { (e, id) -> id.takeIf { e.isNew && it > 0 } }
     }
 
     private sealed interface FetchResult {
@@ -404,7 +449,12 @@ class PodcastRepository @Inject constructor(
 
 data class ImportSummary(val followed: Int, val failed: Int)
 
-data class RefreshSummary(val checked: Int, val newEpisodes: Int, val failed: Int) {
+data class RefreshSummary(
+    val checked: Int,
+    val newEpisodes: Int,
+    val failed: Int,
+    val newEpisodeIds: List<Long> = emptyList(),
+) {
     /** Every feed failed: likely the connection, not the feeds. */
     val allFailed: Boolean get() = checked > 0 && failed == checked
 }

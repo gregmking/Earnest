@@ -20,15 +20,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -68,6 +72,7 @@ import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.ConnectedButton
 import com.gregmking.earnest.core.ui.ConnectedButtons
 import com.gregmking.earnest.core.ui.GroupedMenu
+import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.authorIfNotTitle
@@ -168,6 +173,7 @@ fun EpisodeScreen(
     }
     val author by vm.author.collectAsStateWithLifecycle()
     val nowPlaying = LocalNowPlaying.current
+    val downloads = LocalDownloads.current
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
     val context = LocalContext.current
@@ -175,6 +181,7 @@ fun EpisodeScreen(
     val page = MaterialTheme.colorScheme.page
     val uriHandler = LocalUriHandler.current
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmRemoveDownload by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().padding(start = contentPadding.calculateStartPadding(layoutDirection), end = contentPadding.calculateEndPadding(layoutDirection)),
@@ -188,8 +195,75 @@ fun EpisodeScreen(
             },
             actions = {
                 val e = item
-                if (e != null) IconButton(onClick = { context.startActivity(shareIntent(e)) }, shapes = IconButtonDefaults.shapes()) {
-                    Icon(painterResource(AppIcons.Share), contentDescription = stringResource(R.string.share))
+                if (e != null) {
+                    val ep = e.episode
+                    val downloadProgress = downloads.progressOf(ep.id)
+                    IconToggleButton(
+                        checked = ep.isSaved,
+                        onCheckedChange = { haptics.toggle(it); actions.setSaved(ep.id, it) },
+                        shapes = IconButtonDefaults.toggleableShapes(),
+                    ) {
+                        Icon(
+                            painterResource(if (ep.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark),
+                            contentDescription = stringResource(if (ep.isSaved) R.string.remove_saved else R.string.save_episode),
+                            tint = if (ep.isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    when {
+                        downloadProgress != null -> IconButton(
+                            onClick = { actions.cancelDownload(ep.id) },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (downloadProgress > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { downloadProgress },
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                } else {
+                                    CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                                }
+                                Icon(
+                                    painterResource(AppIcons.Close),
+                                    contentDescription = stringResource(R.string.cancel_download),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                        // One tap away from deleting the file, so it asks first.
+                        ep.isDownloaded -> IconButton(
+                            onClick = { haptics.press(); confirmRemoveDownload = true },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                painterResource(AppIcons.DownloadDone),
+                                contentDescription = stringResource(R.string.remove_download),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        else -> IconButton(
+                            onClick = { haptics.press(); actions.download(ep.id) },
+                            shapes = IconButtonDefaults.shapes(),
+                        ) {
+                            Icon(
+                                painterResource(AppIcons.Download),
+                                contentDescription = stringResource(R.string.download),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { context.startActivity(shareIntent(e)) }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(painterResource(AppIcons.Share), contentDescription = stringResource(R.string.share))
+                    }
+                    if (confirmRemoveDownload) AlertDialog(
+                        onDismissRequest = { confirmRemoveDownload = false },
+                        title = { Text(stringResource(R.string.remove_download_title)) },
+                        text = { Text(stringResource(R.string.remove_download_message)) },
+                        confirmButton = {
+                            TextButton(onClick = { confirmRemoveDownload = false; actions.removeDownload(ep.id) }) { Text(stringResource(R.string.remove)) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmRemoveDownload = false }) { Text(stringResource(R.string.cancel)) } },
+                    )
                 }
                 if (e != null) Box {
                     IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes()) {

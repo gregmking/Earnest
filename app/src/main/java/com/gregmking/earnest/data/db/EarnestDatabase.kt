@@ -23,8 +23,8 @@ import javax.inject.Singleton
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
-    version = 5,
-    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters
+    version = 6,
+    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao
@@ -73,13 +73,31 @@ internal val AddAutoChapters = object : Migration(4, 5) {
     }
 }
 
+/**
+ * Version 6 adds offline downloads, saved episodes, and per-show new-episode notification /
+ * auto-download preferences.
+ */
+internal val AddDownloadsSavedNotifications = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE shows ADD COLUMN notifyNew INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE shows ADD COLUMN autoDownload INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE shows ADD COLUMN autoDownloadPaused INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE episodes ADD COLUMN savedAt INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE episodes ADD COLUMN downloadedAt INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE episodes ADD COLUMN downloadBytes INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE episodes ADD COLUMN autoDownloaded INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_episodes_savedAt` ON `episodes` (`savedAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_episodes_downloadedAt` ON `episodes` (`downloadedAt`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): EarnestDatabase =
         Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db")
-            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters)
+            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications)
             .build()
 
     @Provides fun shows(db: EarnestDatabase) = db.shows()
