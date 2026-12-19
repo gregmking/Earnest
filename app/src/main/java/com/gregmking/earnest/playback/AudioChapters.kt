@@ -12,6 +12,19 @@ import com.gregmking.earnest.data.feed.FeedChapter
 /** Chapters written into an episode's audio file (ID3 CHAP frames in an MP3, or a container's own chapters). */
 @androidx.annotation.OptIn(UnstableApi::class)
 object AudioChapters {
+    /** Fast in-memory check before dispatching IO work on track changes (such as HLS bitrate switches). */
+    fun hasChapters(tracks: Tracks): Boolean {
+        for (group in tracks.groups) {
+            for (i in 0 until group.length) {
+                val metadata = group.getTrackFormat(i).metadata ?: continue
+                for (m in 0 until metadata.length()) {
+                    if (metadata.get(m) is Chapter) return true
+                }
+            }
+        }
+        return false
+    }
+
     fun from(tracks: Tracks, savePicture: ((ByteArray, String?) -> String?)? = null): List<FeedChapter> = buildList {
         for (group in tracks.groups) for (i in 0 until group.length) group.getTrackFormat(i).metadata?.let { addAll(from(it, savePicture)) }
     }.distinctBy { it.startMs }.sortedBy { it.startMs }

@@ -4,7 +4,7 @@
 
 <h1 align="center">Earnest</h1>
 
-<p align="center">A clean, private podcast player for Android.<br>No accounts, no ads, no tracking.</p>
+<p align="center">A clean podcast player for Android.<br>Listen, watch, and read transcripts — no account needed.</p>
 
 <p align="center">
   <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-134E59?style=flat">

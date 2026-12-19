@@ -136,7 +136,7 @@ object FeedParser {
                     val mime = p.attr("type")
                     if (url != null) {
                         when {
-                            isVideoMime(mime) || isHlsMime(mime, url) -> {
+                            isVideoMime(mime) || (!isAudioMime(mime) && isHlsMime(mime, url)) -> {
                                 video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = 0, bitrate = 0))
                             }
                             audioUrl == null && (mime == null || !mime.startsWith("text", ignoreCase = true)) -> {
@@ -193,14 +193,16 @@ object FeedParser {
                             medium.equals("image", ignoreCase = true) || mime?.startsWith("image/", ignoreCase = true) == true -> {
                                 fallbackImage = fallbackImage ?: url
                             }
+                            medium.equals("audio", ignoreCase = true) || isAudioMime(mime) -> {
+                                if (audioUrl == null) {
+                                    audioUrl = url
+                                    audioType = mime
+                                }
+                            }
                             medium.equals("video", ignoreCase = true) || isVideoMime(mime) || isHlsMime(mime, url) -> {
                                 val h = p.attr("height")?.toIntOrNull() ?: 0
                                 val b = p.attr("bitrate")?.toLongOrNull() ?: 0L
                                 video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = h, bitrate = b))
-                            }
-                            audioUrl == null && (medium.equals("audio", ignoreCase = true) || mime?.startsWith("audio/", ignoreCase = true) == true) -> {
-                                audioUrl = url
-                                audioType = mime
                             }
                         }
                     }
@@ -274,8 +276,8 @@ object FeedParser {
         val chosen = url ?: return null
         val hls = isHlsMime(mime, chosen)
         val audioOnlyTitle = title.contains("audio", ignoreCase = true) && !title.contains("video", ignoreCase = true)
-        val isVideo = isVideoMime(mime) || (hls && (height > 0 || !audioOnlyTitle))
-        val isAudio = mime?.startsWith("audio/", ignoreCase = true) == true
+        val isAudio = isAudioMime(mime) || (hls && audioOnlyTitle && height == 0)
+        val isVideo = !isAudio && (isVideoMime(mime) || (hls && (height > 0 || !audioOnlyTitle)))
         return AlternateEnclosure(chosen, mime, length, height, bitrate, hls, isVideo, isAudio)
     }
 
@@ -287,6 +289,8 @@ object FeedParser {
         if (next.bitrate != current.bitrate) return if (next.bitrate > current.bitrate) next else current
         return current
     }
+
+    private fun isAudioMime(mime: String?): Boolean = mime?.startsWith("audio/", ignoreCase = true) == true
 
     private fun isVideoMime(mime: String?): Boolean = mime?.startsWith("video/", ignoreCase = true) == true
 

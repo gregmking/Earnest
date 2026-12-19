@@ -47,37 +47,27 @@ fun Artwork(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                loading = {
-                    if (fallbackUrl != null && fallbackUrl != url) {
-                        SubcomposeAsyncImage(
-                            model = fallbackUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            loading = { ArtPlaceholder(size) },
-                            error = { ArtPlaceholder(size) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        ArtPlaceholder(size)
-                    }
-                },
-                error = {
-                    if (fallbackUrl != null && fallbackUrl != url) {
-                        SubcomposeAsyncImage(
-                            model = fallbackUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            loading = { ArtPlaceholder(size) },
-                            error = { ArtPlaceholder(size) },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        ArtPlaceholder(size)
-                    }
-                },
+                loading = { FallbackArtwork(fallbackUrl, url, size) },
+                error = { FallbackArtwork(fallbackUrl, url, size) },
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+@Composable
+private fun FallbackArtwork(fallbackUrl: String?, primaryUrl: String, size: Dp) {
+    if (fallbackUrl != null && fallbackUrl != primaryUrl) {
+        SubcomposeAsyncImage(
+            model = fallbackUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            loading = { ArtPlaceholder(size) },
+            error = { ArtPlaceholder(size) },
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        ArtPlaceholder(size)
     }
 }
 

@@ -58,6 +58,8 @@ internal val AddVideoAndChapterArtwork = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE episodes ADD COLUMN videoType TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE chapters ADD COLUMN toc INTEGER NOT NULL DEFAULT 1")
         db.execSQL("UPDATE shows SET etag = NULL, lastModified = NULL")
+        // Episodes with Podcasting 2.0 JSON chapters cached on v3 dropped toc = false artwork chapters; re-fetch once lazily.
+        db.execSQL("DELETE FROM chapters WHERE episodeId IN (SELECT id FROM episodes WHERE chaptersUrl IS NOT NULL)")
     }
 }
 

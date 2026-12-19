@@ -124,6 +124,9 @@ class PodcastRepository @Inject constructor(
         }
     }
 
+    /** True when the episode already has feed chapters, which audio-embedded chapters never replace. */
+    suspend fun hasFeedChapters(episodeId: Long): Boolean = chapters.source(episodeId) == ChapterEntity.CHAPTERS_FEED
+
     /** Chapters written into the audio file itself; kept unless the feed gives better ones. */
     suspend fun offerAudioChapters(episodeId: Long, list: List<FeedChapter>) {
         if (list.size < 2 && list.none { it.imageUrl != null }) return

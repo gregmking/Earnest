@@ -56,8 +56,9 @@ private fun mediaMimeType(rawMime: String?, url: String, video: Boolean): String
 
 /** An episode as the player and the system's media controls see it. */
 fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
-    val playVideo = video && episode.hasVideo
-    val uri = if (playVideo) episode.videoUrl!! else episode.audioUrl
+    val videoUrl = episode.videoUrl?.takeIf { it.isNotBlank() }
+    val playVideo = video && videoUrl != null
+    val uri = if (playVideo) videoUrl else episode.audioUrl
     val rawMime = if (playVideo) episode.videoType else episode.audioType
     return MediaItem.Builder()
         .setMediaId(episode.id.toString())
@@ -76,7 +77,7 @@ fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
                 .setExtras(
                     Bundle().apply {
                         putLong(Args.SHOW_ID, episode.showId)
-                        putBoolean(Args.HAS_VIDEO, episode.hasVideo)
+                        putBoolean(Args.HAS_VIDEO, videoUrl != null)
                         putBoolean(Args.IS_VIDEO, playVideo)
                     },
                 )

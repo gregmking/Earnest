@@ -174,4 +174,38 @@ class FeedParserTest {
         assertEquals("video/mp4", videoOnly.videoType)
         assertEquals("https://img.example.com/thumb.jpg", videoOnly.imageUrl)
     }
+
+    @Test fun doesNotClassifyAudioHlsAsVideo() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                xmlns:podcast="https://podcastindex.org/namespace/1.0"
+                xmlns:media="http://search.yahoo.com/mrss/">
+              <channel>
+                <title>Audio HLS Show</title>
+                <item>
+                  <title>Audio HLS enclosure</title>
+                  <guid>hls-audio-1</guid>
+                  <enclosure url="https://media.example.com/audio.m3u8" type="audio/mpegurl"/>
+                </item>
+                <item>
+                  <title>Media RSS audio HLS</title>
+                  <guid>hls-audio-2</guid>
+                  <media:content url="https://media.example.com/audio2.m3u8" medium="audio" type="application/x-mpegURL"/>
+                </item>
+                <item>
+                  <title>Alternate audio HLS</title>
+                  <guid>hls-audio-3</guid>
+                  <enclosure url="https://media.example.com/ep3.mp3" type="audio/mpeg"/>
+                  <podcast:alternateEnclosure type="audio/mpegurl" title="HLS Audio">
+                    <podcast:source uri="https://media.example.com/ep3-audio.m3u8"/>
+                  </podcast:alternateEnclosure>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val episodes = parse(xml).episodes
+        assertEquals(3, episodes.size)
+        episodes.forEach { assertNull(it.videoUrl) }
+    }
 }

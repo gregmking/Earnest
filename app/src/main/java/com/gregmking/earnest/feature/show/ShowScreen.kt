@@ -154,6 +154,9 @@ fun ShowScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             return@Column
         }
+        val hasEpisodeArt = remember(current.episodes, current.show.imageUrl) {
+            current.episodes.any { !it.imageUrl.isNullOrBlank() && it.imageUrl != current.show.imageUrl }
+        }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
@@ -175,7 +178,6 @@ fun ShowScreen(
                     item(key = "episodes-header", contentType = "episodes-header") {
                         EpisodesHeader(current.oldestFirst, current.hidePlayed, vm::setOldestFirst, vm::setHidePlayed)
                     }
-                    val hasEpisodeArt = current.episodes.any { !it.imageUrl.isNullOrBlank() && it.imageUrl != current.show.imageUrl }
                     itemsIndexed(current.episodes, key = { _, e -> e.id }, contentType = { _, _ -> "episode" }) { i, episode ->
                         EpisodeRow(
                             EpisodeWithShow(episode, current.show.title, current.show.imageUrl),

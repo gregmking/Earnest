@@ -488,7 +488,9 @@ class PlaybackService : MediaLibraryService() {
         override fun onTracksChanged(tracks: Tracks) {
             // Chapters in the audio file itself (including embedded ID3 chapter artwork), used when the feed gives none.
             val id = currentId ?: return
+            if (!AudioChapters.hasChapters(tracks)) return
             scope.launch(Dispatchers.IO) {
+                if (repository.hasFeedChapters(id)) return@launch
                 val found = AudioChapters.from(tracks, covers::savePicture)
                 if (found.size >= 2 || found.any { it.imageUrl != null }) repository.offerAudioChapters(id, found)
             }

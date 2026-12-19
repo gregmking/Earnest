@@ -13,12 +13,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -141,8 +147,8 @@ fun AudioVideoToggle(
 
 /**
  * Inline rounded-corner video frame inside Now Playing's cover area. Uses a TextureView surface so
- * Compose rounded clipping, transitions and PlayerSheet swipe-down stay crisp. Tapping reveals a
- * floating fullscreen button that auto-hides while playing.
+ * Compose rounded clipping, transitions and PlayerSheet swipe-down stay crisp. Pass [active] = false
+ * while [FullscreenVideoOverlay] is open so only one PlayerSurface attaches to [player] at a time.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -151,6 +157,7 @@ fun InlineVideoFrame(
     player: Player,
     onFullscreen: () -> Unit,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
 ) {
     val videoState = rememberVideoState(player)
     var showOverlay by remember { mutableStateOf(true) }
@@ -161,53 +168,57 @@ fun InlineVideoFrame(
             showOverlay = false
         }
     }
-    Box(
-        modifier
-            .aspectRatio(videoState.aspectRatio)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { showOverlay = !showOverlay },
-        contentAlignment = Alignment.Center,
-    ) {
-        PlayerSurface(
-            player = player,
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            modifier = Modifier.fillMaxSize(),
-        )
-        AnimatedVisibility(
-            visible = videoState.buffering || !videoState.firstFrameRendered,
-            enter = fadeIn(Motion.fade()),
-            exit = fadeOut(Motion.fade()),
+    FitAspectBox(videoState.aspectRatio, modifier) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { showOverlay = !showOverlay },
+            contentAlignment = Alignment.Center,
         ) {
-            LoadingIndicator(color = Color.White)
-        }
-        AnimatedVisibility(
-            visible = showOverlay,
-            enter = fadeIn(Motion.fade()),
-            exit = fadeOut(Motion.fade()),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
+            if (active) {
+                PlayerSurface(
+                    player = player,
+                    surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                FilledTonalIconButton(
-                    onClick = { haptics.press(); onFullscreen() },
-                    shapes = IconButtonDefaults.shapes(),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = Color.Black.copy(alpha = 0.52f),
-                        contentColor = Color.White,
-                    ),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(44.dp),
-                ) {
-                    Icon(painterResource(AppIcons.Fullscreen), contentDescription = stringResource(R.string.fullscreen), modifier = Modifier.size(22.dp))
+            }
+            AnimatedVisibility(
+                visible = active && videoState.loading,
+                enter = fadeIn(Motion.fade()),
+                exit = fadeOut(Motion.fade()),
+            ) {
+                LoadingIndicator(color = Color.White)
+            }
+            AnimatedVisibility(
+                visible = showOverlay,
+                enter = fadeIn(Motion.fade()),
+                exit = fadeOut(Motion.fade()),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))),
+                    )
+                    FilledTonalIconButton(
+                        onClick = { haptics.press(); onFullscreen() },
+                        shapes = IconButtonDefaults.shapes(),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = Color.Black.copy(alpha = 0.52f),
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(44.dp),
+                    ) {
+                        Icon(painterResource(AppIcons.Fullscreen), contentDescription = stringResource(R.string.fullscreen), modifier = Modifier.size(22.dp))
+                    }
                 }
             }
         }
@@ -257,13 +268,15 @@ fun FullscreenVideoOverlay(
             ) { showControls = !showControls },
         contentAlignment = Alignment.Center,
     ) {
-        PlayerSurface(
-            player = player,
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            modifier = Modifier.fillMaxWidth().aspectRatio(videoState.aspectRatio),
-        )
+        FitAspectBox(videoState.aspectRatio, Modifier.fillMaxSize()) {
+            PlayerSurface(
+                player = player,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         AnimatedVisibility(
-            visible = videoState.buffering || !videoState.firstFrameRendered,
+            visible = videoState.loading,
             enter = fadeIn(Motion.fade()),
             exit = fadeOut(Motion.fade()),
         ) {
@@ -405,6 +418,24 @@ fun KeepScreenOn(enabled: Boolean) {
     }
 }
 
+/** Fits [content] inside the available bounds at [aspectRatio] without clipping in portrait or landscape. */
+@Composable
+private fun FitAspectBox(
+    aspectRatio: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val containerRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else aspectRatio
+        val fit = if (containerRatio > aspectRatio) {
+            Modifier.fillMaxHeight().aspectRatio(aspectRatio, matchHeightConstraintsFirst = true)
+        } else {
+            Modifier.fillMaxWidth().aspectRatio(aspectRatio)
+        }
+        Box(fit, contentAlignment = Alignment.Center, content = content)
+    }
+}
+
 @Composable
 private fun ImmersiveSystemBars() {
     val view = LocalView.current
@@ -419,9 +450,8 @@ private fun ImmersiveSystemBars() {
 
 private data class VideoSurfaceState(
     val aspectRatio: Float,
-    val buffering: Boolean,
+    val loading: Boolean,
     val playing: Boolean,
-    val firstFrameRendered: Boolean,
 )
 
 @Composable
@@ -431,7 +461,8 @@ private fun rememberVideoState(player: Player): VideoSurfaceState {
         else 16f / 9f
 
     var aspect by remember(player) { mutableFloatStateOf(ratio(player.videoSize)) }
-    var buffering by remember(player) { mutableStateOf(player.playbackState == Player.STATE_BUFFERING) }
+    var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
+    var hasError by remember(player) { mutableStateOf(player.playerError != null) }
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     var firstFrame by remember(player) { mutableStateOf(player.videoSize.width > 0 && player.playbackState == Player.STATE_READY) }
 
@@ -445,9 +476,19 @@ private fun rememberVideoState(player: Player): VideoSurfaceState {
                 firstFrame = true
             }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                buffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_IDLE) firstFrame = false
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                firstFrame = false
+                hasError = false
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
+                if (state == Player.STATE_BUFFERING || state == Player.STATE_READY) hasError = false
+                if (state == Player.STATE_IDLE) firstFrame = false
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                hasError = true
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -457,7 +498,8 @@ private fun rememberVideoState(player: Player): VideoSurfaceState {
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    return VideoSurfaceState(aspect, buffering, playing, firstFrame)
+    val loading = !hasError && (playbackState == Player.STATE_BUFFERING || (playbackState == Player.STATE_READY && !firstFrame))
+    return VideoSurfaceState(aspect, loading, playing)
 }
 
 private const val OVERLAY_TIMEOUT_MS = 3_000L

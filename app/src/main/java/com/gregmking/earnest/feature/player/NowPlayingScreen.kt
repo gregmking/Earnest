@@ -65,6 +65,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -199,16 +200,23 @@ fun NowPlayingScreen(
     }
     // Keep the screen awake while watching video on Now Playing.
     KeepScreenOn(isVideo && !showTranscript && !playPause.showPlay && covers)
+    // Lock PlayerSheet's vertical drag while fullscreen video is open.
+    val currentOnScrubbing by rememberUpdatedState(onScrubbing)
+    DisposableEffect(fullscreenVideo) {
+        if (fullscreenVideo) currentOnScrubbing(true)
+        onDispose { if (fullscreenVideo) currentOnScrubbing(false) }
+    }
     // Back leaves the transcript for the cover first, rather than closing Now Playing.
     BackHandler(enabled = showTranscript) { showTranscript = false }
 
     val appDark = MaterialTheme.colorScheme.isDark
     val dark = if (matchCover) look?.dark ?: appDark else appDark
-    SystemBarIcons(lightIcons = if (covers) dark else appDark)
+    SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || dark) else appDark)
 
     CoverTheme(look?.seed, dark = dark, spec = Motion.albumChange()) {
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
                 // Landscape on a wide window: the cover on the left, everything else beside it.
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
@@ -314,7 +322,8 @@ fun NowPlayingScreen(
                                     InlineVideoFrame(
                                         player = player,
                                         onFullscreen = { fullscreenVideo = true },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        active = !fullscreenVideo,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                 }
                                 MediaStage.Artwork -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -415,20 +424,21 @@ fun NowPlayingScreen(
                 }
                 // Messages from here (Undo) show over this page; the app's own host is underneath it.
                 EarnestSnackbarHost(LocalSnackbarHostState.current, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-                if (fullscreenVideo && isVideo) {
-                    FullscreenVideoOverlay(
-                        player = player,
-                        title = metadata.title?.toString().orEmpty(),
-                        show = metadata.artist?.toString().orEmpty(),
-                        progress = progress,
-                        metadataDurationMs = metadata.durationMs,
-                        onSwitchToAudio = {
-                            fullscreenVideo = false
-                            vm.setVideoMode(false)
-                        },
-                        onExit = { fullscreenVideo = false },
-                    )
-                }
+            }
+            if (fullscreenVideo && isVideo) {
+                FullscreenVideoOverlay(
+                    player = player,
+                    title = metadata.title?.toString().orEmpty(),
+                    show = metadata.artist?.toString().orEmpty(),
+                    progress = progress,
+                    metadataDurationMs = metadata.durationMs,
+                    onSwitchToAudio = {
+                        fullscreenVideo = false
+                        vm.setVideoMode(false)
+                    },
+                    onExit = { fullscreenVideo = false },
+                )
+            }
             }
         }
         when (sheet) {
