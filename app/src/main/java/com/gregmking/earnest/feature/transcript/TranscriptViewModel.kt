@@ -86,8 +86,11 @@ class TranscriptViewModel @Inject constructor(
                 else -> TranscriptState.None(download, run as? TranscriptionStatus.Failed)
             }
         }.onEach { shown ->
-            // A finished transcript is analyzed for ads and auto-chapters once, while on screen.
-            if (shown is TranscriptState.Ready && shown.transcript.transcript.complete) viewModelScope.launch { analyzer.analyze(id) }
+            // A finished timed transcript is analyzed for ads and auto-chapters once, while on screen.
+            val t = (shown as? TranscriptState.Ready)?.transcript?.transcript
+            if (t != null && t.complete && t.timed && (!t.adsChecked || !t.chaptersChecked)) {
+                viewModelScope.launch { analyzer.analyze(id) }
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptState.Loading)
 

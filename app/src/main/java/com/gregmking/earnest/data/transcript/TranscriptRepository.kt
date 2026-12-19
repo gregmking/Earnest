@@ -6,7 +6,6 @@ import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import com.gregmking.earnest.data.network.await
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -35,7 +34,11 @@ class TranscriptRepository @Inject constructor(
     private val dao: TranscriptDao,
     private val client: OkHttpClient,
 ) {
-    private val fetchLocks = ConcurrentHashMap<Long, Mutex>()
+    // Fixed striped lock pool avoids unbounded per-episode map growth while serializing concurrent fetches.
+    private val fetchLocks = Array(16) { Mutex() }
+
+    /** Lightweight transcript header without loading transcript lines (for readiness/status observers). */
+    fun transcriptRecord(episodeId: Long): Flow<TranscriptEntity?> = dao.transcript(episodeId)
 
     /** The episode's transcript and its lines, as they're saved; null if it has none yet. */
     fun transcript(episodeId: Long): Flow<StoredTranscript?> =
@@ -49,9 +52,14 @@ class TranscriptRepository @Inject constructor(
      */
     suspend fun ensureShowTranscript(episode: EpisodeEntity): FetchOutcome {
         if (episode.transcriptUrl == null) return FetchOutcome.Failed
-        val lock = fetchLocks.computeIfAbsent(episode.id) { Mutex() }
+        val lock = fetchLocks[(episode.id.hashCode() and 0x7fffffff) % fetchLocks.size]
         return lock.withLock {
-            if (hasTranscript(episode.id)) FetchOutcome.Saved else fetchShowTranscript(episode)
+            val existing = dao.transcriptNow(episode.id)
+            if (existing != null && (existing.complete || existing.source == TranscriptEntity.SOURCE_DEVICE)) {
+                FetchOutcome.Saved
+            } else {
+                fetchShowTranscript(episode)
+            }
         }
     }
 

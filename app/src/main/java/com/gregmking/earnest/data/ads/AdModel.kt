@@ -1,6 +1,7 @@
 package com.gregmking.earnest.data.ads
 
 import com.gregmking.earnest.data.ai.OnDeviceAi
+import com.gregmking.earnest.data.ai.TranscriptWindows
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,30 +35,11 @@ open class AdModel @Inject constructor(
             "when it mentions a company. Reply with the line number ranges that are ads, one per line, like " +
             "\"12-18\". Reply \"NONE\" if there are none. Reply with nothing else."
 
-        private const val WINDOW_CHARS = 7_000
-        private const val OVERLAP_LINES = 6
-
         /** Lines numbered from 0 within the window, so the model can name them. */
-        fun prompt(window: List<TranscriptLineEntity>) =
-            window.withIndex().joinToString("\n") { (i, line) -> "[$i] ${line.text}" }
+        fun prompt(window: List<TranscriptLineEntity>) = TranscriptWindows.prompt(window)
 
         /** The transcript in windows the model can read, each overlapping the last a little. */
-        fun windows(lines: List<TranscriptLineEntity>): List<List<TranscriptLineEntity>> {
-            val out = mutableListOf<List<TranscriptLineEntity>>()
-            var start = 0
-            while (start < lines.size) {
-                var end = start
-                var chars = 0
-                while (end < lines.size && (end == start || chars + lines[end].text.length + 8 <= WINDOW_CHARS)) {
-                    chars += lines[end].text.length + 8
-                    end++
-                }
-                out += lines.subList(start, end)
-                if (end >= lines.size) break
-                start = maxOf(start + 1, end - OVERLAP_LINES)
-            }
-            return out
-        }
+        fun windows(lines: List<TranscriptLineEntity>) = TranscriptWindows.windows(lines)
 
         private val Range = Regex("""(\d+)\s*(?:-|–|to)\s*(\d+)|\b(\d+)\b""")
 

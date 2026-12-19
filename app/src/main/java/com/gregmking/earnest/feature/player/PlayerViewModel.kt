@@ -68,7 +68,7 @@ class PlayerViewModel @Inject constructor(
     /** True once [episodeId] has a complete, timed transcript ready for on-device analysis. */
     fun transcriptReady(episodeId: Long?): Flow<Boolean> =
         if (episodeId == null) flowOf(false)
-        else transcripts.transcript(episodeId).map { it?.transcript?.let { t -> t.complete && t.timed } == true }.distinctUntilChanged()
+        else transcripts.transcriptRecord(episodeId).map { it != null && it.complete && it.timed }.distinctUntilChanged()
 
     /** Runs Tier 2 on-device ad & chapter analysis for [episodeId] while the app is in the foreground. */
     fun analyzeTranscript(episodeId: Long) {

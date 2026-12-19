@@ -33,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.time.Duration
 import javax.inject.Inject
 
@@ -202,5 +204,53 @@ class PlaybackServiceTest {
         until("switched back to audio") { browser.currentMediaItem?.mediaMetadata?.isVideo == false }
         assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
         assertEquals(420_000L, browser.currentPosition)
+    }
+
+    @Test fun `starting playback automatically fetches publisher chapters and transcript`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val chaptersJson = """{"version":"1.2.0","chapters":[{"startTime":0,"title":"Intro"},{"startTime":120,"title":"Main"}]}"""
+        val vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:08.000\nWelcome to the show.\n\n00:02:00.000 --> 00:02:10.000\nMain topic begins.\n"
+        server.createContext("/chapters.json") { ex ->
+            val bytes = chaptersJson.toByteArray()
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.createContext("/transcript.vtt") { ex ->
+            val bytes = vtt.toByteArray()
+            ex.responseHeaders.add("Content-Type", "text/vtt")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val epId = runBlocking {
+                val showId = db.shows().followedNow().first().id
+                db.episodes().insert(
+                    listOf(
+                        EpisodeEntity(
+                            showId = showId, guid = "auto-assets", title = "Auto Assets Episode", description = null,
+                            publishedAt = System.currentTimeMillis(), durationMs = 1_800_000,
+                            audioUrl = "http://127.0.0.1:1/auto.mp3", audioType = "audio/mpeg", audioBytes = null,
+                            imageUrl = null, link = null, season = null, number = null, type = null,
+                            chaptersUrl = "$base/chapters.json",
+                            transcriptUrl = "$base/transcript.vtt",
+                            transcriptType = "text/vtt",
+                            isNew = true,
+                        ),
+                    ),
+                ).single()
+            }
+            send(Commands.PLAY_EPISODE, Args.playEpisode(epId, null))
+            until("publisher chapters fetched automatically") {
+                runBlocking { db.chapters().forEpisode(epId).first().map { it.title } == listOf("Intro", "Main") }
+            }
+            until("publisher transcript fetched automatically") {
+                runBlocking { db.transcripts().transcriptNow(epId)?.complete == true && db.transcripts().linesNow(epId).size == 2 }
+            }
+        } finally {
+            server.stop(0)
+        }
     }
 }

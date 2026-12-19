@@ -34,44 +34,26 @@ open class ChapterModel @Inject constructor(
             "\"lineNumber: Short Topic Title\" (2 to 6 words). Only mark genuine major topic changes. " +
             "Reply \"NONE\" if no clear topic change starts in this section. Reply with nothing else."
 
-        private const val WINDOW_CHARS = 7_000
-        private const val OVERLAP_LINES = 6
         /** Minimum separation between generated chapters so overlapping windows never emit near-duplicates. */
         const val MIN_GAP_MS = 90_000L
         private const val MAX_TITLE_CHARS = 80
 
-        private val LinePattern = Regex("""^\s*(?:[-*•]\s*)?\[?(\d+)\]?\s*[:\-–]\s*(.+?)\s*$""")
+        private val LinePattern = Regex("""^\s*(?:[-*•]\s*)?(?:\*\*|__)?(?:\[(\d+)\]\s*(?:[:\-–.]\s*)?|(\d+)\s*[:\-–.]\s*)(.+?)\s*$""")
         private val AdTitle = Regex("""(?i)\b(ads?|advert\w*|sponsor\w*|commercials?|promo(tion)?s?|ad break)\b""")
 
-        fun prompt(window: List<TranscriptLineEntity>): String =
-            window.withIndex().joinToString("\n") { (i, line) -> "[$i] ${line.text}" }
+        fun prompt(window: List<TranscriptLineEntity>): String = TranscriptWindows.prompt(window)
 
-        fun windows(lines: List<TranscriptLineEntity>): List<List<TranscriptLineEntity>> {
-            val out = mutableListOf<List<TranscriptLineEntity>>()
-            var start = 0
-            while (start < lines.size) {
-                var end = start
-                var chars = 0
-                while (end < lines.size && (end == start || chars + lines[end].text.length + 8 <= WINDOW_CHARS)) {
-                    chars += lines[end].text.length + 8
-                    end++
-                }
-                out += lines.subList(start, end)
-                if (end >= lines.size) break
-                start = maxOf(start + 1, end - OVERLAP_LINES)
-            }
-            return out
-        }
+        fun windows(lines: List<TranscriptLineEntity>): List<List<TranscriptLineEntity>> = TranscriptWindows.windows(lines)
 
         fun parse(answer: String, window: List<TranscriptLineEntity>): List<FeedChapter> {
             if (answer.isBlank() || answer.trim().startsWith("NONE", ignoreCase = true)) return emptyList()
             return answer.lines().mapNotNull { raw ->
                 val match = LinePattern.matchEntire(raw) ?: return@mapNotNull null
-                val index = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                val index = (match.groupValues[1].ifEmpty { match.groupValues[2] }).toIntOrNull() ?: return@mapNotNull null
                 val startMs = window.getOrNull(index)?.startMs ?: return@mapNotNull null
-                val title = match.groupValues[2]
+                val title = match.groupValues[3]
                     .trim()
-                    .trim('"', '\'', '*', '`')
+                    .trim('"', '\'', '*', '_', '`')
                     .replace(Regex("\\s+"), " ")
                     .take(MAX_TITLE_CHARS)
                     .trim()

@@ -18,14 +18,25 @@ class ChapterModelTest {
             """
             0: Introduction and Setup
             - [3] - "Deep Dive Into Audio"
+            **4. Markdown Heading**
+            [6] Bracket Space Topic
             5: Sponsor Message From Acme
             bad line without index
             99: Out Of Range
-            6: Wrapping Up
+            8: Wrapping Up
             """.trimIndent(),
             window,
         )
-        assertEquals(listOf(0L to "Introduction and Setup", 180_000L to "Deep Dive Into Audio", 360_000L to "Wrapping Up"), parsed.map { it.startMs to it.title })
+        assertEquals(
+            listOf(
+                0L to "Introduction and Setup",
+                180_000L to "Deep Dive Into Audio",
+                240_000L to "Markdown Heading",
+                360_000L to "Bracket Space Topic",
+                480_000L to "Wrapping Up",
+            ),
+            parsed.map { it.startMs to it.title },
+        )
     }
 
     @Test fun `NONE returns empty and merge enforces minimum spacing and at least two chapters`() {

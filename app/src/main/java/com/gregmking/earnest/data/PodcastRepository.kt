@@ -21,7 +21,6 @@ import java.io.IOException
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,7 +56,7 @@ class PodcastRepository @Inject constructor(
     private val shows = db.shows()
     private val episodes = db.episodes()
     private val chapters = db.chapters()
-    private val chapterLocks = ConcurrentHashMap<Long, Mutex>()
+    private val chapterLocks = Array(16) { Mutex() }
 
     fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
@@ -116,7 +115,7 @@ class PodcastRepository @Inject constructor(
      */
     suspend fun loadChapters(episode: EpisodeEntity) {
         val id = episode.id
-        val lock = chapterLocks.computeIfAbsent(id) { Mutex() }
+        val lock = chapterLocks[(id.hashCode() and 0x7fffffff) % chapterLocks.size]
         lock.withLock {
             if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
             val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()

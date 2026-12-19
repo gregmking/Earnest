@@ -29,6 +29,7 @@ class TranscriptAnalyzer @Inject constructor(
     suspend fun analyze(episodeId: Long) {
         val transcript = transcripts.transcriptNow(episodeId) ?: return
         if (!transcript.complete || !transcript.timed) return
+        if (transcript.adsChecked && transcript.chaptersChecked) return
         if (!active.add(episodeId)) return
         try {
             if (settings.ads.first() != AdsMode.Off && !transcript.adsChecked) {

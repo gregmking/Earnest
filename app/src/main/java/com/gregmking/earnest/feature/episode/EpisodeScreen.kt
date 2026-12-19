@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -78,7 +79,6 @@ import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.TranscriptEntity
-import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.episodes.ChapterRow
 import com.gregmking.earnest.feature.episodes.EpisodeProgress
@@ -112,7 +112,7 @@ class EpisodeViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val chapters: StateFlow<List<ChapterEntity>> = repository.chapters(episodeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val transcript: StateFlow<StoredTranscript?> = transcripts.transcript(episodeId)
+    val transcript: StateFlow<TranscriptEntity?> = transcripts.transcriptRecord(episodeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Who makes the show. */
@@ -126,16 +126,14 @@ class EpisodeViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             val e = repository.episode(episodeId).first() ?: return@launch
-            repository.loadChapters(e)
-            if (e.transcriptUrl != null) transcripts.ensureShowTranscript(e)
+            launch { repository.loadChapters(e) }
+            if (e.transcriptUrl != null) launch { transcripts.ensureShowTranscript(e) }
         }
-        viewModelScope.launch {
-            transcripts.transcript(episodeId).collect { stored ->
-                if (stored != null && stored.transcript.complete && stored.transcript.timed) {
-                    analyzer.analyze(episodeId)
-                }
-            }
-        }
+    }
+
+    /** Runs Tier 2 on-device ad & chapter analysis while the episode page is in the foreground. */
+    fun analyzeTranscript() {
+        viewModelScope.launch { analyzer.analyze(episodeId) }
     }
 
     @AssistedFactory
@@ -164,6 +162,10 @@ fun EpisodeScreen(
     val hasChapterArt = remember(chapters) { chapters.any { !it.imageUrl.isNullOrBlank() } }
     val autoChapters = chapters.firstOrNull()?.source == ChapterEntity.CHAPTERS_MODEL
     val storedTranscript by vm.transcript.collectAsStateWithLifecycle()
+    val transcriptReady = storedTranscript?.let { it.complete && it.timed } == true
+    LaunchedEffect(episodeId, transcriptReady) {
+        if (transcriptReady) vm.analyzeTranscript()
+    }
     val author by vm.author.collectAsStateWithLifecycle()
     val nowPlaying = LocalNowPlaying.current
     val actions = LocalPlayerActions.current
@@ -311,7 +313,7 @@ fun EpisodeScreen(
                 }
                 item(key = "transcript") {
                     val transcriptNote = when {
-                        storedTranscript?.transcript?.source == TranscriptEntity.SOURCE_DEVICE -> R.string.transcript_from_device
+                        storedTranscript?.source == TranscriptEntity.SOURCE_DEVICE -> R.string.transcript_from_device
                         storedTranscript != null || episode.transcriptUrl != null -> R.string.transcript_from_show
                         else -> null
                     }
@@ -326,16 +328,25 @@ fun EpisodeScreen(
                     ) { Text(stringResource(R.string.transcript)) }
                 }
                 if (chapters.isNotEmpty()) {
-                    sectionHeader("chapters") { stringResource(R.string.chapters) }
                     if (autoChapters) {
-                        item(key = "chapters-auto-note") {
-                            Text(
-                                stringResource(R.string.chapters_auto_generated),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
-                            )
+                        item(key = "heading:chapters", contentType = "header") {
+                            Column(Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)) {
+                                Text(
+                                    stringResource(R.string.chapters),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                Text(
+                                    stringResource(R.string.chapters_auto_generated),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
                         }
+                    } else {
+                        sectionHeader("chapters") { stringResource(R.string.chapters) }
                     }
                     val here = if (current) chapters.indexOfLast { it.startMs <= position } else -1
                     itemsIndexed(chapters, key = { _, c -> "chapter:" + c.startMs }) { i, chapter ->
