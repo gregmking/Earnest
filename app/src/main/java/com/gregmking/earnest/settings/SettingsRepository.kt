@@ -53,6 +53,7 @@ class SettingsRepository @Inject constructor(
                 askBeforeLinks = prefs[ASK_BEFORE_LINKS] ?: true,
                 lastChecked = prefs[LAST_CHECKED],
                 speechModel = prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard,
+                ads = adsMode(prefs[ADS]),
             )
         }
         .distinctUntilChanged()
@@ -156,6 +157,15 @@ class SettingsRepository @Inject constructor(
         prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard
     }.distinctUntilChanged()
 
+    /** What happens at an ad break: nothing, a Skip ad button, or a skip on its own. */
+    val ads: Flow<AdsMode> = store.data.map { adsMode(it[ADS]) }.distinctUntilChanged()
+
+    suspend fun setAds(mode: AdsMode) {
+        store.edit { it[ADS] = mode.name }
+    }
+
+    private fun adsMode(name: String?) = AdsMode.entries.firstOrNull { it.name == name } ?: AdsMode.Button
+
     suspend fun setSpeechModel(model: SpeechModel) {
         store.edit { it[SPEECH_MODEL] = model.name }
     }
@@ -195,6 +205,7 @@ class SettingsRepository @Inject constructor(
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
         private val SPEECH_MODEL = stringPreferencesKey("speech_model")
+        private val ADS = stringPreferencesKey("ads")
         private val SHOWS_SORT = stringPreferencesKey("shows_sort")
         private val SHOWS_GRID = booleanPreferencesKey("shows_grid")
         private val WELCOMED = booleanPreferencesKey("welcomed")
@@ -217,4 +228,8 @@ data class SettingsSnapshot(
     val askBeforeLinks: Boolean,
     val lastChecked: Long?,
     val speechModel: SpeechModel,
+    val ads: AdsMode,
 )
+
+/** What happens at an ad break. */
+enum class AdsMode { Off, Button, Auto }

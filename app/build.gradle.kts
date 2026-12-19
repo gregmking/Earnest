@@ -188,6 +188,8 @@ dependencies {
     // model's download (.tar.bz2) the first time it's needed.
     implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
     implementation(libs.commons.compress)
+    // Ad detection: Gemini Nano on the phone, where the phone has it (through AICore).
+    implementation(libs.mlkit.genai.prompt)
 
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))

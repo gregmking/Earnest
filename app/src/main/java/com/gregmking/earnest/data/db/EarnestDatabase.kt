@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @Database(
     entities = [
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
-        TranscriptEntity::class, TranscriptLineEntity::class,
+        TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
     version = 2,
     autoMigrations = [AutoMigration(from = 1, to = 2)],
@@ -29,6 +29,7 @@ abstract class EarnestDatabase : RoomDatabase() {
     abstract fun episodes(): EpisodeDao
     abstract fun chapters(): ChapterDao
     abstract fun transcripts(): TranscriptDao
+    abstract fun ads(): AdDao
 }
 
 @Module
@@ -42,4 +43,5 @@ object DatabaseModule {
     @Provides fun episodes(db: EarnestDatabase) = db.episodes()
     @Provides fun chapters(db: EarnestDatabase) = db.chapters()
     @Provides fun transcripts(db: EarnestDatabase) = db.transcripts()
+    @Provides fun ads(db: EarnestDatabase) = db.ads()
 }

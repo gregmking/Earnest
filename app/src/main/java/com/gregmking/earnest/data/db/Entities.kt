@@ -127,6 +127,8 @@ data class TranscriptEntity(
     /** 0 to 1, while it's being transcribed. */
     val progress: Float = 1f,
     val createdAt: Long,
+    /** True once Gemini Nano has read it for ads (see AdModel), so it's read only once. */
+    @ColumnInfo(defaultValue = "0") val adsChecked: Boolean = false,
 ) {
     companion object {
         /** The show's own, from its feed. */
@@ -169,4 +171,25 @@ data class EpisodeWithShow(
 ) {
     /** The episode's own artwork when it has one, else the show's. */
     val imageUrl: String? get() = episode.imageUrl ?: showImageUrl
+}
+
+/**
+ * A mark on part of an episode about ads: an ad break Gemini Nano found ([KIND_MODEL]), or a stretch
+ * you said isn't an ad ([KIND_NOT_AD]), which no rule or model then marks again.
+ */
+@Entity(
+    tableName = "ad_marks",
+    primaryKeys = ["episodeId", "startMs", "kind"],
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class AdMarkEntity(
+    val episodeId: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val kind: String,
+) {
+    companion object {
+        const val KIND_MODEL = "model"
+        const val KIND_NOT_AD = "not_ad"
+    }
 }
