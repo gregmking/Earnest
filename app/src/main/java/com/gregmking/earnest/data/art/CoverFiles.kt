@@ -2,6 +2,7 @@ package com.gregmking.earnest.data.art
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -44,6 +45,27 @@ class CoverFiles @Inject constructor(
             val part = File.createTempFile("cover", null, folder)
             part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             if (part.renameTo(file)) file else { part.delete(); null }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** Saves embedded artwork bytes (such as ID3 chapter pictures) to cache, returning a file URI. */
+    fun savePicture(bytes: ByteArray, mimeType: String?): String? {
+        if (bytes.isEmpty()) return null
+        val ext = when (mimeType?.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val file = File(folder, "chap-$hash.$ext")
+        if (file.isFile) return Uri.fromFile(file).toString()
+        return try {
+            folder.mkdirs()
+            val part = File.createTempFile("chap", null, folder)
+            part.writeBytes(bytes)
+            if (part.renameTo(file)) Uri.fromFile(file).toString() else { part.delete(); null }
         } catch (_: IOException) {
             null
         }

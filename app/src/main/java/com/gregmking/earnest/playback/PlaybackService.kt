@@ -99,6 +99,7 @@ class PlaybackService : MediaLibraryService() {
     /** Marked played for being near its end; going back from there puts it in progress again. */
     private var nearEndId: Long? = null
     private var playedNearEnd = true
+    private var trimSilence = false
 
     private var sleepTimer = SleepTimer.OFF
     private var sleeping: Job? = null
@@ -147,7 +148,12 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         scope.launch { settings.speed.collect { if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it) } }
-        scope.launch { settings.trimSilence.collect { player.skipSilenceEnabled = it } }
+        scope.launch {
+            settings.trimSilence.collect {
+                trimSilence = it
+                player.skipSilenceEnabled = it && player.currentMediaItem?.mediaMetadata?.isVideo != true
+            }
+        }
         scope.launch { settings.playedNearEnd.collect { playedNearEnd = it } }
         // The skip lengths apply at once, in the app and on the system's controls.
         scope.launch {
@@ -261,9 +267,49 @@ class PlaybackService : MediaLibraryService() {
 
     private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
         val start = startOf(queue.firstOrNull() ?: return, startMs)
+        applyVideoTrackState(video = false)
         player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
         player.prepare()
         player.play()
+    }
+
+    /**
+     * Switches the current episode between audio and video, preserving exact position, play state
+     * and the rest of the queue. Video-only feeds simply enable or disable the video track without
+     * re-buffering; dual-stream feeds (such as HLS video + MP3 audio) swap the active item's URI.
+     */
+    private suspend fun setVideoMode(video: Boolean) {
+        val id = currentId ?: player.currentMediaItem?.episodeId ?: return
+        val episode = repository.episodesNow(listOf(id)).firstOrNull() ?: return
+        if (!episode.episode.hasVideo) return
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until player.mediaItemCount) return
+        val current = player.getMediaItemAt(index)
+        if (current.mediaMetadata.isVideo == video) return
+        applyVideoTrackState(video)
+        val updated = episode.toMediaItem(video = video)
+        if (episode.episode.audioUrl == episode.episode.videoUrl) {
+            player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(updated.mediaMetadata).build())
+        } else {
+            val position = player.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = player.playWhenReady
+            val items = List(player.mediaItemCount) { i -> if (i == index) updated else player.getMediaItemAt(i) }
+            player.setMediaItems(items, index, position)
+            player.prepare()
+            player.playWhenReady = wasPlaying
+        }
+    }
+
+    /** Keeps video decoding off in audio mode, and pauses silence trimming while video plays so A/V stays synced. */
+    private fun applyVideoTrackState(video: Boolean) {
+        val params = player.trackSelectionParameters
+        val videoDisabled = !video
+        if (params.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != videoDisabled) {
+            player.trackSelectionParameters = params.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, videoDisabled)
+                .build()
+        }
+        player.skipSilenceEnabled = trimSilence && !video
     }
 
     /** The last episode and those after it, as they were when the app last ran; empty if there's nothing to resume. */
@@ -428,6 +474,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             currentId = mediaItem?.episodeId
+            applyVideoTrackState(mediaItem?.mediaMetadata?.isVideo == true)
             saveLength()
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
@@ -439,10 +486,12 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            // Chapters in the audio file itself, used when the feed gives none.
+            // Chapters in the audio file itself (including embedded ID3 chapter artwork), used when the feed gives none.
             val id = currentId ?: return
-            val found = AudioChapters.from(tracks)
-            if (found.size >= 2) scope.launch { repository.offerAudioChapters(id, found) }
+            scope.launch(Dispatchers.IO) {
+                val found = AudioChapters.from(tracks, covers::savePicture)
+                if (found.size >= 2 || found.any { it.imageUrl != null }) repository.offerAudioChapters(id, found)
+            }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -504,6 +553,7 @@ class PlaybackService : MediaLibraryService() {
                 .add(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY))
                 .add(SessionCommand(Commands.RESTORE, Bundle.EMPTY))
                 .add(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY))
+                .add(SessionCommand(Commands.SET_VIDEO_MODE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(commands)
@@ -525,6 +575,7 @@ class PlaybackService : MediaLibraryService() {
                 Commands.PLAY_NEW -> play(repository.newQueue(), null)
                 Commands.RESTORE -> restore()
                 Commands.SET_SLEEP_TIMER -> setSleepTimer(SleepArgs.minutes(args))
+                Commands.SET_VIDEO_MODE -> setVideoMode(args.getBoolean(Args.VIDEO_MODE))
                 else -> return@future SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
             SessionResult(SessionResult.RESULT_SUCCESS)

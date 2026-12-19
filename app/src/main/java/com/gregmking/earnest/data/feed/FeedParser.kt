@@ -56,6 +56,7 @@ object FeedParser {
         var summary: String? = null
         var itunesImage: String? = null
         var rssImage: String? = null
+        var fallbackImage: String? = null
         var link: String? = null
         var newFeedUrl: String? = null
         val categories = mutableListOf<String>()
@@ -75,6 +76,8 @@ object FeedParser {
                 ns == ITUNES && p.name == "summary" -> summary = text(p)
                 ns == ITUNES && p.name == "image" -> { itunesImage = p.attr("href") ?: itunesImage; skip(p) }
                 ns == ITUNES && p.name == "new-feed-url" -> newFeedUrl = text(p)
+                ns == MEDIA && p.name == "thumbnail" -> { fallbackImage = fallbackImage ?: p.attr("url"); skip(p) }
+                ns in PODCAST && p.name == "images" -> { fallbackImage = fallbackImage ?: bestSrcsetImage(p.attr("srcset")); skip(p) }
                 // Top-level categories only; a nested one is a subcategory of the one around it.
                 ns == ITUNES && p.name == "category" && p.depth == depth + 1 -> {
                     p.attr("text")?.let { if (it !in categories) categories += it }
@@ -86,7 +89,7 @@ object FeedParser {
             title = title?.takeIf { it.isNotBlank() } ?: throw FeedException("Feed has no title"),
             author = author.orBlankNull(),
             description = (description.orBlankNull() ?: summary.orBlankNull()),
-            imageUrl = (itunesImage ?: rssImage).orBlankNull(),
+            imageUrl = (itunesImage ?: rssImage ?: fallbackImage).orBlankNull(),
             link = link.orBlankNull(),
             categories = categories,
             newFeedUrl = newFeedUrl.orBlankNull(),
@@ -105,7 +108,9 @@ object FeedParser {
         var audioUrl: String? = null
         var audioType: String? = null
         var audioBytes: Long? = null
-        var image: String? = null
+        var video: VideoCandidate? = null
+        var itunesImage: String? = null
+        var fallbackImage: String? = null
         var link: String? = null
         var season: Int? = null
         var number: Int? = null
@@ -124,14 +129,22 @@ object FeedParser {
                 ns.isEmpty() && p.name == "description" -> description = text(p)
                 ns.isEmpty() && p.name == "pubDate" -> pubDate = text(p)
                 ns.isEmpty() && p.name == "link" -> link = text(p)
-                // The first audio enclosure wins; some feeds add a video or a transcript after it.
+                ns.isEmpty() && p.name == "image" -> fallbackImage = fallbackImage ?: readRssImage(p)
+                // The first audio enclosure wins; video enclosures are captured too.
                 ns.isEmpty() && p.name == "enclosure" -> {
                     val url = p.attr("url")
                     val mime = p.attr("type")
-                    if (audioUrl == null && url != null && (mime == null || !mime.startsWith("video") && !mime.startsWith("text"))) {
-                        audioUrl = url
-                        audioType = mime
-                        audioBytes = p.attr("length")?.toLongOrNull()?.takeIf { it > 0 }
+                    if (url != null) {
+                        when {
+                            isVideoMime(mime) || isHlsMime(mime, url) -> {
+                                video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = 0, bitrate = 0))
+                            }
+                            audioUrl == null && (mime == null || !mime.startsWith("text", ignoreCase = true)) -> {
+                                audioUrl = url
+                                audioType = mime
+                                audioBytes = p.attr("length")?.toLongOrNull()?.takeIf { it > 0 }
+                            }
+                        }
                     }
                     skip(p)
                 }
@@ -139,11 +152,25 @@ object FeedParser {
                 ns == ITUNES && p.name == "summary" -> summary = text(p)
                 ns == ITUNES && p.name == "title" -> title = title ?: text(p)
                 ns == ITUNES && p.name == "duration" -> duration = text(p)
-                ns == ITUNES && p.name == "image" -> { image = p.attr("href") ?: image; skip(p) }
+                ns == ITUNES && p.name == "image" -> { itunesImage = p.attr("href") ?: itunesImage; skip(p) }
                 ns == ITUNES && p.name == "season" -> season = text(p).trim().toIntOrNull()
                 ns == ITUNES && p.name == "episode" -> number = text(p).trim().toIntOrNull()
                 ns == ITUNES && p.name == "episodeType" -> type = text(p).trim().lowercase(Locale.ROOT)
                 ns in PODCAST && p.name == "chapters" -> { chaptersUrl = p.attr("url"); skip(p) }
+                ns in PODCAST && p.name == "images" -> { fallbackImage = fallbackImage ?: bestSrcsetImage(p.attr("srcset")); skip(p) }
+                // Podcasting 2.0 alternate enclosures (e.g. Transistor / Apple Podcasts HLS video or MP4 video).
+                ns in PODCAST && p.name == "alternateEnclosure" -> {
+                    val alt = readAlternateEnclosure(p)
+                    if (alt != null) {
+                        if (alt.isVideo) {
+                            video = pickVideo(video, VideoCandidate(alt.url, alt.mime, isHls = alt.isHls, height = alt.height, bitrate = alt.bitrate))
+                        } else if (audioUrl == null && alt.isAudio) {
+                            audioUrl = alt.url
+                            audioType = alt.mime
+                            audioBytes = alt.length
+                        }
+                    }
+                }
                 // An episode may offer several: keep the one that reads best (timed, with speakers).
                 ns in PODCAST && p.name == "transcript" -> {
                     val url = p.attr("url").orBlankNull()
@@ -155,20 +182,36 @@ object FeedParser {
                     skip(p)
                 }
                 ns == PSC && p.name == "chapters" -> chapters = readPodloveChapters(p)
-                // Some feeds put the audio only in Media RSS.
+                ns == MEDIA && p.name == "thumbnail" -> { fallbackImage = fallbackImage ?: p.attr("url"); skip(p) }
+                // Some feeds put audio, video, or episode artwork in Media RSS.
                 ns == MEDIA && p.name == "content" -> {
                     val url = p.attr("url")
                     val mime = p.attr("type")
-                    if (audioUrl == null && url != null && mime?.startsWith("audio") == true) {
-                        audioUrl = url
-                        audioType = mime
+                    val medium = p.attr("medium")
+                    if (url != null) {
+                        when {
+                            medium.equals("image", ignoreCase = true) || mime?.startsWith("image/", ignoreCase = true) == true -> {
+                                fallbackImage = fallbackImage ?: url
+                            }
+                            medium.equals("video", ignoreCase = true) || isVideoMime(mime) || isHlsMime(mime, url) -> {
+                                val h = p.attr("height")?.toIntOrNull() ?: 0
+                                val b = p.attr("bitrate")?.toLongOrNull() ?: 0L
+                                video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = h, bitrate = b))
+                            }
+                            audioUrl == null && (medium.equals("audio", ignoreCase = true) || mime?.startsWith("audio/", ignoreCase = true) == true) -> {
+                                audioUrl = url
+                                audioType = mime
+                            }
+                        }
                     }
                     skip(p)
                 }
                 else -> skip(p)
             }
         }
-        val audio = audioUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        // Video-only feeds have no separate audio enclosure; play their stream as audio too.
+        val audio = audioUrl?.trim()?.takeIf { it.isNotEmpty() } ?: video?.url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val resolvedAudioType = if (audioUrl != null) audioType else video?.mime
         val name = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return FeedEpisode(
             guid = guid?.trim()?.takeIf { it.isNotEmpty() } ?: audio,
@@ -178,9 +221,9 @@ object FeedParser {
             publishedAt = pubDate?.let(::parseDate) ?: 0L,
             durationMs = duration?.let(::parseDuration),
             audioUrl = audio,
-            audioType = audioType,
+            audioType = resolvedAudioType,
             audioBytes = audioBytes,
-            imageUrl = image.orBlankNull(),
+            imageUrl = (itunesImage ?: fallbackImage).orBlankNull(),
             link = link.orBlankNull(),
             season = season,
             number = number,
@@ -189,7 +232,80 @@ object FeedParser {
             chapters = chapters,
             transcriptUrl = transcript?.first,
             transcriptType = transcript?.second,
+            videoUrl = video?.url?.trim()?.takeIf { it.isNotEmpty() },
+            videoType = video?.mime,
         )
+    }
+
+    private data class VideoCandidate(val url: String, val mime: String?, val isHls: Boolean, val height: Int, val bitrate: Long)
+
+    private data class AlternateEnclosure(
+        val url: String,
+        val mime: String?,
+        val length: Long?,
+        val height: Int,
+        val bitrate: Long,
+        val isHls: Boolean,
+        val isVideo: Boolean,
+        val isAudio: Boolean,
+    )
+
+    private fun readAlternateEnclosure(p: XmlPullParser): AlternateEnclosure? {
+        val mime = p.attr("type")
+        val length = p.attr("length")?.toLongOrNull()?.takeIf { it > 0 }
+        val height = p.attr("height")?.toIntOrNull() ?: 0
+        val bitrate = p.attr("bitrate")?.toLongOrNull() ?: 0L
+        val title = p.attr("title").orEmpty()
+        var url: String? = null
+        val depth = p.depth
+        while (p.next() != XmlPullParser.END_DOCUMENT) {
+            if (p.eventType == XmlPullParser.END_TAG && p.depth == depth) break
+            if (p.eventType != XmlPullParser.START_TAG) continue
+            val ns = p.namespace.orEmpty()
+            if (ns in PODCAST && p.name == "source") {
+                val uri = p.attr("uri")
+                // Prefer standard HTTP(S) streams over torrent/ipfs sources.
+                if (uri != null && (uri.startsWith("https://", ignoreCase = true) || uri.startsWith("http://", ignoreCase = true))) {
+                    url = url ?: uri
+                }
+            }
+            skip(p)
+        }
+        val chosen = url ?: return null
+        val hls = isHlsMime(mime, chosen)
+        val audioOnlyTitle = title.contains("audio", ignoreCase = true) && !title.contains("video", ignoreCase = true)
+        val isVideo = isVideoMime(mime) || (hls && (height > 0 || !audioOnlyTitle))
+        val isAudio = mime?.startsWith("audio/", ignoreCase = true) == true
+        return AlternateEnclosure(chosen, mime, length, height, bitrate, hls, isVideo, isAudio)
+    }
+
+    /** Prefers adaptive HLS streams, then the highest resolution / bitrate progressive video. */
+    private fun pickVideo(current: VideoCandidate?, next: VideoCandidate): VideoCandidate {
+        if (current == null) return next
+        if (next.isHls != current.isHls) return if (next.isHls) next else current
+        if (next.height != current.height) return if (next.height > current.height) next else current
+        if (next.bitrate != current.bitrate) return if (next.bitrate > current.bitrate) next else current
+        return current
+    }
+
+    private fun isVideoMime(mime: String?): Boolean = mime?.startsWith("video/", ignoreCase = true) == true
+
+    private fun isHlsMime(mime: String?, url: String): Boolean {
+        val m = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+        if (m == "application/x-mpegurl" || m == "application/vnd.apple.mpegurl" || m == "audio/mpegurl") return true
+        val path = url.substringBefore('?').substringBefore('#')
+        return path.endsWith(".m3u8", ignoreCase = true)
+    }
+
+    /** Picks the widest image URL from a Podcasting 2.0 `srcset` attribute. */
+    private fun bestSrcsetImage(srcset: String?): String? {
+        if (srcset.isNullOrBlank()) return null
+        return srcset.split(',').mapNotNull { entry ->
+            val parts = entry.trim().split(Regex("\\s+"))
+            val url = parts.firstOrNull()?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) } ?: return@mapNotNull null
+            val width = parts.getOrNull(1)?.removeSuffix("w")?.toIntOrNull() ?: 0
+            url to width
+        }.maxByOrNull { it.second }?.first
     }
 
     private fun readRssImage(p: XmlPullParser): String? {

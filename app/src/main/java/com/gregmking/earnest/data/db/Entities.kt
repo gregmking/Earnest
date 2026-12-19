@@ -67,6 +67,9 @@ data class EpisodeEntity(
     /** The show's own transcript file and its type, read when the transcript is first opened. */
     val transcriptUrl: String? = null,
     val transcriptType: String? = null,
+    /** An optional video stream for this episode (HLS or progressive video). */
+    val videoUrl: String? = null,
+    val videoType: String? = null,
     /** In the New tab: the newest episode when you follow a show, and each one that arrives after. */
     val isNew: Boolean = false,
     val played: Boolean = false,
@@ -74,7 +77,9 @@ data class EpisodeEntity(
     val positionMs: Long = 0,
     /** When you last listened, for History; null if never. */
     val lastPlayedAt: Long? = null,
-)
+) {
+    val hasVideo: Boolean get() = !videoUrl.isNullOrBlank()
+}
 
 /**
  * A chapter of an episode. [source] says where it came from: the feed or its chapters file
@@ -93,6 +98,7 @@ data class ChapterEntity(
     val url: String?,
     val imageUrl: String?,
     @ColumnInfo(defaultValue = CHAPTERS_FEED) val source: String = CHAPTERS_FEED,
+    @ColumnInfo(defaultValue = "1") val toc: Boolean = true,
 ) {
     companion object {
         const val CHAPTERS_FEED = "feed"

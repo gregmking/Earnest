@@ -1,1 +1,1 @@
-A clean, private podcast player. No accounts, no ads, no tracking.
+A clean podcast player for Android. Listen, watch, and read transcripts.

@@ -28,7 +28,8 @@ fun artCorner(size: Dp): Dp = when {
 
 /**
  * A show's or episode's square artwork, loaded from the web and cached. While it loads, or when
- * there's none, a tonal tile with the podcasts symbol stands in.
+ * there's none, [fallbackUrl] (such as the episode's cover while chapter art loads) or a tonal
+ * tile with the podcasts symbol stands in.
  */
 @Composable
 fun Artwork(
@@ -36,6 +37,7 @@ fun Artwork(
     size: Dp,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(artCorner(size)),
+    fallbackUrl: String? = null,
 ) {
     Box(modifier.size(size).clip(shape)) {
         if (url == null) {
@@ -45,8 +47,34 @@ fun Artwork(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                loading = { ArtPlaceholder(size) },
-                error = { ArtPlaceholder(size) },
+                loading = {
+                    if (fallbackUrl != null && fallbackUrl != url) {
+                        SubcomposeAsyncImage(
+                            model = fallbackUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            loading = { ArtPlaceholder(size) },
+                            error = { ArtPlaceholder(size) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        ArtPlaceholder(size)
+                    }
+                },
+                error = {
+                    if (fallbackUrl != null && fallbackUrl != url) {
+                        SubcomposeAsyncImage(
+                            model = fallbackUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            loading = { ArtPlaceholder(size) },
+                            error = { ArtPlaceholder(size) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        ArtPlaceholder(size)
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }

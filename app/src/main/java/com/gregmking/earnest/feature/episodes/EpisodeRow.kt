@@ -81,6 +81,8 @@ fun EpisodeRow(
     modifier: Modifier = Modifier,
     /** The list has episodes of several shows, so each row says whose it is. */
     showsShow: Boolean = true,
+    /** Whether to show each episode's artwork thumbnail (defaults to [showsShow]). */
+    showsArtwork: Boolean = showsShow,
     /** False under a heading that already gives the day. */
     showsDate: Boolean = true,
     /** Words to pick out in the title, in search. */
@@ -145,7 +147,7 @@ fun EpisodeRow(
                     .padding(start = 14.dp, end = 4.dp, top = 14.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (showsShow) Artwork(item.imageUrl, 56.dp)
+                if (showsArtwork) Artwork(item.imageUrl, 56.dp)
                 Column(Modifier.weight(1f)) {
                     if (overline.isNotEmpty()) Text(
                         overline,

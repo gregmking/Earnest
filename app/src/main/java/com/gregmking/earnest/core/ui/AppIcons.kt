@@ -69,4 +69,7 @@ object AppIcons {
     @DrawableRes val Queue = R.drawable.ic_queue_music
     @DrawableRes val RemoveFromQueue = R.drawable.ic_playlist_remove
     @DrawableRes val DragHandle = R.drawable.ic_drag_handle
+    @DrawableRes val Videocam = R.drawable.ic_videocam
+    @DrawableRes val Fullscreen = R.drawable.ic_fullscreen
+    @DrawableRes val FullscreenExit = R.drawable.ic_fullscreen_exit
 }

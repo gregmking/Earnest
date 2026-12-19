@@ -175,6 +175,7 @@ fun ShowScreen(
                     item(key = "episodes-header", contentType = "episodes-header") {
                         EpisodesHeader(current.oldestFirst, current.hidePlayed, vm::setOldestFirst, vm::setHidePlayed)
                     }
+                    val hasEpisodeArt = current.episodes.any { !it.imageUrl.isNullOrBlank() && it.imageUrl != current.show.imageUrl }
                     itemsIndexed(current.episodes, key = { _, e -> e.id }, contentType = { _, _ -> "episode" }) { i, episode ->
                         EpisodeRow(
                             EpisodeWithShow(episode, current.show.title, current.show.imageUrl),
@@ -183,6 +184,7 @@ fun ShowScreen(
                             stack = stack,
                             onClick = { onOpenEpisode(episode.id) },
                             showsShow = false,
+                            showsArtwork = hasEpisodeArt,
                             modifier = Modifier.animateItem(),
                         )
                     }

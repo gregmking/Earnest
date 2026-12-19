@@ -238,7 +238,6 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                             yourEpisodes(s.episodes, queryWords(s.query), stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                         }
                     }
-                    item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
                 }
                 // Messages from here (Undo) show over the results; the app's own host is underneath them.
                 EarnestSnackbarHost(LocalSnackbarHostState.current, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
@@ -340,24 +339,6 @@ private fun Notice(text: String, modifier: Modifier = Modifier) {
         textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
     )
-}
-
-/** What search sends, under every set of results. */
-@Composable
-fun PrivacyNote(modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(
-            painterResource(AppIcons.Lock),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            stringResource(R.string.search_privacy),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 /** The query field, in both the bar and the view: back arrow and clear button while expanded. */

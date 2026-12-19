@@ -23,8 +23,8 @@ import javax.inject.Singleton
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2 to 3 is ReadFeedsAfresh
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2 -> 3 is ReadFeedsAfresh, 3 -> 4 is AddVideoAndChapterArtwork
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao
@@ -47,12 +47,28 @@ internal val ReadFeedsAfresh = object : Migration(2, 3) {
     }
 }
 
+/**
+ * Version 4 adds video stream links to episodes (from podcast:alternateEnclosure / video enclosures)
+ * and keeps artwork-only chapters (toc = 0). Clearing feed validators re-reads followed feeds once
+ * so existing shows pick up their video streams and episode artwork.
+ */
+internal val AddVideoAndChapterArtwork = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE episodes ADD COLUMN videoUrl TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE episodes ADD COLUMN videoType TEXT DEFAULT NULL")
+        db.execSQL("ALTER TABLE chapters ADD COLUMN toc INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("UPDATE shows SET etag = NULL, lastModified = NULL")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): EarnestDatabase =
-        Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db").addMigrations(ReadFeedsAfresh).build()
+        Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db")
+            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork)
+            .build()
 
     @Provides fun shows(db: EarnestDatabase) = db.shows()
     @Provides fun episodes(db: EarnestDatabase) = db.episodes()

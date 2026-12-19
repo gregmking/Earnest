@@ -3,13 +3,14 @@ package com.gregmking.earnest.feature.player
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
@@ -95,6 +96,8 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.ProgressStateWithTickInterval
@@ -128,6 +131,8 @@ import com.gregmking.earnest.feature.episodes.shareIntent
 import com.gregmking.earnest.feature.transcript.TranscriptView
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
+import com.gregmking.earnest.playback.hasVideo
+import com.gregmking.earnest.playback.isVideo
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
 
@@ -162,7 +167,8 @@ fun NowPlayingScreen(
     val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
     val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
-    val chapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val allChapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val chapters = remember(allChapters) { allChapters.filter { it.toc } }
     val adsMode by vm.adsMode.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
@@ -175,10 +181,24 @@ fun NowPlayingScreen(
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
+    val hasVideo = metadata.hasVideo || episode?.episode?.hasVideo == true
+    val isVideo = hasVideo && metadata.isVideo
+    var fullscreenVideo by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isVideo, episodeId) { if (!isVideo) fullscreenVideo = false }
     // The transcript takes the cover's place. Fetched only once it's opened.
     var showTranscript by rememberSaveable { mutableStateOf(false) }
     val transcript by transcriptVm.state.collectAsStateWithLifecycle()
     LaunchedEffect(showTranscript, episodeId) { if (showTranscript && episodeId != null) transcriptVm.show(episodeId) }
+    // Preload chapter artwork into Coil's cache so transitions happen instantly without a blank frame.
+    val preloadContext = LocalContext.current
+    LaunchedEffect(allChapters) {
+        val loader = SingletonImageLoader.get(preloadContext)
+        allChapters.mapNotNull { it.imageUrl }.distinct().forEach { url ->
+            loader.enqueue(ImageRequest.Builder(preloadContext).data(url).build())
+        }
+    }
+    // Keep the screen awake while watching video on Now Playing.
+    KeepScreenOn(isVideo && !showTranscript && !playPause.showPlay && covers)
     // Back leaves the transcript for the cover first, rather than closing Now Playing.
     BackHandler(enabled = showTranscript) { showTranscript = false }
 
@@ -235,15 +255,74 @@ fun NowPlayingScreen(
                         ads = ads,
                     )
                 }
-                // A chapter with its own picture shows it in the cover's place; the colors stay the episode's.
-                val chapterArt by remember(chapters) {
-                    derivedStateOf { chapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
+                // A chapter with its own picture shows it in the cover's place with an M3E expressive
+                // fade-through and spatial scale; toc = false chapters participate too.
+                val chapterArt by remember(allChapters) {
+                    derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
                 }
                 val cover: @Composable (Dp) -> Unit = { size ->
-                    Crossfade(
-                        chapterArt ?: artUrl, animationSpec = Motion.albumChange(), label = "cover",
+                    val spatial = Motion.surface<Float>()
+                    val effects = Motion.albumChange<Float>()
+                    AnimatedContent(
+                        targetState = chapterArt ?: artUrl,
+                        transitionSpec = {
+                            (fadeIn(effects) + scaleIn(spatial, initialScale = 0.93f))
+                                .togetherWith(fadeOut(effects) + scaleOut(effects, targetScale = 0.96f))
+                        },
+                        label = "cover",
                         modifier = Modifier.graphicsLayer { scaleX = coverScale; scaleY = coverScale },
-                    ) { Artwork(it, size) }
+                    ) { url ->
+                        Artwork(url, size, fallbackUrl = artUrl)
+                    }
+                }
+                val mediaStage: @Composable (Dp) -> Unit = { artSize ->
+                    val mode = when {
+                        showTranscript -> MediaStage.Transcript
+                        isVideo -> MediaStage.Video
+                        else -> MediaStage.Artwork
+                    }
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (hasVideo && !showTranscript) {
+                            AudioVideoToggle(
+                                isVideo = isVideo,
+                                onSelectVideo = { video ->
+                                    showTranscript = false
+                                    vm.setVideoMode(video)
+                                },
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
+                        val spatial = Motion.surface<Float>()
+                        val fade = Motion.fade<Float>()
+                        AnimatedContent(
+                            targetState = mode,
+                            transitionSpec = {
+                                (fadeIn(fade) + scaleIn(spatial, initialScale = 0.95f))
+                                    .togetherWith(fadeOut(fade) + scaleOut(fade, targetScale = 0.96f))
+                            },
+                            contentAlignment = Alignment.Center,
+                            label = "media-stage",
+                            modifier = Modifier.weight(1f, fill = mode == MediaStage.Transcript).fillMaxWidth(),
+                        ) { stage ->
+                            when (stage) {
+                                MediaStage.Transcript -> transcriptView()
+                                MediaStage.Video -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    InlineVideoFrame(
+                                        player = player,
+                                        onFullscreen = { fullscreenVideo = true },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                MediaStage.Artwork -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    cover(if (hasVideo) (artSize - 48.dp).coerceAtLeast(160.dp) else artSize)
+                                }
+                            }
+                        }
+                    }
                 }
                 val details: @Composable ColumnScope.() -> Unit = {
                     Box(Modifier.fillMaxWidth()) {
@@ -303,7 +382,7 @@ fun NowPlayingScreen(
                     val artSize = min(maxWidth / 2 - 48.dp, maxHeight - 48.dp).coerceAtMost(420.dp)
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (showTranscript) transcriptView() else cover(artSize)
+                            mediaStage(artSize)
                         }
                         Spacer(Modifier.width(24.dp))
                         // Scrolls only when it has to, so a swipe down still closes the player.
@@ -328,7 +407,7 @@ fun NowPlayingScreen(
                         Column(Modifier.weight(1f, fill = !compact).padding(horizontal = 24.dp)) {
                             // The cover takes the room the controls leave, so nothing runs off the bottom.
                             if (!compact) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = gap), contentAlignment = Alignment.Center) {
-                                if (showTranscript) transcriptView() else cover(min(maxWidth, maxHeight).coerceAtMost(420.dp))
+                                mediaStage(min(maxWidth, maxHeight).coerceAtMost(420.dp))
                             }
                             details()
                         }
@@ -336,6 +415,20 @@ fun NowPlayingScreen(
                 }
                 // Messages from here (Undo) show over this page; the app's own host is underneath it.
                 EarnestSnackbarHost(LocalSnackbarHostState.current, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+                if (fullscreenVideo && isVideo) {
+                    FullscreenVideoOverlay(
+                        player = player,
+                        title = metadata.title?.toString().orEmpty(),
+                        show = metadata.artist?.toString().orEmpty(),
+                        progress = progress,
+                        metadataDurationMs = metadata.durationMs,
+                        onSwitchToAudio = {
+                            fullscreenVideo = false
+                            vm.setVideoMode(false)
+                        },
+                        onExit = { fullscreenVideo = false },
+                    )
+                }
             }
         }
         when (sheet) {
@@ -353,6 +446,7 @@ fun NowPlayingScreen(
                     playing = player.playWhenReady,
                     onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
                     onDismiss = { sheet = null },
+                    fallbackArtUrl = artUrl,
                 )
             }
             Sheet.Sleep -> SleepTimerSheet(timer, onSet = vm::setSleepTimer, onDismiss = { sheet = null })
@@ -376,6 +470,8 @@ private fun SystemBarIcons(lightIcons: Boolean) {
 }
 
 private enum class Sheet { Speed, Chapters, Sleep, UpNext }
+
+private enum class MediaStage { Artwork, Video, Transcript }
 
 /** From this width, a landscape window puts the cover beside the controls. */
 private val WIDE_WINDOW = 600.dp

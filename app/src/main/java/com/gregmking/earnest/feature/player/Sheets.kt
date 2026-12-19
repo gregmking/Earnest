@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -39,14 +38,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.CheckSwitch
 import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.feature.episodes.ChapterRow
@@ -131,8 +135,11 @@ internal fun SpeedControls(speed: Float, trimSilence: Boolean, onSpeed: (Float) 
             colors = segmentedColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             leadingContent = { Icon(painterResource(AppIcons.TrimSilence), contentDescription = null) },
             supportingContent = { Text(stringResource(R.string.trim_silence_summary)) },
-            trailingContent = { Switch(checked = trimSilence, onCheckedChange = null) },
-            modifier = Modifier.padding(top = 24.dp),
+            trailingContent = { CheckSwitch(checked = trimSilence, onCheckedChange = null) },
+            modifier = Modifier.padding(top = 24.dp).semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(trimSilence)
+            },
         ) {
             Text(stringResource(R.string.trim_silence), style = MaterialTheme.typography.titleMedium)
         }
@@ -151,9 +158,17 @@ private fun StepButton(@DrawableRes icon: Int, @StringRes label: Int, enabled: B
 /** The episode's chapters; the one playing is marked, and tapping one plays from there. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ChaptersSheet(chapters: List<ChapterEntity>, positionMs: Long, playing: Boolean, onChapter: (ChapterEntity) -> Unit, onDismiss: () -> Unit) {
+fun ChaptersSheet(
+    chapters: List<ChapterEntity>,
+    positionMs: Long,
+    playing: Boolean,
+    onChapter: (ChapterEntity) -> Unit,
+    onDismiss: () -> Unit,
+    fallbackArtUrl: String? = null,
+) {
     val haptics = rememberHaptics()
     val current = chapters.indexOfLast { it.startMs <= positionMs }
+    val hasArtwork = remember(chapters) { chapters.any { !it.imageUrl.isNullOrBlank() } }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Text(
@@ -169,6 +184,8 @@ fun ChaptersSheet(chapters: List<ChapterEntity>, positionMs: Long, playing: Bool
                     playing = playing,
                     container = MaterialTheme.colorScheme.surfaceContainerHigh,
                     onClick = { haptics.press(); onChapter(chapter) },
+                    showArtwork = hasArtwork,
+                    fallbackArtUrl = fallbackArtUrl,
                 )
             }
         }

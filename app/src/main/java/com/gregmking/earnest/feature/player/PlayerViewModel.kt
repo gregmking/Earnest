@@ -78,6 +78,8 @@ class PlayerViewModel @Inject constructor(
     val sleepTimer: StateFlow<SleepTimer> = connection.sleepTimer
     fun setSleepTimer(minutes: Int) = connection.setSleepTimer(minutes)
 
+    fun setVideoMode(video: Boolean) = connection.setVideoMode(video)
+
     fun connect() = connection.connect()
 
     /** Plays [episodeId] from where you left it, or from [startMs]. */

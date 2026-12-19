@@ -44,7 +44,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -67,9 +66,13 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,15 +85,13 @@ import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.CheckSwitch
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SkipIcon
 import com.gregmking.earnest.core.ui.formatNumber
 import com.gregmking.earnest.core.ui.openSafely
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.core.ui.segmentedColors
-import com.gregmking.earnest.core.ui.timeAgo
-import com.gregmking.earnest.feature.player.SpeedSheet
-import com.gregmking.earnest.feature.player.formatSpeed
 import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.SpeechModel
@@ -114,7 +115,7 @@ private fun feedbackUrl(): String {
     return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
 }
 
-/** Settings: Playback, your shows (import, export), Appearance, Privacy and About. */
+/** Settings: Playback, your shows, Transcripts, Storage, Appearance and About. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -125,56 +126,40 @@ fun SettingsScreen(
 ) {
     // Your saved settings, already read when the app started: the switches never show defaults first.
     val saved by vm.state.collectAsStateWithLifecycle()
+    val installed by vm.installedModels.collectAsStateWithLifecycle()
+    val speechSize by vm.speechModelsSize.collectAsStateWithLifecycle()
+    val kept by vm.keptAudio.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val haptics = rememberHaptics()
 
     val opml = rememberOpmlActions()
-    var speedOpen by rememberSaveable { mutableStateOf(false) }
-    saved?.let { if (speedOpen) SpeedSheet(it.speed, it.trimSilence, onSpeed = vm::setSpeed, onTrimSilence = vm::setTrimSilence, onDismiss = { speedOpen = false }) }
 
     SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
         // Only if the screen opens before the app's first read of the store: rather than defaults, nothing, for a frame.
         val s = saved ?: return@SubScreen
-        val speed = s.speed
-        val trimSilence = s.trimSilence
         val keepPlaying = s.keepPlaying
         group(R.string.settings_playback)
         item {
-            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 7)
+            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 5)
         }
         item {
-            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 7)
-        }
-        item {
-            // One speed for everything; the same control as in Now Playing.
-            SettingRow(
-                icon = AppIcons.Speed, title = stringResource(R.string.playback_speed),
-                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 7,
-                onClick = { speedOpen = true },
-            )
-        }
-        item {
-            SettingRow(
-                icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 7,
-                onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
-                trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
-            )
+            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 5)
         }
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 7,
-                onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
-                trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
+                subtitle = stringResource(R.string.keep_playing_summary), index = 2, count = 5, onClick = null,
+                checked = keepPlaying,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setKeepPlaying(on) },
             )
         }
         item {
             val nearEnd = s.playedNearEnd
             SettingRow(
                 icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
-                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 7,
-                onClick = { haptics.toggle(!nearEnd); vm.setPlayedNearEnd(!nearEnd) },
-                trailing = { Switch(checked = nearEnd, onCheckedChange = null) },
+                subtitle = stringResource(R.string.played_near_end_summary), index = 3, count = 5, onClick = null,
+                checked = nearEnd,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setPlayedNearEnd(on) },
             )
         }
         item {
@@ -187,69 +172,74 @@ fun SettingsScreen(
                 options = modes.map { (_, label) -> stringResource(label) },
                 selected = modes.indexOfFirst { it.first == s.ads },
                 onSelect = { vm.setAds(modes[it].first) },
-                index = 6, count = 7,
+                index = 4, count = 5,
             )
         }
 
         group(R.string.settings_your_shows)
         item {
-            val lastChecked = s.lastChecked
-            SettingRow(
-                icon = AppIcons.Sync, title = stringResource(R.string.check_new_episodes),
-                subtitle = lastChecked?.let { stringResource(R.string.last_checked, timeAgo(it)) } ?: stringResource(R.string.check_new_episodes_summary), index = 0, count = 3, onClick = null,
-            )
-        }
-        item {
             SettingRow(
                 icon = AppIcons.UploadFile, title = stringResource(R.string.import_opml),
                 subtitle = stringResource(if (opml.importing) R.string.opml_importing else R.string.import_opml_summary),
-                index = 1, count = 3, onClick = opml.import.takeIf { !opml.importing },
+                index = 0, count = 3, onClick = opml.import.takeIf { !opml.importing },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.Download, title = stringResource(R.string.export_opml),
-                subtitle = stringResource(R.string.export_opml_summary), index = 2, count = 3, onClick = opml.export,
+                subtitle = stringResource(R.string.export_opml_summary), index = 1, count = 3, onClick = opml.export,
+            )
+        }
+        item {
+            val ask = s.askBeforeLinks
+            SettingRow(
+                icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
+                subtitle = stringResource(R.string.ask_before_links_summary), index = 2, count = 3, onClick = null,
+                checked = ask,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setAskBeforeLinks(on) },
             )
         }
 
         group(R.string.settings_transcripts)
         item {
-            val installed by vm.installedModels.collectAsStateWithLifecycle()
-            val kept by vm.keptAudio.collectAsStateWithLifecycle()
-            val context = LocalContext.current
             val models = listOf(SpeechModel.Standard to R.string.speech_model_standard, SpeechModel.Small to R.string.speech_model_small)
             val chosen = s.speechModel
             val size = Formatter.formatShortFileSize(context, chosen.downloadBytes)
-            val rows = if (installed.isEmpty()) 2 else 3
+            OptionsRow(
+                icon = { Icon(painterResource(AppIcons.Transcribe), contentDescription = null) },
+                title = stringResource(R.string.speech_model),
+                options = models.map { (_, label) -> stringResource(label) },
+                selected = models.indexOfFirst { it.first == chosen },
+                onSelect = { vm.setSpeechModel(models[it].first) },
+                index = 0, count = 1,
+                subtitle = stringResource(if (chosen in installed) R.string.speech_model_summary_ready else R.string.speech_model_summary_not_ready, size),
+            )
+        }
+
+        group(R.string.settings_storage)
+        item {
+            val rows = if (installed.isEmpty()) 1 else 2
             Column {
-                OptionsRow(
-                    icon = { Icon(painterResource(AppIcons.Transcribe), contentDescription = null) },
-                    title = stringResource(R.string.speech_model),
-                    options = models.map { (_, label) -> stringResource(label) },
-                    selected = models.indexOfFirst { it.first == chosen },
-                    onSelect = { vm.setSpeechModel(models[it].first) },
-                    index = 0, count = rows,
-                    subtitle = stringResource(if (chosen in installed) R.string.speech_model_summary_ready else R.string.speech_model_summary_not_ready, size),
-                )
                 SettingRow(
                     icon = AppIcons.Download, title = stringResource(R.string.kept_audio),
                     subtitle = if (kept > 0) stringResource(R.string.kept_audio_summary, Formatter.formatShortFileSize(context, kept)) else stringResource(R.string.kept_audio_none),
-                    index = 1, count = rows, onClick = vm::clearKeptAudio.takeIf { kept > 0 },
+                    index = 0, count = rows, onClick = vm::clearKeptAudio.takeIf { kept > 0 },
                 )
                 if (installed.isNotEmpty()) SettingRow(
                     icon = AppIcons.Delete, title = stringResource(R.string.remove_speech_model),
-                    subtitle = null,
-                    index = 2, count = rows, onClick = vm::removeSpeechModels,
+                    subtitle = speechSize.takeIf { it > 0 }?.let {
+                        stringResource(R.string.remove_speech_model_summary, Formatter.formatShortFileSize(context, it))
+                    },
+                    index = 1, count = rows, onClick = vm::removeSpeechModels,
                 )
             }
         }
 
         group(R.string.settings_appearance)
         item {
-            val modes = listOf(ThemeMode.System to R.string.theme_system, ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark)
+            val modes = listOf(ThemeMode.Light to R.string.theme_light, ThemeMode.Dark to R.string.theme_dark, ThemeMode.System to R.string.theme_system)
             OptionsRow(
-                icon = { Icon(painterResource(AppIcons.Palette), contentDescription = null) },
+                icon = { Icon(painterResource(AppIcons.Contrast), contentDescription = null) },
                 title = stringResource(R.string.theme),
                 options = modes.map { (_, label) -> stringResource(label) },
                 selected = modes.indexOfFirst { it.first == s.themeMode },
@@ -260,27 +250,10 @@ fun SettingsScreen(
         item {
             val match = s.matchCoverBrightness
             SettingRow(
-                icon = AppIcons.Contrast, title = stringResource(R.string.match_cover_brightness),
-                subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2,
-                onClick = { haptics.toggle(!match); vm.setMatchCoverBrightness(!match) },
-                trailing = { Switch(checked = match, onCheckedChange = null) },
-            )
-        }
-
-        group(R.string.settings_privacy)
-        item {
-            SettingRow(
-                icon = AppIcons.TravelExplore, title = stringResource(R.string.podcast_search),
-                subtitle = stringResource(R.string.podcast_search_summary), index = 0, count = 2, onClick = null,
-            )
-        }
-        item {
-            val ask = s.askBeforeLinks
-            SettingRow(
-                icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
-                subtitle = stringResource(R.string.ask_before_links_summary), index = 1, count = 2,
-                onClick = { haptics.toggle(!ask); vm.setAskBeforeLinks(!ask) },
-                trailing = { Switch(checked = ask, onCheckedChange = null) },
+                icon = AppIcons.Palette, title = stringResource(R.string.match_cover_brightness),
+                subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2, onClick = null,
+                checked = match,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setMatchCoverBrightness(on) },
             )
         }
 
@@ -525,7 +498,10 @@ private fun LazyListScope.group(@StringRes label: Int) = item {
     )
 }
 
-/** Settings row: icon, title, subtitle, optional trailing control. */
+/**
+ * Settings row: icon, title, subtitle, optional trailing control. With [checked]
+ * the whole row is one switch (TalkBack reads it once, as a switch) and [onCheckedChange] runs.
+ */
 @Composable
 private fun SettingRow(
     icon: Int?,
@@ -535,6 +511,8 @@ private fun SettingRow(
     count: Int,
     onClick: (() -> Unit)?,
     trailing: (@Composable () -> Unit)? = null,
+    checked: Boolean? = null,
+    onCheckedChange: (Boolean) -> Unit = {},
 ) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val colors = segmentedColors()
@@ -543,8 +521,21 @@ private fun SettingRow(
     val leading: (@Composable () -> Unit)? = icon?.let { { Icon(painterResource(it), contentDescription = null) } }
     val supporting: (@Composable () -> Unit)? = subtitle?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } }
     val headline: @Composable () -> Unit = { Text(title, style = MaterialTheme.typography.titleMedium) }
-    if (onClick != null) {
-        SegmentedListItem(
+    when {
+        checked != null -> SegmentedListItem(
+            onClick = { onCheckedChange(!checked) },
+            shapes = shapes,
+            colors = colors,
+            modifier = modifier.semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            },
+            leadingContent = leading,
+            supportingContent = supporting,
+            trailingContent = { CheckSwitch(checked, null) },
+            content = headline,
+        )
+        onClick != null -> SegmentedListItem(
             onClick = onClick,
             shapes = shapes,
             colors = colors,
@@ -554,8 +545,7 @@ private fun SettingRow(
             trailingContent = trailing,
             content = headline,
         )
-    } else {
-        SegmentedListItem(
+        else -> SegmentedListItem(
             shapes = shapes,
             colors = colors,
             modifier = modifier,

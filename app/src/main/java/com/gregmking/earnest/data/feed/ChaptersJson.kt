@@ -4,16 +4,31 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Podcasting 2.0 JSON chapters (podcast:chapters): a list of start times and titles. Chapters
- * marked toc = false are for artwork changes, not navigation, and are left out.
+ * Podcasting 2.0 JSON chapters (podcast:chapters): a list of start times, titles and optional
+ * artwork. Chapters marked toc = false are kept when they carry artwork, so Now Playing's cover
+ * still updates with them without cluttering the chapters list.
  */
 object ChaptersJson {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
 
     fun parse(body: String): List<FeedChapter> =
         json.decodeFromString<File>(body).chapters
-            .filter { it.toc != false && !it.title.isNullOrBlank() && it.startTime >= 0 }
-            .map { FeedChapter((it.startTime * 1000).toLong(), it.title!!.trim(), it.url?.takeIf(String::isNotBlank), it.img?.takeIf(String::isNotBlank)) }
+            .filter { chapter ->
+                chapter.startTime >= 0 && (
+                    (chapter.toc != false && !chapter.title.isNullOrBlank()) ||
+                        !chapter.img.isNullOrBlank()
+                    )
+            }
+            .map { chapter ->
+                val navigable = chapter.toc != false && !chapter.title.isNullOrBlank()
+                FeedChapter(
+                    startMs = (chapter.startTime * 1000).toLong(),
+                    title = chapter.title?.trim().orEmpty(),
+                    url = chapter.url?.takeIf(String::isNotBlank),
+                    imageUrl = chapter.img?.takeIf(String::isNotBlank),
+                    toc = navigable,
+                )
+            }
             .sortedBy { it.startMs }
 
     @Serializable

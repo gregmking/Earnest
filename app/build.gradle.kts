@@ -178,6 +178,7 @@ dependencies {
     implementation(libs.reorderable) // drag to reorder Up next
 
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls) // HLS video podcasts (podcast:alternateEnclosure)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp) // streams through the app's HTTP client
     implementation(libs.androidx.media3.ui.compose)

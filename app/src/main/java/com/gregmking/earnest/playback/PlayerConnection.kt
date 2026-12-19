@@ -110,6 +110,9 @@ class PlayerConnection @Inject constructor(
     /** Stops in [minutes], at the end of the episode ([SleepArgs.END_OF_EPISODE]), or turns the timer off ([SleepArgs.OFF]). */
     fun setSleepTimer(minutes: Int) = send(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY), SleepArgs.bundle(minutes))
 
+    /** Switches the current episode between audio and video playback. */
+    fun setVideoMode(video: Boolean) = send(SessionCommand(Commands.SET_VIDEO_MODE, Bundle.EMPTY), Args.videoMode(video))
+
     private fun send(command: SessionCommand, args: Bundle) {
         connect()
         scope.launch(Dispatchers.Main) { _player.filterNotNull().first().sendCustomCommand(command, args) }

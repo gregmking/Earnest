@@ -22,8 +22,7 @@
 
     <!-- Search -->
     <string name="search_hint">Search podcasts</string>
-    <string name="search_intro">Search for a show by its name or host.</string>
-    <string name="search_privacy">Search uses Podcast Index. Only the words you type are sent, never your shows or listening history.</string>
+    <string name="search_intro">Search for a show by name or host.</string>
 
     <!-- Settings -->
     <string name="settings_appearance">Appearance</string>
@@ -50,7 +49,10 @@
     <string name="seek">Position</string>
     <string name="speed_value"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×</string>
     <string name="playback_speed">Playback speed</string>
-    <string name="speed_summary"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×, for every show</string>
+    <string name="mode_audio">Audio</string>
+    <string name="mode_video">Video</string>
+    <string name="fullscreen">Fullscreen</string>
+    <string name="exit_fullscreen">Exit fullscreen</string>
     <string name="reset">Reset</string>
     <string name="slower">Slower</string>
     <string name="faster">Faster</string>
@@ -81,9 +83,9 @@
     <string name="transcript_from_show">Transcript from the show</string>
     <string name="transcript_from_device">Transcribed on this phone</string>
     <string name="transcribe">Transcribe</string>
-    <string name="transcribe_detail">Earnest can transcribe it on this phone. Nothing about the episode leaves your phone.</string>
+    <string name="transcribe_detail">Transcribe this episode on your device.</string>
     <!-- Shown under Transcribe before the speech model has been downloaded. -->
-    <string name="transcribe_first_time">The first time, this downloads a <xliff:g id="size" example="251 MB">%1$s</xliff:g> speech model. The episode\'s audio is kept until you\'ve played it.</string>
+    <string name="transcribe_first_time">Downloads a <xliff:g id="size" example="251 MB">%1$s</xliff:g> speech model on first use.</string>
     <string name="transcribing">Transcribing</string>
     <string name="transcribing_channel">Transcribing episodes</string>
     <string name="transcribing_model">Downloading the speech model</string>
@@ -96,16 +98,18 @@
     <string name="transcribe_failed">Couldn\'t transcribe this episode</string>
     <string name="transcribe_failed_network">Couldn\'t transcribe this episode. Check your connection and try again.</string>
     <string name="settings_transcripts">Transcripts</string>
+    <string name="settings_storage">Storage</string>
     <string name="speech_model">Speech model</string>
     <string name="speech_model_standard">Standard</string>
     <string name="speech_model_small">Small</string>
     <!-- Speech model setting's summary: which one, its size, and whether it's on the phone. -->
     <string name="speech_model_summary_ready">Downloaded · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
-    <string name="speech_model_summary_not_ready">Downloads when you first transcribe · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
+    <string name="speech_model_summary_not_ready">Downloads on first use · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
     <string name="remove_speech_model">Remove speech models</string>
-    <string name="kept_audio">Episode audio kept for transcripts</string>
-    <!-- How much space kept episode audio takes, e.g. "120 MB · tap to remove". -->
-    <string name="kept_audio_summary"><xliff:g id="size" example="120 MB">%1$s</xliff:g> · tap to remove</string>
+    <string name="remove_speech_model_summary"><xliff:g id="size" example="251 MB">%1$s</xliff:g> · Tap to remove</string>
+    <string name="kept_audio">Cached audio</string>
+    <!-- How much space kept episode audio takes, e.g. "120 MB · Tap to clear". -->
+    <string name="kept_audio_summary"><xliff:g id="size" example="120 MB">%1$s</xliff:g> · Tap to clear</string>
     <string name="kept_audio_none">None</string>
     <string name="removed_from_up_next">Removed from Up next</string>
     <string name="clear_up_next">Clear</string>
@@ -130,7 +134,7 @@
     <string name="skip_ad">Skip ad</string>
     <string name="ad_label">Ad · %1$s</string>
     <string name="ads_setting">Ads</string>
-    <string name="ads_summary">Ad breaks found on your phone from chapters and transcripts</string>
+    <string name="ads_summary">Detect ad breaks in chapters and transcripts</string>
     <string name="ads_off">Off</string>
     <string name="ads_button">Show Skip</string>
     <string name="ads_auto">Auto-skip</string>
@@ -147,7 +151,7 @@
     <string name="yesterday">Yesterday</string>
     <string name="this_week">Earlier this week</string>
     <string name="earlier">Earlier</string>
-    <string name="played_near_end">Mark played when finished</string>
+    <string name="played_near_end">Mark played near end</string>
     <string name="played_near_end_summary">When less than a minute is left</string>
     <string name="marked_played">Marked played</string>
     <string name="undo">Undo</string>
@@ -165,7 +169,7 @@
     <string name="refresh">Check for new episodes</string>
     <string name="refresh_failed">Couldn\'t reach some of your shows. Try again later.</string>
     <string name="refresh_offline">You\'re offline. Showing what was saved.</string>
-    <string name="nothing_matches">Nothing here with this filter.</string>
+    <string name="nothing_matches">No matching episodes.</string>
     <string name="continue_listening">Continue listening</string>
     <string name="clear_history">Clear</string>
     <string name="clear_history_title">Clear your history?</string>
@@ -199,7 +203,7 @@
     <string name="view_list">List</string>
     <string name="up_to_date">Up to date</string>
     <string name="show_load_failed">Couldn\'t load this show. Check your connection and try again.</string>
-    <string name="not_a_feed">That address isn\'t a podcast feed.</string>
+    <string name="not_a_feed">Not a valid podcast feed.</string>
 
     <!-- Search results -->
     <string name="shortcut_search">Search</string>
@@ -217,35 +221,29 @@
     <string name="search_not_configured">Search isn\'t set up in this build. You can still add a show by pasting its feed address.</string>
 
     <!-- Welcome -->
-    <string name="welcome_title">Your shows,\nnothing else.</string>
-    <string name="welcome_message">Follow podcasts and stream new episodes. No accounts, no ads, no tracking.</string>
+    <string name="welcome_title">Your shows,\nright here.</string>
+    <string name="welcome_message">Follow podcasts, listen or watch new episodes, and read transcripts. Just your shows, no account needed.</string>
     <string name="welcome_import">Import from another app</string>
     <string name="welcome_import_summary">Brings your shows over from an OPML file.</string>
 
     <!-- OPML -->
     <string name="settings_your_shows">Your shows</string>
-    <string name="import_opml">Import from OPML</string>
+    <string name="import_opml">Import OPML</string>
     <string name="import_opml_summary">Bring shows over from another app</string>
-    <string name="export_opml">Export subscriptions</string>
+    <string name="export_opml">Export OPML</string>
     <string name="export_opml_summary">Save your shows as an OPML file</string>
     <string name="opml_empty">That file has no podcast feeds in it.</string>
-    <string name="opml_unreadable">That file isn\'t an OPML file Earnest can read.</string>
+    <string name="opml_unreadable">Couldn\'t read that OPML file.</string>
     <string name="opml_exported">Saved your shows</string>
     <string name="opml_export_failed">Couldn\'t save the file.</string>
     <string name="opml_importing">Following your shows…</string>
-    <string name="check_new_episodes">Check for new episodes</string>
-    <string name="last_checked">Every 4 hours · Last checked <xliff:g id="time" example="12 minutes ago">%1$s</xliff:g></string>
     <string name="just_now">just now</string>
     <string name="match_cover_brightness">Match cover brightness</string>
-    <string name="match_cover_brightness_summary">Now Playing turns dark for dark covers, light for light ones</string>
-    <string name="settings_privacy">Privacy</string>
-    <string name="podcast_search">Podcast search</string>
-    <string name="podcast_search_summary">Podcast Index · Only your search words are sent</string>
+    <string name="match_cover_brightness_summary">Adapt Now Playing brightness to episode artwork</string>
     <string name="ask_before_links">Ask before opening links</string>
     <string name="ask_before_links_summary">Links in show notes open in your browser</string>
     <string name="open_link_title">Open this link?</string>
     <string name="open_link">Open</string>
-    <string name="check_new_episodes_summary">Every 4 hours, when you\'re online</string>
 
     <!-- Running time -->
     <string name="running_time_minutes"><xliff:g id="minutes" example="44">%1$d</xliff:g> min</string>
