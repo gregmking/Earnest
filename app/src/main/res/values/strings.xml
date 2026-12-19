@@ -123,6 +123,8 @@
     <string name="position_of_duration"><xliff:g id="position" example="12:08">%1$s</xliff:g> of <xliff:g id="duration" example="52:16">%2$s</xliff:g></string>
     <string name="playback_failed">Couldn\'t play this episode. Check your connection and try again.</string>
     <string name="chapters">Chapters</string>
+    <string name="previous_chapter">Previous chapter</string>
+    <string name="next_chapter">Next chapter</string>
     <string name="show_notes">Show notes</string>
     <string name="episode_details">Episode details</string>
     <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -36,12 +37,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonShapes
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -487,6 +488,9 @@ private fun ColumnScope.SeekSection(
         valueText = stringResource(R.string.position_of_duration, clockTime(position), clockTime(duration)),
         onScrub = { scrub = it },
         onTouch = onScrubbing,
+        marks = remember(chapters, duration) {
+            if (duration <= 0) emptyList() else chapters.drop(1).map { it.startMs.toFloat() / duration }.filter { it in 0f..1f }
+        },
     )
     val timeStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val elapsedColor by animateColorAsState(if (scrub != null) c.primary else c.onSurfaceVariant, Motion.fade(), label = "elapsed")
@@ -495,20 +499,65 @@ private fun ColumnScope.SeekSection(
         Spacer(Modifier.weight(1f))
         if (duration > 0) Text("\u2212" + clockTime((duration - position).coerceAtLeast(0)), style = timeStyle, color = c.onSurfaceVariant)
     }
-    if (chapters.isNotEmpty()) AssistChip(
-        onClick = onChapters,
-        label = {
-            Text(chapters.lastOrNull { it.startMs <= position }?.title ?: stringResource(R.string.chapters), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingIcon = { Icon(painterResource(AppIcons.Segment), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-        shape = CircleShape,
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = c.secondaryContainer, labelColor = c.onSecondaryContainer, leadingIconContentColor = c.onSecondaryContainer,
-        ),
-        border = null,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
-    )
+    if (chapters.isNotEmpty()) {
+        val here = chapters.indexOfLast { it.startMs <= position }
+        ChapterButtons(
+            title = chapters.getOrNull(here)?.title ?: stringResource(R.string.chapters),
+            // Back goes to the start of this chapter, or the one before when you're just past its start.
+            onPrevious = {
+                val at = player.currentPosition
+                val now = chapters.indexOfLast { it.startMs <= at }
+                val target = if (now > 0 && at - chapters[now].startMs < CHAPTER_RESTART_MS) chapters[now - 1] else chapters.getOrNull(now) ?: chapters.first()
+                player.seekTo(target.startMs)
+            },
+            onNext = chapters.getOrNull(here + 1)?.let { next -> { player.seekTo(next.startMs) } },
+            onChapters = onChapters,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
 }
+
+/** Back a chapter, the chapter's name (which opens the list), forward a chapter: one connected group. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChapterButtons(title: String, onPrevious: () -> Unit, onNext: (() -> Unit)?, onChapters: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val pressed = RoundedCornerShape(12.dp)
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    Row(modifier.widthIn(max = 360.dp).height(40.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        FilledTonalButton(
+            onClick = { haptics.press(); onPrevious() },
+            shapes = ButtonShapes(RoundedCornerShape(20.dp, 6.dp, 6.dp, 20.dp), pressed),
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(48.dp).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.ChevronLeft), contentDescription = stringResource(R.string.previous_chapter), modifier = Modifier.size(20.dp))
+        }
+        FilledTonalButton(
+            onClick = onChapters,
+            shapes = ButtonShapes(RoundedCornerShape(6.dp), pressed),
+            colors = colors,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.Segment), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FilledTonalButton(
+            onClick = { haptics.press(); onNext?.invoke() },
+            enabled = onNext != null,
+            shapes = ButtonShapes(RoundedCornerShape(6.dp, 20.dp, 20.dp, 6.dp), pressed),
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(48.dp).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.ChevronRight), contentDescription = stringResource(R.string.next_chapter), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** Within this long of a chapter's start, back a chapter goes to the one before. */
+private const val CHAPTER_RESTART_MS = 3_000L
 
 /**
  * Speed, skip back, a big play/pause that morphs between a pill and a rounded square, skip

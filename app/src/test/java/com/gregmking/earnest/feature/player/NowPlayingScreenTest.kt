@@ -8,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -138,6 +140,13 @@ class NowPlayingScreenTest {
         rule.onNodeWithText("Playing from New").assertIsDisplayed()
         rule.onNodeWithText("Leaving the inland road").assertIsDisplayed().performClick()
         rule.onNodeWithText("Chapters").assertIsDisplayed()
+    }
+
+    @Test fun `chapters can be stepped through`() {
+        show()
+        rule.onNodeWithContentDescription("Previous chapter").assertIsDisplayed().assertIsEnabled()
+        // The only chapter: there's nothing after it.
+        rule.onNodeWithContentDescription("Next chapter").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test fun `the sleep timer offers its lengths`() {
