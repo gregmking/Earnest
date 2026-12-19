@@ -196,6 +196,15 @@ class PlaybackService : MediaSessionService() {
         player.prepare()
     }
 
+    /** An episode reached the front: pick it up where you left it, and put it in History if it's playing. */
+    private suspend fun begin(id: Long, fromQueue: Boolean) {
+        val saved = repository.episodeNow(id) ?: return
+        if (currentId != id) return
+        if (fromQueue && !saved.played && player.currentPosition < saved.positionMs) player.seekTo(saved.positionMs)
+        if (!player.playWhenReady) return
+        if (saved.played) repository.startAgain(id, player.currentPosition) else repository.savePosition(id, player.currentPosition)
+    }
+
     private fun saveCurrent() {
         val id = currentId ?: return
         val here = player.currentMediaItem?.episodeId == id
@@ -297,7 +306,7 @@ class PlaybackService : MediaSessionService() {
                 // Played on after being marked played: you're listening to it again.
                 val id = currentId ?: return
                 val at = player.currentPosition
-                scope.launch { if (repository.isPlayed(id)) repository.startAgain(id, at) }
+                scope.launch { if (repository.episodeNow(id)?.played == true) repository.startAgain(id, at) }
             }
         }
 
@@ -315,8 +324,9 @@ class PlaybackService : MediaSessionService() {
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
             scope.launch { settings.setLastEpisodeId(currentId) }
-            // Starting an episode puts it in History.
-            currentId?.let { id -> if (player.playWhenReady) scope.launch { repository.savePosition(id, player.currentPosition) } }
+            // Set with a place of its own when it was chosen; otherwise the queue got here by itself.
+            val fromQueue = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+            currentId?.let { id -> scope.launch { begin(id, fromQueue) } }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {

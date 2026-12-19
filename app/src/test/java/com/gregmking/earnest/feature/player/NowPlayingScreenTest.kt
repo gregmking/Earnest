@@ -138,6 +138,19 @@ class NowPlayingScreenTest {
         for (option in listOf("15 minutes", "30 minutes", "45 minutes", "1 hour", "End of episode")) rule.onNodeWithText(option).assertIsDisplayed()
     }
 
+    @Test fun `Up next lists what follows`() {
+        player.addMediaItem(
+            MediaItem.Builder().setMediaId("99").setUri("https://example.com/b.mp3")
+                .setMediaMetadata(MediaMetadata.Builder().setTitle("What the rain left").setArtist("Field Notes").setDurationMs(2_820_000).build()).build(),
+        )
+        show()
+        rule.onNodeWithContentDescription("Up next").performClick()
+        rule.onNodeWithText("What the rain left").assertIsDisplayed()
+        rule.onNodeWithText("Field Notes · 47 min").assertIsDisplayed()
+        rule.onNodeWithText("Clear").performClick()
+        rule.onNodeWithText("Nothing up next").assertIsDisplayed()
+    }
+
     @Test fun `the skip buttons follow the player's lengths`() {
         player.setSeekBackIncrementMs(15_000)
         player.setSeekForwardIncrementMs(45_000)

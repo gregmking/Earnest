@@ -11,8 +11,10 @@ class PlayerActions(
     /** Pauses or resumes whatever is loaded. */
     val togglePause: () -> Unit,
     val playNew: () -> Unit,
+    /** Puts an episode right after the current one. */
+    val playNext: (episodeId: Long) -> Unit,
     /** Marks an episode played or unplayed, with a moment to undo marking it played. */
     val setPlayed: (episodeId: Long, played: Boolean) -> Unit,
 )
 
-val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, { _, _ -> }) }
+val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, { _, _ -> }) }

@@ -9,6 +9,9 @@ import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.playback.SleepTimer
+import com.gregmking.earnest.playback.insertUpNext
+import com.gregmking.earnest.playback.playNext
+import com.gregmking.earnest.playback.removeUpNext
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -43,6 +46,13 @@ class PlayerViewModel @Inject constructor(
 
     fun playNew() = connection.playNew()
 
+    /** Plays [episodeId] after the current episode, or now if nothing is loaded. True if it was queued. */
+    fun playNext(episodeId: Long): Boolean {
+        val player = player.value?.takeIf { it.mediaItemCount > 0 }
+        if (player == null) { play(episodeId); return false }
+        return player.playNext(episodeId)
+    }
+
     fun setSpeed(speed: Float) {
         // Through the player, so the change is heard at once; the service keeps it.
         player.value?.setPlaybackSpeed(speed) ?: viewModelScope.launch { settings.setSpeed(speed) }
@@ -52,10 +62,18 @@ class PlayerViewModel @Inject constructor(
 
     /** Marks an episode played or unplayed; [onDone] gets it as it was, for [undoPlayed]. */
     fun setPlayed(episodeId: Long, played: Boolean, onDone: (EpisodeEntity) -> Unit) {
+        // Played already, so it needn't come up again.
+        if (played) leftUpNext = player.value?.removeUpNext(episodeId)?.let { episodeId to it }
         viewModelScope.launch { repository.setPlayed(episodeId, played)?.let(onDone) }
     }
 
-    fun undoPlayed(before: EpisodeEntity) { viewModelScope.launch { repository.restoreState(before) } }
+    /** The episode last taken out of Up next for being played, and where it was. */
+    private var leftUpNext: Pair<Long, Int>? = null
+
+    fun undoPlayed(before: EpisodeEntity) {
+        leftUpNext?.let { (id, at) -> if (id == before.id) player.value?.insertUpNext(id, at) }
+        viewModelScope.launch { repository.restoreState(before) }
+    }
 
     fun episode(episodeId: Long?): Flow<EpisodeWithShow?> =
         if (episodeId == null) flowOf(null) else repository.episodeWithShow(episodeId)
