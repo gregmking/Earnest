@@ -62,15 +62,17 @@ class SpeechModels @Inject constructor(
     fun sizeOnDisk(model: SpeechModel): Long = dir(model).listFiles()?.sumOf { it.length() } ?: 0
 
     /**
-     * Downloads, checks and unpacks [model] if it isn't here yet. [onProgress] gets 0 to 1. Throws
+     * Downloads, checks and unpacks [model] if it isn't here yet. [onProgress] gets 0 to 1 for the
+     * download, then [onUnpack] is called as unpacking starts. Throws
      * if the download fails or doesn't match its checksum; a partial download is never used.
      */
-    suspend fun ensure(model: SpeechModel, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun ensure(model: SpeechModel, onProgress: (Float) -> Unit, onUnpack: () -> Unit) = withContext(Dispatchers.IO) {
         if (isReady(model)) return@withContext
         root.mkdirs()
         val archive = File(context.cacheDir, "${model.folder}.tar.bz2")
         try {
             download(model, archive, onProgress)
+            onUnpack()
             val unpacking = File(root, "${model.folder}.unpacking").apply { deleteRecursively(); mkdirs() }
             TarArchiveInputStream(BZip2CompressorInputStream(archive.inputStream().buffered())).use { tar ->
                 while (true) {

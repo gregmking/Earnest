@@ -51,7 +51,7 @@ class TranscriptionWorker @AssistedInject constructor(
         val model = settings.speechModel.first()
         return try {
             report(Stage.Model, 0f)
-            models.ensure(model) { report(Stage.Model, it) }
+            models.ensure(model, onProgress = { report(Stage.Model, it) }, onUnpack = { report(Stage.Unpack, 0f) })
             report(Stage.Audio, 0f)
             val file = audio.download(episode.audioUrl) { report(Stage.Audio, it) }
             report(Stage.Transcribe, 0f)
@@ -116,7 +116,7 @@ class TranscriptionWorker @AssistedInject constructor(
             .setSmallIcon(AppIcons.Transcribe)
             .setContentTitle(context.getString(R.string.transcribing))
             .setContentText(context.getString(stage.label))
-            .setProgress(100, (fraction * 100).toInt(), false)
+            .setProgress(100, (fraction * 100).toInt(), stage == Stage.Unpack)
             .setOngoing(true)
             .setSilent(true)
             .addAction(0, context.getString(R.string.stop), WorkManager.getInstance(context).createCancelPendingIntent(id))
@@ -127,6 +127,8 @@ class TranscriptionWorker @AssistedInject constructor(
     /** What the work is doing, for the transcript view and the notification. */
     enum class Stage(val label: Int) {
         Model(R.string.transcribing_model),
+        /** Takes a while and its length isn't known, so it shows no percentage. */
+        Unpack(R.string.transcribing_unpack),
         Audio(R.string.transcribing_audio),
         Transcribe(R.string.transcribing_speech),
     }

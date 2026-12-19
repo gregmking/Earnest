@@ -28,12 +28,12 @@ object AdRules {
 
     // A line that starts an ad read.
     private val Opener = Regex(
-        """(?i)\b(brought to you by|sponsored by|(this|today's) (episode|show|podcast) is (supported|sponsored|brought to you) by|support for (this|the) (show|podcast|episode) comes from|thanks to our sponsors?|a word from our sponsors?|our sponsor (today|this week)|we'll be right back|after (this|these) (short )?(message|break)s?|let's take a (quick|short) break)\b""",
+        """(?i)\b(brought to you by|sponsored by|(this|today's) (episode|show|podcast) is (supported|sponsored|brought to you) by|(this message|support for (this|the) (show|podcast|episode)|support for [\w ]{1,40}) comes from|thanks to our sponsors?|a word from our sponsors?|our sponsor (today|this week)|we'll be right back|after (this|these) (short )?(message|break)s?|let's take a (quick|short) break)\b""",
     )
 
     // A line that sounds like an ad.
     private val Signal = Regex(
-        """(?i)\b(promo code|offer code|use (the )?code|discount code|percent off|\d+ ?% off|free trial|first (month|order|box)|dot com slash|\.com/\w+|terms (and conditions )?apply|limited time|sign up (today|now)|go to [\w-]+ ?(dot ?com|\.com)|visit [\w-]+ ?(dot ?com|\.com)|download the app|money-back guarantee|free shipping|exclusive offer|special offer|sponsor|brought to you by)\b""",
+        """(?i)\b(promo code|offer code|use (the )?code|discount code|percent off|\d+ ?% off|free trial|first (month|order|box)|dot com slash|\.com/\w+|terms (and conditions )?apply|limited time|sign up (today|now)|(go to|visit|learn more at|more at) [\w-]+ ?(dot ?com|\.com)|download the app|money-back guarantee|free shipping|exclusive offer|special offer|sponsor|brought to you by)\b""",
     )
 
     // A line that says the show is back.
@@ -68,8 +68,10 @@ object AdRules {
                 j++
             }
             val ad = AdBreak(first.startMs!!, end(timed[last]), AdBreak.FROM_TRANSCRIPT)
-            // One stray "sponsored by" in conversation isn't an ad: it takes a second sign.
-            if (last > i && ad.lengthMs in MIN_MS..MAX_MS) found += ad
+            // One stray "sponsored by" in conversation isn't an ad: it takes a second sign. A phone's own
+            // transcript can hold a whole ad in one long line, so the rest of the opening line counts too.
+            val second = last > i || Signal.containsMatchIn(Opener.replace(first.text, " "))
+            if (second && ad.lengthMs in MIN_MS..MAX_MS) found += ad
             i = last + 1
         }
         return found
