@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.AppBarWithSearch
@@ -28,6 +29,8 @@ import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -68,6 +71,8 @@ import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.MagneticStackState
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.count
+import com.gregmking.earnest.core.ui.highlight
+import com.gregmking.earnest.core.ui.queryWords
 import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.data.db.EpisodeWithShow
@@ -108,7 +113,8 @@ fun PodcastSearchBar(onSettings: () -> Unit) {
 /**
  * The full-screen search view the bar expands into: shows from Podcast Index, with a Follow
  * button on each, then matching episodes from the shows you follow. A pasted feed address can be
- * added directly. Tapping a show opens its page through [onOpenShow].
+ * added directly. Tapping a show opens its page through [onOpenShow]. Chips narrow the results to
+ * podcasts or to your own episodes, which are searched without sending anything.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -120,10 +126,22 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val stack = rememberMagneticStackState()
+    val filter by vm.scope.collectAsStateWithLifecycle()
+    // Kept here, not in the view, so coming back from a result finds the list where you left it.
+    val listState = rememberLazyListState()
+    val haptics = rememberHaptics()
     var problem by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(search.field) {
-        snapshotFlow { search.field.text.toString() }.collect { problem = null; vm.setQuery(it) }
+        var query = search.field.text.toString()
+        vm.setQuery(query)
+        snapshotFlow { search.field.text.toString() }.collect {
+            if (it == query) return@collect
+            query = it
+            problem = null
+            listState.requestScrollToItem(0)
+            vm.setQuery(it)
+        }
     }
     LaunchedEffect(vm) {
         vm.eventFlow.collect { event ->
@@ -140,9 +158,22 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
 
     ExpandedFullScreenSearchBar(state = search.state, inputField = { SearchField(search) }) {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
             modifier = Modifier.fillMaxSize().imePadding(),
         ) {
+            if (state != SearchState.Idle) item(key = "scope") {
+                Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((option, label) in listOf(SearchScope.Podcasts to R.string.search_podcasts, SearchScope.YourEpisodes to R.string.search_scope_episodes)) {
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { haptics.tick(); listState.requestScrollToItem(0); vm.setScope(option.takeIf { filter != it }) },
+                            label = { Text(stringResource(label)) },
+                            leadingIcon = if (filter == option) { { Icon(painterResource(AppIcons.Check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) } } else null,
+                        )
+                    }
+                }
+            }
             problem?.let { message -> item(key = "problem") { Notice(stringResource(message), Modifier.animateItem()) } }
             when (val s = state) {
                 SearchState.Idle -> item(key = "intro") {
@@ -158,29 +189,32 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
                 is SearchState.Results -> {
+                    val words = queryWords(s.query)
                     s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
                     if (s.shows.isNotEmpty()) {
                         sectionHeader("shows-header") { stringResource(R.string.search_podcasts) }
                         itemsIndexed(s.shows, key = { _, r -> "show:" + r.feedUrl }) { i, result ->
                             ResultRow(
-                                result = result, index = i, count = s.shows.size,
+                                result = result, index = i, count = s.shows.size, words = words,
                                 followed = result.feedUrl in followed, busy = result.feedUrl in busy,
                                 onClick = { vm.open(result.feedUrl) },
                                 onFollow = { vm.setFollowed(result.feedUrl, it) },
                                 modifier = Modifier.animateItem(),
                             )
                         }
-                    } else if (s.feedUrl == null) item(key = "none") {
+                    } else if (s.feedUrl == null && s.scope != SearchScope.YourEpisodes) item(key = "none") {
                         Notice(stringResource(R.string.search_no_results, s.query))
+                    } else if (s.scope == SearchScope.YourEpisodes && s.episodes.isEmpty()) item(key = "none") {
+                        Notice(stringResource(R.string.search_no_episodes, s.query))
                     }
-                    yourEpisodes(s.episodes, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, words, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
                 is SearchState.Failed -> {
                     s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
                     if (s.feedUrl == null) item(key = "failed") {
                         Notice(stringResource(if (s.reason == SearchState.Reason.NotConfigured) R.string.search_not_configured else R.string.search_failed))
                     }
-                    yourEpisodes(s.episodes, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, queryWords(s.query), stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
             }
             item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
@@ -206,11 +240,11 @@ private fun LazyListScope.addByUrl(url: String, busy: Boolean, onClick: () -> Un
     }
 }
 
-private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, stack: MagneticStackState, onOpenEpisode: (Long) -> Unit) {
+private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, words: List<String>, stack: MagneticStackState, onOpenEpisode: (Long) -> Unit) {
     if (episodes.isEmpty()) return
     sectionHeader("episodes-header") { stringResource(R.string.search_your_episodes) }
     itemsIndexed(episodes, key = { _, e -> "episode:" + e.episode.id }) { i, e ->
-        EpisodeRow(e, i, episodes.size, stack, onClick = { onOpenEpisode(e.episode.id) }, modifier = Modifier.animateItem())
+        EpisodeRow(e, i, episodes.size, stack, onClick = { onOpenEpisode(e.episode.id) }, highlight = words, modifier = Modifier.animateItem())
     }
 }
 
@@ -221,6 +255,7 @@ private fun ResultRow(
     result: SearchResult,
     index: Int,
     count: Int,
+    words: List<String>,
     followed: Boolean,
     busy: Boolean,
     onClick: () -> Unit,
@@ -241,7 +276,7 @@ private fun ResultRow(
         ) {
             Artwork(result.imageUrl, 56.dp)
             Column(Modifier.weight(1f)) {
-                Text(result.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(highlight(result.title, words, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (details.isNotEmpty()) Text(
                     details,
                     style = MaterialTheme.typography.bodyMedium,

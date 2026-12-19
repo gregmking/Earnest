@@ -9,6 +9,7 @@ import com.gregmking.earnest.data.search.PodcastIndex
 import com.gregmking.earnest.data.search.SearchNotConfiguredException
 import com.gregmking.earnest.data.search.SearchResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -23,7 +25,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+
+/** Narrows search to one kind of result. */
+enum class SearchScope { Podcasts, YourEpisodes }
 
 /** What the search view shows for the current query. */
 sealed interface SearchState {
@@ -34,6 +38,7 @@ sealed interface SearchState {
         val query: String,
         val shows: List<SearchResult>,
         val episodes: List<EpisodeWithShow>,
+        val scope: SearchScope?,
         /** The query looks like a feed address; offer to add it directly. */
         val feedUrl: String?,
     ) : SearchState
@@ -54,6 +59,10 @@ class SearchViewModel @Inject constructor(
     private val repository: PodcastRepository,
 ) : ViewModel() {
     private val query = MutableStateFlow("")
+    private val _scope = MutableStateFlow<SearchScope?>(null)
+
+    /** The kind of result to show, or null for both. */
+    val scope: StateFlow<SearchScope?> = _scope
     private val _state = MutableStateFlow<SearchState>(SearchState.Idle)
     val state: StateFlow<SearchState> = _state
 
@@ -68,28 +77,49 @@ class SearchViewModel @Inject constructor(
     private val events = Channel<SearchEvent>(Channel.BUFFERED)
     val eventFlow = events.receiveAsFlow()
 
+    /** The last full results, so changing [scope] doesn't ask Podcast Index again. */
+    private var found: SearchState.Results? = null
+
     init {
         viewModelScope.launch {
-            query.map { it.trim() }.distinctUntilChanged().debounce { if (it.isEmpty()) 0L else 400L }.collectLatest { q ->
+            // A pause in typing starts a search; choosing what to look through does so at once.
+            val typed = query.map { it.trim() }.distinctUntilChanged().debounce { if (it.isEmpty()) 0L else 400L }
+            combine(typed, _scope) { q, scope -> q to scope }.collectLatest { (q, scope) ->
                 if (q.isEmpty()) { _state.value = SearchState.Idle; return@collectLatest }
+                if (scope == SearchScope.YourEpisodes) {
+                    // Only this phone is searched, so nothing is sent.
+                    _state.value = SearchState.Results(q, emptyList(), repository.searchEpisodes(q), scope, feedUrl = null)
+                    return@collectLatest
+                }
+                found?.takeIf { it.query == q }?.let {
+                    _state.value = if (scope == null) it else it.copy(episodes = emptyList(), scope = scope)
+                    return@collectLatest
+                }
                 _state.value = SearchState.Loading
                 val feedUrl = q.takeIf(::looksLikeAddress)?.let(PodcastRepository::normalizeFeedUrl)
                 val episodes = repository.searchEpisodes(q)
                 _state.value = try {
                     val shows = if (feedUrl != null && !index.configured) emptyList() else index.search(q)
-                    SearchState.Results(q, shows, episodes, feedUrl)
+                    SearchState.Results(q, shows, episodes, scope = null, feedUrl).also { found = it }
+                        .let { if (scope == null) it else it.copy(episodes = emptyList(), scope = scope) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: SearchNotConfiguredException) {
-                    SearchState.Failed(q, SearchState.Reason.NotConfigured, feedUrl, episodes)
+                    SearchState.Failed(q, SearchState.Reason.NotConfigured, feedUrl, episodes.takeIf { scope == null }.orEmpty())
                 } catch (_: Exception) {
-                    SearchState.Failed(q, SearchState.Reason.Offline, feedUrl, episodes)
+                    SearchState.Failed(q, SearchState.Reason.Offline, feedUrl, episodes.takeIf { scope == null }.orEmpty())
                 }
             }
         }
     }
 
-    fun setQuery(text: String) { query.value = text }
+    fun setQuery(text: String) {
+        query.value = text
+        // The next search starts with everything again.
+        if (text.isBlank()) _scope.value = null
+    }
+
+    fun setScope(scope: SearchScope?) { _scope.value = scope }
 
     /** Opens the show's page, reading its feed first if it's new to Earnest. */
     fun open(feedUrl: String) = withBusy(feedUrl) {

@@ -53,6 +53,7 @@ import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.NowPlayingBars
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SwipeAction
+import com.gregmking.earnest.core.ui.highlight
 import com.gregmking.earnest.core.ui.publishDate
 import com.gregmking.earnest.core.ui.rememberStackRowShape
 import com.gregmking.earnest.core.ui.runningTime
@@ -79,6 +80,8 @@ fun EpisodeRow(
     showsShow: Boolean = true,
     /** False under a heading that already gives the day. */
     showsDate: Boolean = true,
+    /** Words to pick out in the title, in search. */
+    highlight: List<String> = emptyList(),
 ) {
     val episode = item.episode
     val nowPlaying = LocalNowPlaying.current
@@ -131,7 +134,7 @@ fun EpisodeRow(
                         modifier = Modifier.padding(end = 10.dp),
                     )
                     Text(
-                        episode.title,
+                        highlight(episode.title, highlight, c.primary),
                         style = MaterialTheme.typography.titleMedium,
                         color = titleColor,
                         maxLines = 2,

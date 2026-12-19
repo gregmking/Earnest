@@ -146,6 +146,8 @@
 
     <!-- Search results -->
     <string name="search_podcasts">Podcasts</string>
+    <string name="search_scope_episodes">Your episodes</string>
+    <string name="search_no_episodes">No episodes in your shows match \u201c<xliff:g id="query" example="history">%1$s</xliff:g>\u201d.</string>
     <string name="search_your_episodes">In your shows</string>
     <string name="search_add_by_url">Add this feed</string>
     <string name="search_no_results">No shows match \u201c<xliff:g id="query" example="history">%1$s</xliff:g>\u201d.</string>
