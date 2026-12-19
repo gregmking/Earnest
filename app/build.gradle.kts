@@ -185,6 +185,10 @@ dependencies {
     testImplementation(libs.kxml2)
     // Screens and gestures are tested on the JVM too, under Robolectric.
     testImplementation(libs.robolectric)
+    // The playback service is tested as it runs, with everything Hilt gives it.
+    testImplementation(libs.hilt.android.testing)
+    kspTest(libs.hilt.compiler)
+    kspTest(libs.kotlin.metadata.jvm)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

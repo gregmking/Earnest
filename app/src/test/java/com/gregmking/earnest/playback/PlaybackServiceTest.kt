@@ -1,0 +1,173 @@
+package com.gregmking.earnest.playback
+
+import android.content.Context
+import android.os.Bundle
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.util.concurrent.ListenableFuture
+import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.db.EarnestDatabase
+import com.gregmking.earnest.data.db.EpisodeEntity
+import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.settings.SettingsRepository
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import java.time.Duration
+import javax.inject.Inject
+
+/** The playback service as it runs, with its own player, database and settings. Streams never load: nothing answers at their address. */
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = HiltTestApplication::class)
+class PlaybackServiceTest {
+    @get:Rule val hilt = HiltAndroidRule(this)
+    @Inject lateinit var db: EarnestDatabase
+    @Inject lateinit var repository: PodcastRepository
+    @Inject lateinit var settings: SettingsRepository
+
+    private lateinit var service: ServiceController<PlaybackService>
+    private lateinit var browser: MediaBrowser
+    private lateinit var ids: List<Long>
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+
+    @Before fun setUp() {
+        hilt.inject()
+        runBlocking {
+            val now = System.currentTimeMillis()
+            suspend fun show(title: String) = db.shows().insert(
+                ShowEntity(
+                    feedUrl = "http://127.0.0.1:1/$title", title = title, author = null, description = null, imageUrl = null, link = null,
+                    categories = "", followed = true, followedAt = 1, etag = null, lastModified = null, refreshedAt = now,
+                ),
+            )
+            val notes = show("The Field Notes")
+            val trail = show("Paper Trail")
+            fun episode(show: Long, title: String, age: Long, position: Long = 0) = EpisodeEntity(
+                showId = show, guid = title, title = title, description = null, publishedAt = now - age * 3_600_000, durationMs = 2_400_000,
+                audioUrl = "http://127.0.0.1:1/$age.mp3", audioType = null, audioBytes = null, imageUrl = null, link = null,
+                season = null, number = null, type = null, chaptersUrl = null, isNew = true, positionMs = position, lastPlayedAt = position.takeIf { it > 0 },
+            )
+            ids = db.episodes().insert(
+                listOf(
+                    episode(notes, "The long way to the harbor", 1),
+                    episode(trail, "Letters never sent", 2, position = 600_000),
+                    episode(notes, "A natural history of the tide clock", 3),
+                ),
+            )
+        }
+        start()
+    }
+
+    @After fun tearDown() { stop(); db.close() }
+
+    private fun start() {
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+        val session = service.get().onGetSession(androidx.media3.session.MediaSession.ControllerInfo.createTestOnlyControllerInfo(context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true))!!
+        browser = MediaBrowser.Builder(context, session.token).buildAsync().await()
+    }
+
+    private fun stop() {
+        browser.release()
+        service.destroy()
+        idle()
+    }
+
+    private fun idle() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
+
+    private fun until(what: String, check: () -> Boolean) {
+        repeat(600) { if (check()) return; idle() }
+        error("Never happened: $what")
+    }
+
+    private fun <T> ListenableFuture<T>.await(): T { until("an answer") { isDone }; return get() }
+
+    private fun send(name: String, args: Bundle = Bundle.EMPTY) = browser.sendCustomCommand(SessionCommand(name, Bundle.EMPTY), args).await()
+
+    private fun queue(player: Player = browser) = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }
+
+    @Test fun `an episode plays from where you left it, with New after it`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("the queue") { queue() == listOf(ids[1], ids[2]) }
+        assertEquals(600_000, browser.currentPosition)
+        assertTrue(browser.playWhenReady)
+    }
+
+    @Test fun `a restart brings back the queue, paused where you stopped`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("the queue saved") { runBlocking { settings.queue.first() == listOf(ids[1], ids[2]) && settings.lastEpisodeId.first() == ids[1] } }
+        stop()
+        start()
+        send(Commands.RESTORE)
+        until("the queue") { queue() == listOf(ids[1], ids[2]) }
+        assertEquals(600_000, browser.currentPosition)
+        assertFalse(browser.playWhenReady)
+    }
+
+    @Test fun `the car browses New, In progress and Shows`() {
+        val root = browser.getLibraryRoot(null).await().value!!
+        fun inside(id: String) = browser.getChildren(id, 0, 50, null).await().value!!
+        val tabs = inside(root.mediaId)
+        assertEquals(listOf("New", "In progress", "Shows"), tabs.map { it.mediaMetadata.title })
+        assertEquals(ids, inside(tabs[0].mediaId).map { it.episodeId })
+        assertEquals(listOf(ids[1]), inside(tabs[1].mediaId).map { it.episodeId })
+        val shows = inside(tabs[2].mediaId)
+        assertEquals(listOf("The Field Notes", "Paper Trail"), shows.map { it.mediaMetadata.title })
+        assertEquals(listOf(ids[0], ids[2]), inside(shows[0].mediaId).map { it.episodeId })
+        // One page at a time.
+        assertEquals(listOf(ids[2]), browser.getChildren(tabs[0].mediaId, 1, 2, null).await().value!!.map { it.episodeId })
+    }
+
+    private fun ask(words: String) = browser.setMediaItem(
+        MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(words).build()).build(),
+    )
+
+    @Test fun `asking for a show plays its newest unplayed episode`() {
+        runBlocking { repository.finish(ids[0]) }
+        ask("field notes")
+        until("the episode") { queue().firstOrNull() == ids[2] }
+    }
+
+    @Test fun `asking for an episode plays it`() {
+        ask("Letters never")
+        until("the episode") { queue().firstOrNull() == ids[1] && browser.currentPosition == 600_000L }
+    }
+
+    @Test fun `asking for nothing in particular plays New`() {
+        ask("")
+        until("New") { queue() == ids }
+    }
+
+    @Test fun `picking an episode in the car plays it as the app does`() {
+        browser.setMediaItem(MediaItem.Builder().setMediaId(ids[1].toString()).build())
+        until("the queue") { queue() == listOf(ids[1], ids[2]) && browser.currentPosition == 600_000L }
+    }
+
+    @Test fun `skipping on keeps your place and moves the queue along`() {
+        send(Commands.PLAY_NEW)
+        until("New") { queue() == ids }
+        browser.seekToNextMediaItem()
+        until("the next one, where you left it") { browser.currentMediaItem?.episodeId == ids[1] && browser.currentPosition == 600_000L }
+        assertFalse(runBlocking { repository.episodeNow(ids[0])!!.played })
+    }
+}

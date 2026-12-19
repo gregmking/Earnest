@@ -26,6 +26,8 @@ All of these connections are encrypted (HTTPS) whenever the publisher supports i
 
 Earnest doesn't send the list of shows you follow, what you listen to, or anything that identifies you to the developer or anyone else.
 
+**Android Auto**, if you use it, reads your shows, episodes and their artwork from Earnest to show them on your car's screen. That stays between the two apps on your phone as far as Earnest is concerned; Android Auto is Google's, under Google's privacy policy.
+
 **Send feedback** in Settings opens a new issue on GitHub in your browser, with Earnest's version, your Android version and your phone's model filled in. Nothing is sent unless you post it, and you can edit or remove those details first.
 
 ## Children

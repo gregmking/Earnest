@@ -6,12 +6,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import java.text.Normalizer
-
-private val Marks = Regex("\\p{Mn}+")
-
-/** [text] as it's compared in search: lowercase, without accents. */
-private fun searchKey(text: String): String = Marks.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "").lowercase()
+import com.gregmking.earnest.core.text.searchKey
 
 /** The words of a query, for [highlight]. */
 fun queryWords(query: String): List<String> = searchKey(query).split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
