@@ -105,7 +105,7 @@ class PlayerViewModel @Inject constructor(
         if (episodeId == null) return emptyFlow()
         viewModelScope.launch {
             val episode = repository.episode(episodeId).first() ?: return@launch
-            episode.chaptersUrl?.let { repository.loadChapters(episodeId, it) }
+            repository.loadChapters(episode)
         }
         return repository.chapters(episodeId)
     }

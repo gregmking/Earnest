@@ -76,7 +76,11 @@ data class EpisodeEntity(
     val lastPlayedAt: Long? = null,
 )
 
-/** A chapter of an episode, from its feed or its chapters file. */
+/**
+ * A chapter of an episode. [source] says where it came from: the feed or its chapters file
+ * ([CHAPTERS_FEED]), the audio file itself ([CHAPTERS_AUDIO]) or times in the show notes
+ * ([CHAPTERS_NOTES]). An episode's chapters all come from one source, the best one it has.
+ */
 @Entity(
     tableName = "chapters",
     primaryKeys = ["episodeId", "startMs"],
@@ -88,7 +92,22 @@ data class ChapterEntity(
     val title: String,
     val url: String?,
     val imageUrl: String?,
-)
+    @ColumnInfo(defaultValue = CHAPTERS_FEED) val source: String = CHAPTERS_FEED,
+) {
+    companion object {
+        const val CHAPTERS_FEED = "feed"
+        const val CHAPTERS_AUDIO = "audio"
+        const val CHAPTERS_NOTES = "notes"
+
+        /** Higher is better: a source never replaces a better one. */
+        fun rank(source: String?) = when (source) {
+            CHAPTERS_FEED -> 3
+            CHAPTERS_AUDIO -> 2
+            CHAPTERS_NOTES -> 1
+            else -> 0
+        }
+    }
+}
 
 /**
  * An episode's transcript: where it came from, whether its lines have times, and (while it's being

@@ -118,7 +118,7 @@ class EpisodeViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             val e = repository.episode(episodeId).first() ?: return@launch
-            e.chaptersUrl?.let { repository.loadChapters(episodeId, it) }
+            repository.loadChapters(e)
         }
     }
 

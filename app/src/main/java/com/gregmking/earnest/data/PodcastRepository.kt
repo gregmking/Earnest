@@ -10,8 +10,10 @@ import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.data.feed.ChaptersJson
 import com.gregmking.earnest.data.feed.Feed
+import com.gregmking.earnest.data.feed.FeedChapter
 import com.gregmking.earnest.data.feed.FeedEpisode
 import com.gregmking.earnest.data.feed.FeedParser
+import com.gregmking.earnest.data.feed.NotesChapters
 import com.gregmking.earnest.data.network.await
 import com.gregmking.earnest.data.opml.Opml
 import com.gregmking.earnest.data.opml.OpmlFeed
@@ -104,25 +106,38 @@ class PodcastRepository @Inject constructor(
     suspend fun setDuration(episodeId: Long, durationMs: Long) = episodes.setDuration(episodeId, durationMs)
 
     /**
-     * Reads an episode's chapters file (Podcasting 2.0 JSON chapters) the first time it's needed.
-     * Chapters already in the feed, or already read, are kept. Failures are quiet: chapters are a
-     * nice extra, never a reason to show an error.
+     * Fills in an episode's chapters the first time they're needed: its chapters file (Podcasting
+     * 2.0 JSON chapters) when it has one, otherwise times listed in its show notes. Chapters from the
+     * feed are kept. Failures are quiet: chapters are a nice extra, never a reason to show an error.
      */
-    suspend fun loadChapters(episodeId: Long, chaptersUrl: String) {
-        if (chapters.count(episodeId) > 0) return
-        val list = try {
-            client.newCall(Request.Builder().url(chaptersUrl).build()).await().use { response ->
-                if (!response.isSuccessful) return
-                ChaptersJson.parse(response.body.string())
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+    suspend fun loadChapters(episode: EpisodeEntity) {
+        val id = episode.id
+        if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
+        val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()
+        if (file.isNotEmpty()) {
+            chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl) })
             return
         }
-        if (list.isNotEmpty()) {
-            chapters.replace(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl) })
+        val notes = withContext(Dispatchers.Default) { NotesChapters.parse(episode.description, episode.durationMs) }
+        if (notes.isNotEmpty()) {
+            chapters.offer(id, notes.map { ChapterEntity(id, it.startMs, it.title, null, null, ChapterEntity.CHAPTERS_NOTES) })
         }
+    }
+
+    /** Chapters written into the audio file itself; kept unless the feed gives better ones. */
+    suspend fun offerAudioChapters(episodeId: Long, list: List<FeedChapter>) {
+        if (list.size < 2) return
+        chapters.offer(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl, ChapterEntity.CHAPTERS_AUDIO) })
+    }
+
+    private suspend fun fetchChapters(url: String): List<FeedChapter> = try {
+        client.newCall(Request.Builder().url(url).build()).await().use { response ->
+            if (!response.isSuccessful) emptyList() else ChaptersJson.parse(response.body.string())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun newSince() = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS)

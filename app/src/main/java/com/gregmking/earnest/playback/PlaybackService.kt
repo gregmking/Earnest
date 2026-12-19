@@ -13,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -422,6 +423,13 @@ class PlaybackService : MediaLibraryService() {
             // Set with a place of its own when it was chosen; otherwise the queue got here by itself.
             val fromQueue = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
             currentId?.let { id -> scope.launch { begin(id, fromQueue) } }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            // Chapters in the audio file itself, used when the feed gives none.
+            val id = currentId ?: return
+            val found = AudioChapters.from(tracks)
+            if (found.size >= 2) scope.launch { repository.offerAudioChapters(id, found) }
         }
 
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {

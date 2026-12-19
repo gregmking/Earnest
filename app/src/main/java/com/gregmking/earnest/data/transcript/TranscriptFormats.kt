@@ -110,6 +110,9 @@ object TranscriptFormats {
 
     private val Breaks = Regex("""(?i)<\s*(br|/p|/div|/li|/h\d)\s*/?>""")
 
+    /** HTML as plain text, one line per paragraph, line break or list item. */
+    fun plainText(text: String): String = html(text)
+
     private fun html(text: String): String =
         decodeEntities(text.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "").replace(Breaks, "\n").replace(Tag, ""))
 

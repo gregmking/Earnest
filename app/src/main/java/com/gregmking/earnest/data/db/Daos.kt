@@ -172,6 +172,9 @@ interface ChapterDao {
     @Query("SELECT COUNT(*) FROM chapters WHERE episodeId = :episodeId")
     suspend fun count(episodeId: Long): Int
 
+    @Query("SELECT source FROM chapters WHERE episodeId = :episodeId LIMIT 1")
+    suspend fun source(episodeId: Long): String?
+
     @Query("DELETE FROM chapters WHERE episodeId = :episodeId")
     suspend fun clear(episodeId: Long)
 
@@ -182,6 +185,15 @@ interface ChapterDao {
     suspend fun replace(episodeId: Long, chapters: List<ChapterEntity>) {
         clear(episodeId)
         insert(chapters)
+    }
+
+    /** Puts in [chapters] unless the episode already has chapters from a source as good or better. */
+    @Transaction
+    suspend fun offer(episodeId: Long, chapters: List<ChapterEntity>): Boolean {
+        val incoming = chapters.firstOrNull()?.source ?: return false
+        if (ChapterEntity.rank(source(episodeId)) >= ChapterEntity.rank(incoming)) return false
+        replace(episodeId, chapters)
+        return true
     }
 }
 
