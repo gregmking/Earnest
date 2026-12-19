@@ -8,6 +8,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.gregmking.earnest.data.refresh.RefreshWorker
 import com.gregmking.earnest.playback.widget.EarnestWidget
+import com.gregmking.earnest.transcription.AudioCleanup
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
@@ -16,12 +17,14 @@ import javax.inject.Provider
 class EarnestApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
     @Inject lateinit var imageLoader: Provider<ImageLoader>
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var audioCleanup: AudioCleanup
 
     override fun onCreate() {
         super.onCreate()
         RefreshWorker.schedule(this)
         AppShortcuts.publish(this)
         EarnestWidget.refreshPreview(this)
+        audioCleanup.start()
     }
 
     // Artwork loads through the app's own HTTP client and disk cache.

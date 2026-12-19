@@ -2,18 +2,24 @@ package com.gregmking.earnest.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -29,12 +35,14 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.gregmking.earnest.MainActivity
 import com.gregmking.earnest.R
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.playback.widget.EarnestWidget
 import com.gregmking.earnest.playback.widget.WidgetState
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.EpisodeAudio
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +82,9 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var client: OkHttpClient
     @Inject lateinit var car: CarLibrary
     @Inject lateinit var covers: CoverFiles
+    @Inject lateinit var audio: EpisodeAudio
+    @Inject lateinit var ads: AdRepository
+    @Inject lateinit var adSkips: AdSkips
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
@@ -92,11 +103,23 @@ class PlaybackService : MediaLibraryService() {
     private var sleepTimer = SleepTimer.OFF
     private var sleeping: Job? = null
     private var ticking: Job? = null
+    private lateinit var adSkipper: AdSkipper
+
+    /**
+     * Streams through the app's HTTP client, but plays the phone's copy of an episode when one was
+     * kept for its transcript, so the transcript's times match what's heard.
+     */
+    private fun episodeAudioSource(): DataSource.Factory =
+        ResolvingDataSource.Factory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(client))) { spec ->
+            val scheme = spec.uri.scheme
+            if (scheme != "http" && scheme != "https") spec
+            else audio.copyOf(spec.uri.toString())?.let { spec.withUri(Uri.fromFile(it)) } ?: spec
+        }
 
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(client)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(episodeAudioSource()))
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
             .setWakeMode(C.WAKE_MODE_NETWORK) // streaming: keep Wi-Fi up with the screen off
@@ -104,13 +127,21 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
             .build()
         player.addListener(listener)
+        adSkipper = AdSkipper(player, scope, ads, settings, adSkips).also { it.start() }
 
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_NOW_PLAYING).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, player, Callback())
+        // Skip forward inside an ad goes to its end, from the app, the notification, earbuds or a car.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun seekForward() {
+                val ad = adSkipper.adAt(player.currentPosition)
+                if (ad != null) player.seekTo(ad.endMs) else super.seekForward()
+            }
+        }
+        session = MediaLibrarySession.Builder(this, sessionPlayer, Callback())
             .setSessionActivity(open)
             .setMediaButtonPreferences(skipButtons(SettingsRepository.DEFAULT_SKIP_BACK, SettingsRepository.DEFAULT_SKIP_FORWARD))
             .build()
@@ -357,6 +388,13 @@ class PlaybackService : MediaLibraryService() {
     /** Android Auto, which may also browse and choose what plays. */
     private fun MediaSession.ControllerInfo.isCar() = Car.isCar(this@PlaybackService, packageName, uid)
 
+    /** Keeps the playing episode's real length, once the player knows it, so lists and Now Playing agree. */
+    private fun saveLength() {
+        val id = player.currentMediaItem?.episodeId ?: return
+        val duration = player.duration
+        if (duration > 0) scope.launch { repository.setDuration(id, duration) }
+    }
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(
@@ -390,6 +428,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             currentId = mediaItem?.episodeId
+            saveLength()
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
             scope.launch { settings.setLastEpisodeId(currentId) }
@@ -399,7 +438,16 @@ class PlaybackService : MediaLibraryService() {
             currentId?.let { id -> scope.launch { begin(id, fromQueue) } }
         }
 
+        override fun onTracksChanged(tracks: Tracks) {
+            // Chapters in the audio file itself, used when the feed gives none.
+            val id = currentId ?: return
+            val found = AudioChapters.from(tracks)
+            if (found.size >= 2) scope.launch { repository.offerAudioChapters(id, found) }
+        }
+
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            // The next episode is made ready while this one still plays, so its length can arrive here.
+            saveLength()
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
             val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }.filterNotNull()
             scope.launch { settings.setQueue(ids) }
@@ -407,11 +455,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(state: Int) {
             when (state) {
-                Player.STATE_READY -> {
-                    val id = currentId ?: return
-                    val duration = player.duration
-                    if (duration > 0) scope.launch { repository.setDurationIfMissing(id, duration) }
-                }
+                Player.STATE_READY -> saveLength()
                 Player.STATE_ENDED -> {
                     // The last episode in the player ended: mark it played and unload it.
                     finishCurrent(::unload)

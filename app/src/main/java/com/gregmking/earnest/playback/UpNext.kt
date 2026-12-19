@@ -20,6 +20,17 @@ fun Player.playNext(episodeId: Long): Boolean {
     return true
 }
 
+/** Puts an episode at the end of Up next. False if it's the one loaded or already coming up. */
+fun Player.addToUpNext(episodeId: Long): Boolean {
+    if (currentMediaItem?.episodeId == episodeId || upcomingIndexOf(episodeId) != null) return false
+    addMediaItem(mediaItemCount, bareItem(episodeId))
+    return true
+}
+
+/** The ids of the episodes still to come. */
+fun Player.upNextIds(): Set<Long> =
+    if (mediaItemCount == 0) emptySet() else (currentMediaItemIndex + 1 until mediaItemCount).mapNotNullTo(HashSet()) { getMediaItemAt(it).episodeId }
+
 /** Moves an episode to [to] places after the next one. */
 fun Player.moveUpNext(episodeId: Long, to: Int) {
     val from = upcomingIndexOf(episodeId) ?: return

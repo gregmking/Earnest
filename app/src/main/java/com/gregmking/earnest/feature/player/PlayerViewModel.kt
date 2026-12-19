@@ -4,18 +4,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdBreak
+import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
+import com.gregmking.earnest.playback.SkippedAd
 import com.gregmking.earnest.playback.SleepTimer
+import com.gregmking.earnest.playback.addToUpNext
+import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.insertUpNext
 import com.gregmking.earnest.playback.playNext
 import com.gregmking.earnest.playback.removeUpNext
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -30,6 +38,8 @@ class PlayerViewModel @Inject constructor(
     private val connection: PlayerConnection,
     private val repository: PodcastRepository,
     private val settings: SettingsRepository,
+    private val ads: AdRepository,
+    private val adSkips: AdSkips,
 ) : ViewModel() {
     val player: StateFlow<Player?> = connection.player
 
@@ -39,6 +49,31 @@ class PlayerViewModel @Inject constructor(
     val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val askBeforeLinks: StateFlow<Boolean> = settings.askBeforeLinks.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val adsMode: StateFlow<AdsMode> = settings.ads.stateIn(viewModelScope, SharingStarted.Eagerly, AdsMode.Button)
+
+    /** Ads skipped on their own, for "Skipped a 1:12 ad" with Undo. */
+    val skippedAds: SharedFlow<SkippedAd> = adSkips.skipped
+
+    /** An episode's ad breaks. Opening it also has Gemini Nano read its transcript for ads, once, where it can. */
+    fun adBreaks(episodeId: Long?): Flow<List<AdBreak>> {
+        if (episodeId == null) return flowOf(emptyList())
+        viewModelScope.launch { ads.checkWithModel(episodeId) }
+        return ads.adBreaks(episodeId)
+    }
+
+    /** Skips the ad playing now to its end. */
+    fun skipAd(ad: AdBreak) { player.value?.seekTo(ad.endMs) }
+
+    /** Plays the skipped ad after all, from its start, and lets it play. */
+    fun undoSkip(skip: SkippedAd) {
+        adSkips.allow(skip.episodeId, skip.ad)
+        player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId }?.seekTo(skip.ad.startMs)
+    }
+
+    fun notAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.notAnAd(episodeId, ad) } }
+
+    fun undoNotAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.undoNotAnAd(episodeId, ad) } }
 
     val sleepTimer: StateFlow<SleepTimer> = connection.sleepTimer
     fun setSleepTimer(minutes: Int) = connection.setSleepTimer(minutes)
@@ -55,6 +90,23 @@ class PlayerViewModel @Inject constructor(
         val player = player.value?.takeIf { it.mediaItemCount > 0 }
         if (player == null) { play(episodeId); return false }
         return player.playNext(episodeId)
+    }
+
+    /** Puts [episodeId] at the end of Up next, or plays it if nothing is loaded. True if it was queued. */
+    fun addToUpNext(episodeId: Long): Boolean {
+        val player = player.value?.takeIf { it.mediaItemCount > 0 }
+        if (player == null) { play(episodeId); return false }
+        return player.addToUpNext(episodeId)
+    }
+
+    /** Takes [episodeId] out of Up next; [onRemoved] gets where it was, for [insertUpNext]. */
+    fun removeFromUpNext(episodeId: Long, onRemoved: (Int) -> Unit) {
+        player.value?.removeUpNext(episodeId)?.let(onRemoved)
+    }
+
+    /** Puts [episodeId] back [at] places into Up next (Undo). */
+    fun insertUpNext(episodeId: Long, at: Int) {
+        player.value?.insertUpNext(episodeId, at)
     }
 
     fun setSpeed(speed: Float) {
@@ -87,7 +139,7 @@ class PlayerViewModel @Inject constructor(
         if (episodeId == null) return emptyFlow()
         viewModelScope.launch {
             val episode = repository.episode(episodeId).first() ?: return@launch
-            episode.chaptersUrl?.let { repository.loadChapters(episodeId, it) }
+            repository.loadChapters(episode)
         }
         return repository.chapters(episodeId)
     }

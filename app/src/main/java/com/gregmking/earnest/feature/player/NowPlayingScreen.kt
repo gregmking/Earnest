@@ -1,6 +1,7 @@
 package com.gregmking.earnest.feature.player
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
@@ -17,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,12 +37,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonShapes
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -52,9 +55,12 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +69,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -106,6 +111,8 @@ import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.settings.AdsMode
+import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
@@ -114,9 +121,12 @@ import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.SkipIcon
 import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.transcript.TranscriptView
+import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
@@ -132,6 +142,7 @@ import java.text.DecimalFormat
 fun NowPlayingScreen(
     player: Player,
     vm: PlayerViewModel,
+    transcriptVm: TranscriptViewModel,
     onClose: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
     onOpenShow: (Long) -> Unit,
@@ -140,6 +151,8 @@ fun NowPlayingScreen(
     covers: Boolean = false,
     /** A finger is on the seek bar: the page must not move until it lifts. */
     onScrubbing: (Boolean) -> Unit = {},
+    /** You said this stretch of the episode isn't an ad. */
+    onNotAnAd: (Long, AdBreak) -> Unit = { id, ad -> vm.notAnAd(id, ad) },
 ) {
     val item = rememberCurrentMediaItemState(player)
     val metadata = item.mediaMetadata
@@ -147,8 +160,12 @@ fun NowPlayingScreen(
     val artUrl = metadata.artworkUri?.toString()
     val look = rememberCoverLook(artUrl)
     val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
+    val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val chapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val adsMode by vm.adsMode.collectAsStateWithLifecycle()
+    val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
     val speed by vm.speed.collectAsStateWithLifecycle()
     val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
@@ -158,6 +175,12 @@ fun NowPlayingScreen(
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
+    // The transcript takes the cover's place. Fetched only once it's opened.
+    var showTranscript by rememberSaveable { mutableStateOf(false) }
+    val transcript by transcriptVm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(showTranscript, episodeId) { if (showTranscript && episodeId != null) transcriptVm.show(episodeId) }
+    // Back leaves the transcript for the cover first, rather than closing Now Playing.
+    BackHandler(enabled = showTranscript) { showTranscript = false }
 
     val appDark = MaterialTheme.colorScheme.isDark
     val dark = if (matchCover) look?.dark ?: appDark else appDark
@@ -171,12 +194,22 @@ fun NowPlayingScreen(
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
                 // Little height (a phone on its side, a small phone): closer together, so it all fits.
                 val gap = if (maxHeight < if (wide) COMPACT_HEIGHT else SHORT_HEIGHT) 4.dp else 16.dp
+                // Split screen leaves no room for the cover, so none for the transcript either.
+                val hasCoverRoom = wide || maxHeight >= COMPACT_HEIGHT
                 val topBar: @Composable () -> Unit = {
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        if (hasCoverRoom) IconToggleButton(
+                            checked = showTranscript,
+                            onCheckedChange = { haptics.toggle(it); showTranscript = it },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = c.secondaryContainer, checkedContentColor = c.onSecondaryContainer),
+                        ) {
+                            Icon(painterResource(AppIcons.Transcript), contentDescription = stringResource(R.string.transcript))
+                        }
                         IconButton(onClick = { sheet = Sheet.UpNext }, shapes = IconButtonDefaults.shapes()) {
                             Icon(painterResource(AppIcons.Queue), contentDescription = stringResource(R.string.up_next))
                         }
@@ -190,9 +223,25 @@ fun NowPlayingScreen(
                 }
                 // The cover rests a little smaller while paused, and springs back on play.
                 val coverScale by animateFloatAsState(if (playPause.showPlay) 0.94f else 1f, Motion.surface(), label = "cover-scale")
+                val transcriptView: @Composable () -> Unit = {
+                    TranscriptView(
+                        state = transcript,
+                        positionMs = { progress.currentPositionMs },
+                        onSeek = { player.seekTo(it); if (!player.playWhenReady) player.play() },
+                        onRetry = transcriptVm::retry,
+                        onTranscribe = transcriptVm::transcribe,
+                        onStop = transcriptVm::stop,
+                        modifier = Modifier.fillMaxSize(),
+                        ads = ads,
+                    )
+                }
+                // A chapter with its own picture shows it in the cover's place; the colors stay the episode's.
+                val chapterArt by remember(chapters) {
+                    derivedStateOf { chapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
+                }
                 val cover: @Composable (Dp) -> Unit = { size ->
                     Crossfade(
-                        artUrl, animationSpec = Motion.albumChange(), label = "cover",
+                        chapterArt ?: artUrl, animationSpec = Motion.albumChange(), label = "cover",
                         modifier = Modifier.graphicsLayer { scaleX = coverScale; scaleY = coverScale },
                     ) { Artwork(it, size) }
                 }
@@ -233,7 +282,13 @@ fun NowPlayingScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
                     Spacer(Modifier.height(gap / 2))
-                    SeekSection(player, progress, metadata.durationMs, playing = !playPause.showPlay, chapters, onScrubbing, onChapters = { sheet = Sheet.Chapters })
+                    SeekSection(
+                        player, progress, metadata.durationMs, playing = !playPause.showPlay, chapters, onScrubbing,
+                        onChapters = { sheet = Sheet.Chapters },
+                        ads = ads,
+                        onSkipAd = { haptics.press(); vm.skipAd(it) },
+                        onNotAnAd = { ad -> episodeId?.let { onNotAnAd(it, ad) } },
+                    )
                     Controls(player, speed, onSpeed = { sheet = Sheet.Speed }, Modifier.padding(top = gap / 2), playHeight = if (gap < 16.dp) 72.dp else 88.dp)
                     Row(
                         Modifier.fillMaxWidth().padding(top = gap, bottom = gap),
@@ -247,7 +302,9 @@ fun NowPlayingScreen(
                 if (wide) {
                     val artSize = min(maxWidth / 2 - 48.dp, maxHeight - 48.dp).coerceAtMost(420.dp)
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { cover(artSize) }
+                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            if (showTranscript) transcriptView() else cover(artSize)
+                        }
                         Spacer(Modifier.width(24.dp))
                         // Scrolls only when it has to, so a swipe down still closes the player.
                         val scroll = rememberScrollState()
@@ -271,7 +328,7 @@ fun NowPlayingScreen(
                         Column(Modifier.weight(1f, fill = !compact).padding(horizontal = 24.dp)) {
                             // The cover takes the room the controls leave, so nothing runs off the bottom.
                             if (!compact) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = gap), contentAlignment = Alignment.Center) {
-                                cover(min(maxWidth, maxHeight).coerceAtMost(420.dp))
+                                if (showTranscript) transcriptView() else cover(min(maxWidth, maxHeight).coerceAtMost(420.dp))
                             }
                             details()
                         }
@@ -289,13 +346,15 @@ fun NowPlayingScreen(
                 onTrimSilence = vm::setTrimSilence,
                 onDismiss = { sheet = null },
             )
-            Sheet.Chapters -> ChaptersSheet(
-                chapters = chapters,
-                positionMs = progress.currentPositionMs,
-                playing = player.playWhenReady,
-                onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
-                onDismiss = { sheet = null },
-            )
+            Sheet.Chapters -> AskBeforeLinks(askBeforeLinks) {
+                ChaptersSheet(
+                    chapters = chapters,
+                    positionMs = progress.currentPositionMs,
+                    playing = player.playWhenReady,
+                    onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
+                    onDismiss = { sheet = null },
+                )
+            }
             Sheet.Sleep -> SleepTimerSheet(timer, onSet = vm::setSleepTimer, onDismiss = { sheet = null })
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}
@@ -388,8 +447,9 @@ private fun Heading(heading: TrackHeading, onOpenShow: (Long) -> Unit, modifier:
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { heading() }
-                    .fadingEnd()
-                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = MARQUEE_DELAY_MS, repeatDelayMillis = MARQUEE_DELAY_MS),
+                    .fadingEdges()
+                    .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = MARQUEE_DELAY_MS, repeatDelayMillis = MARQUEE_DELAY_MS)
+                    .padding(horizontal = MARQUEE_FADE),
             )
             Text(
                 shown.show,
@@ -403,24 +463,23 @@ private fun Heading(heading: TrackHeading, onOpenShow: (Long) -> Unit, modifier:
     }
 }
 
-/** Fades the last few dp out, where a scrolling title leaves. */
-private fun Modifier.fadingEnd(): Modifier = this
+/**
+ * Fades a scrolling title out where it enters and leaves. The fades are [MARQUEE_FADE] wide and lie
+ * in the page's margins, so a title at rest isn't dimmed; it needs that much padding of its own.
+ */
+private fun Modifier.fadingEdges(): Modifier = this
+    .layout { measurable, constraints ->
+        val fade = MARQUEE_FADE.roundToPx()
+        val width = constraints.maxWidth
+        val placeable = measurable.measure(constraints.copy(minWidth = width + 2 * fade, maxWidth = width + 2 * fade))
+        layout(width, placeable.height) { placeable.place(-fade, 0) }
+    }
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val fade = MARQUEE_FADE.toPx().coerceAtMost(size.width)
-        if (fade <= 0f) return@drawWithContent
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val left = if (rtl) 0f else size.width - fade
+        val fade = MARQUEE_FADE.toPx() / size.width
         drawRect(
-            Brush.horizontalGradient(
-                0f to if (rtl) Color.Transparent else Color.Black,
-                1f to if (rtl) Color.Black else Color.Transparent,
-                startX = left,
-                endX = left + fade,
-            ),
-            topLeft = Offset(left, 0f),
-            size = Size(fade, size.height),
+            Brush.horizontalGradient(0f to Color.Transparent, fade to Color.Black, 1f - fade to Color.Black, 1f to Color.Transparent),
             blendMode = BlendMode.DstIn,
         )
     }
@@ -442,6 +501,9 @@ private fun ColumnScope.SeekSection(
     chapters: List<ChapterEntity>,
     onScrubbing: (Boolean) -> Unit,
     onChapters: () -> Unit,
+    ads: List<AdBreak> = emptyList(),
+    onSkipAd: (AdBreak) -> Unit = {},
+    onNotAnAd: (AdBreak) -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val duration = progress.durationMs.takeIf { it > 0 } ?: metadataDurationMs ?: 0L
@@ -454,6 +516,12 @@ private fun ColumnScope.SeekSection(
         valueText = stringResource(R.string.position_of_duration, clockTime(position), clockTime(duration)),
         onScrub = { scrub = it },
         onTouch = onScrubbing,
+        marks = remember(chapters, duration) {
+            if (duration <= 0) emptyList() else chapters.drop(1).map { it.startMs.toFloat() / duration }.filter { it in 0f..1f }
+        },
+        highlights = remember(ads, duration) {
+            if (duration <= 0) emptyList() else ads.map { (it.startMs.toFloat() / duration).coerceIn(0f, 1f)..(it.endMs.toFloat() / duration).coerceIn(0f, 1f) }
+        },
     )
     val timeStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val elapsedColor by animateColorAsState(if (scrub != null) c.primary else c.onSurfaceVariant, Motion.fade(), label = "elapsed")
@@ -462,20 +530,82 @@ private fun ColumnScope.SeekSection(
         Spacer(Modifier.weight(1f))
         if (duration > 0) Text("\u2212" + clockTime((duration - position).coerceAtLeast(0)), style = timeStyle, color = c.onSurfaceVariant)
     }
-    if (chapters.isNotEmpty()) AssistChip(
-        onClick = onChapters,
-        label = {
-            Text(chapters.lastOrNull { it.startMs <= position }?.title ?: stringResource(R.string.chapters), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingIcon = { Icon(painterResource(AppIcons.Segment), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-        shape = CircleShape,
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = c.secondaryContainer, labelColor = c.onSecondaryContainer, leadingIconContentColor = c.onSecondaryContainer,
-        ),
-        border = null,
-        modifier = Modifier.align(Alignment.CenterHorizontally),
-    )
+    // In an ad: Skip ad takes the chapters' place until it's over.
+    val ad = ads.firstOrNull { position in it }
+    if (ad != null) {
+        Row(
+            Modifier.align(Alignment.CenterHorizontally).height(40.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(onClick = { onSkipAd(ad) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxHeight()) {
+                Icon(painterResource(AppIcons.AdOff), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.skip_ad), style = MaterialTheme.typography.labelLarge)
+            }
+            TextButton(onClick = { onNotAnAd(ad) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxHeight()) {
+                Text(stringResource(R.string.not_an_ad), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    } else if (chapters.isNotEmpty()) {
+        val here = chapters.indexOfLast { it.startMs <= position }
+        ChapterButtons(
+            title = chapters.getOrNull(here)?.title ?: stringResource(R.string.chapters),
+            // Back goes to the start of this chapter, or the one before when you're just past its start.
+            onPrevious = {
+                val at = player.currentPosition
+                val now = chapters.indexOfLast { it.startMs <= at }
+                val target = if (now > 0 && at - chapters[now].startMs < CHAPTER_RESTART_MS) chapters[now - 1] else chapters.getOrNull(now) ?: chapters.first()
+                player.seekTo(target.startMs)
+            },
+            onNext = chapters.getOrNull(here + 1)?.let { next -> { player.seekTo(next.startMs) } },
+            onChapters = onChapters,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
 }
+
+/** Back a chapter, the chapter's name (which opens the list), forward a chapter: one connected group. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ChapterButtons(title: String, onPrevious: () -> Unit, onNext: (() -> Unit)?, onChapters: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val pressed = RoundedCornerShape(12.dp)
+    val colors = ButtonDefaults.filledTonalButtonColors()
+    Row(modifier.widthIn(max = 360.dp).height(40.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        FilledTonalButton(
+            onClick = { haptics.press(); onPrevious() },
+            shapes = ButtonShapes(RoundedCornerShape(20.dp, 6.dp, 6.dp, 20.dp), pressed),
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(48.dp).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.ChevronLeft), contentDescription = stringResource(R.string.previous_chapter), modifier = Modifier.size(20.dp))
+        }
+        FilledTonalButton(
+            onClick = onChapters,
+            shapes = ButtonShapes(RoundedCornerShape(6.dp), pressed),
+            colors = colors,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.Segment), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        FilledTonalButton(
+            onClick = { haptics.press(); onNext?.invoke() },
+            enabled = onNext != null,
+            shapes = ButtonShapes(RoundedCornerShape(6.dp, 20.dp, 20.dp, 6.dp), pressed),
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(48.dp).fillMaxHeight(),
+        ) {
+            Icon(painterResource(AppIcons.ChevronRight), contentDescription = stringResource(R.string.next_chapter), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** Within this long of a chapter's start, back a chapter goes to the one before. */
+private const val CHAPTER_RESTART_MS = 3_000L
 
 /**
  * Speed, skip back, a big play/pause that morphs between a pill and a rounded square, skip

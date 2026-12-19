@@ -89,6 +89,7 @@ class PagesTest {
     private fun set(loaded: Long? = null, waitFor: String, content: @Composable () -> Unit) {
         val actions = PlayerActions(
             play = { id, at -> done += "play ${ids.indexOf(id)} $at" }, togglePause = { done += "pause" }, playNew = {}, playNext = { done += "next ${ids.indexOf(it)}" },
+            addToUpNext = {}, removeFromUpNext = {},
             setPlayed = { _, _ -> }, openShow = {}, positionOf = { id -> 1_300_000L.takeIf { id == loaded } },
         )
         rule.setContent {
@@ -106,7 +107,7 @@ class PagesTest {
     }
 
     private fun episodePage(loaded: Long? = null) = set(loaded, waitFor = "Afterword") {
-        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, vm = androidx.compose.runtime.remember { EpisodeViewModel(ids[0], repository) })
+        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = androidx.compose.runtime.remember { EpisodeViewModel(ids[0], repository) })
     }
 
     @Test fun `a show says how often it comes out, and plays its latest`() {

@@ -24,6 +24,9 @@ android {
         applicationId = "com.gregmking.earnest"
         minSdk = 33
         targetSdk = 37
+        // Speech recognition is native code: 64-bit phones (every Pixel Earnest supports) and
+        // x86_64 emulators. Leaving out 32-bit and x86 keeps the download smaller.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // Bump versionName for each release; versionCode follows it (1.2.3 -> 10203), so an
         // update always installs over the previous one.
         versionName = "1.0.0"
@@ -101,6 +104,10 @@ android {
             // Read only by kotlin-reflect and the coroutines debug agent, neither of which the app uses.
             excludes += listOf("/kotlin/**", "/DebugProbesKt.bin")
         }
+        jniLibs {
+            // sherpa-onnx's C and C++ APIs, for apps that don't use its Kotlin one; the JNI library stands alone.
+            excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+        }
     }
 
     buildFeatures {
@@ -176,6 +183,13 @@ dependencies {
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.material.color.utilities) // Now Playing's colors from the artwork
+
+    // On-device transcription: sherpa-onnx runs the speech model; commons-compress unpacks the
+    // model's download (.tar.bz2) the first time it's needed.
+    implementation(libs.sherpa.onnx) { artifact { type = "aar" } }
+    implementation(libs.commons.compress)
+    // Ad detection: Gemini Nano on the phone, where the phone has it (through AICore).
+    implementation(libs.mlkit.genai.prompt)
 
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))

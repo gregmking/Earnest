@@ -9,8 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
 import com.gregmking.earnest.core.ui.NowPlaying
 import com.gregmking.earnest.playback.episodeId
+import com.gregmking.earnest.playback.upNextIds
 
-/** Which episode is loaded and whether it's playing, for marking it in lists. */
+/** Which episode is loaded, whether it's playing and what's up next, for marking episodes in lists. */
 @Composable
 fun rememberNowPlaying(player: Player?): NowPlaying {
     fun read(p: Player?) = NowPlaying(
@@ -18,6 +19,7 @@ fun rememberNowPlaying(player: Player?): NowPlaying {
         // Not isPlaying: that blinks off while the stream buffers.
         playing = p != null && p.playWhenReady &&
             (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING),
+        upNext = p?.upNextIds().orEmpty(),
     )
     var now by remember(player) { mutableStateOf(read(player)) }
     DisposableEffect(player) {

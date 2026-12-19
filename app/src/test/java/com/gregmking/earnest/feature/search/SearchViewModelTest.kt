@@ -75,6 +75,14 @@ class SearchViewModelTest {
         assertTrue(asked.isEmpty())
     }
 
+    @Test fun `marking a result played shows on it at once`() {
+        vm.setScope(SearchScope.YourEpisodes)
+        vm.setQuery("history")
+        val found = await { it is SearchState.Results } as SearchState.Results
+        runBlocking { db.episodes().finish(found.episodes.single().episode.id, 5) }
+        await { it is SearchState.Results && it.episodes.single().episode.played }
+    }
+
     @Test fun `only podcasts leaves your episodes out, and clearing the search goes back to both`() {
         vm.setQuery("history")
         assertEquals(1, (await { it is SearchState.Failed } as SearchState.Failed).episodes.size)

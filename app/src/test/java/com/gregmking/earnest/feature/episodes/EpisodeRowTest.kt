@@ -16,7 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import com.gregmking.earnest.core.design.EarnestTheme
+import com.gregmking.earnest.core.ui.LocalNowPlaying
+import com.gregmking.earnest.core.ui.NowPlaying
 import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
@@ -39,6 +42,8 @@ class EpisodeRowTest {
         togglePause = { done += "pause" },
         playNew = {},
         playNext = { done += "next $it" },
+        addToUpNext = { done += "queue $it" },
+        removeFromUpNext = { done += "unqueue $it" },
         setPlayed = { id, played -> done += "played $id $played" },
         openShow = { done += "show $it" },
     )
@@ -52,9 +57,15 @@ class EpisodeRowTest {
         "Paper Trail", null,
     )
 
-    private fun show(vararg items: EpisodeWithShow, showsShow: Boolean = true, showsDate: Boolean = true) = rule.setContent {
+    private fun show(
+        vararg items: EpisodeWithShow,
+        showsShow: Boolean = true,
+        showsDate: Boolean = true,
+        current: Long? = null,
+        upNext: Set<Long> = emptySet(),
+    ) = rule.setContent {
         EarnestTheme {
-            CompositionLocalProvider(LocalPlayerActions provides actions) {
+            CompositionLocalProvider(LocalPlayerActions provides actions, LocalNowPlaying provides NowPlaying(current, false, upNext)) {
                 val stack = rememberMagneticStackState()
                 Column {
                     items.forEachIndexed { i, e ->
@@ -82,12 +93,32 @@ class EpisodeRowTest {
         rule.onAllNodesWithText("Paper Trail", substring = true).assertCountEquals(0)
     }
 
-    @Test fun `swiping marks played and the row stays`() {
+    @Test fun `a right swipe marks played, a left swipe queues, and the row stays`() {
         show(episode(1, "Logbooks"))
+        rule.onNodeWithText("Logbooks").performTouchInput { swipeRight() }
+        rule.waitForIdle()
         rule.onNodeWithText("Logbooks").performTouchInput { swipeLeft() }
         rule.waitForIdle()
-        assertEquals(listOf("played 1 true"), done)
+        assertEquals(listOf("played 1 true", "queue 1"), done)
         rule.onNodeWithText("Logbooks").assertIsDisplayed()
+    }
+
+    @Test fun `an episode already up next is taken out by the swipe and the menu`() {
+        show(episode(1, "Logbooks"), upNext = setOf(1L))
+        rule.onNodeWithText("Logbooks").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.onNodeWithText("Remove from Up next").performClick()
+        assertEquals(listOf("unqueue 1", "unqueue 1"), done)
+    }
+
+    @Test fun `the playing episode can't be queued`() {
+        show(episode(1, "Logbooks"), current = 1L)
+        rule.onNodeWithText("Logbooks").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("More options").performClick()
+        rule.onAllNodesWithText("Add to Up next").assertCountEquals(0)
+        assertEquals(emptyList<String>(), done)
     }
 
     @Test fun `only a started episode shows how far along it is`() {

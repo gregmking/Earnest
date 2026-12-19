@@ -290,7 +290,7 @@ private fun ShowsControls(sort: ShowsSort, grid: Boolean, onSort: (ShowsSort) ->
                         ShowsSort.Title to R.string.sort_title,
                         ShowsSort.Followed to R.string.sort_followed,
                     ).map { (option, label) ->
-                        MenuAction(label, if (option == sort) AppIcons.Check else AppIcons.Sort) { haptics.tick(); onSort(option) }
+                        MenuAction(label, AppIcons.Check.takeIf { option == sort }) { haptics.tick(); onSort(option) }
                     },
                 ),
             )

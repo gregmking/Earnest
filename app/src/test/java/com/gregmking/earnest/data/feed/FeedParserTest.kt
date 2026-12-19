@@ -38,6 +38,9 @@ class FeedParserTest {
               <itunes:season>3</itunes:season>
               <itunes:episodeType>Full</itunes:episodeType>
               <podcast:chapters url="https://example.com/142.json" type="application/json+chapters"/>
+              <podcast:transcript url="https://example.com/142.html" type="text/html"/>
+              <podcast:transcript url="https://example.com/142.vtt" type="text/vtt" language="en"/>
+              <podcast:transcript url="https://example.com/142.pdf" type="application/pdf"/>
             </item>
             <item>
               <title>Mapping the old post roads</title>
@@ -84,6 +87,13 @@ class FeedParserTest {
         assertEquals(2_820_000L, second.durationMs)
         assertEquals(listOf("Intro", "The roads"), second.chapters.map { it.title })
         assertEquals(720_000L, second.chapters[1].startMs)
+    }
+
+    @Test fun keepsTheBestTranscript() {
+        val (first, second) = parse(feed).episodes
+        assertEquals("https://example.com/142.vtt", first.transcriptUrl)
+        assertEquals("text/vtt", first.transcriptType)
+        assertNull(second.transcriptUrl)
     }
 
     @Test fun rejectsANonFeed() {

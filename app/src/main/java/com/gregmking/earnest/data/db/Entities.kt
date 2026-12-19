@@ -64,6 +64,9 @@ data class EpisodeEntity(
     val number: Int?,
     val type: String?,
     val chaptersUrl: String?,
+    /** The show's own transcript file and its type, read when the transcript is first opened. */
+    val transcriptUrl: String? = null,
+    val transcriptType: String? = null,
     /** In the New tab: the newest episode when you follow a show, and each one that arrives after. */
     val isNew: Boolean = false,
     val played: Boolean = false,
@@ -73,7 +76,11 @@ data class EpisodeEntity(
     val lastPlayedAt: Long? = null,
 )
 
-/** A chapter of an episode, from its feed or its chapters file. */
+/**
+ * A chapter of an episode. [source] says where it came from: the feed or its chapters file
+ * ([CHAPTERS_FEED]), the audio file itself ([CHAPTERS_AUDIO]) or times in the show notes
+ * ([CHAPTERS_NOTES]). An episode's chapters all come from one source, the best one it has.
+ */
 @Entity(
     tableName = "chapters",
     primaryKeys = ["episodeId", "startMs"],
@@ -85,6 +92,65 @@ data class ChapterEntity(
     val title: String,
     val url: String?,
     val imageUrl: String?,
+    @ColumnInfo(defaultValue = CHAPTERS_FEED) val source: String = CHAPTERS_FEED,
+) {
+    companion object {
+        const val CHAPTERS_FEED = "feed"
+        const val CHAPTERS_AUDIO = "audio"
+        const val CHAPTERS_NOTES = "notes"
+
+        /** Higher is better: a source never replaces a better one. */
+        fun rank(source: String?) = when (source) {
+            CHAPTERS_FEED -> 3
+            CHAPTERS_AUDIO -> 2
+            CHAPTERS_NOTES -> 1
+            else -> 0
+        }
+    }
+}
+
+/**
+ * An episode's transcript: where it came from, whether its lines have times, and (while it's being
+ * made on the phone) how far along it is. Its lines are [TranscriptLineEntity] rows.
+ */
+@Entity(
+    tableName = "transcripts",
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class TranscriptEntity(
+    @PrimaryKey val episodeId: Long,
+    /** [SOURCE_SHOW] or [SOURCE_DEVICE]. */
+    val source: String,
+    val timed: Boolean,
+    /** False while it's still being transcribed. */
+    val complete: Boolean = true,
+    /** 0 to 1, while it's being transcribed. */
+    val progress: Float = 1f,
+    val createdAt: Long,
+    /** True once Gemini Nano has read it for ads (see AdModel), so it's read only once. */
+    @ColumnInfo(defaultValue = "0") val adsChecked: Boolean = false,
+) {
+    companion object {
+        /** The show's own, from its feed. */
+        const val SOURCE_SHOW = "show"
+        /** Transcribed on this phone. */
+        const val SOURCE_DEVICE = "device"
+    }
+}
+
+/** A line of a transcript, in order by [position]. Untimed transcripts have no times. */
+@Entity(
+    tableName = "transcript_lines",
+    primaryKeys = ["episodeId", "position"],
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class TranscriptLineEntity(
+    val episodeId: Long,
+    val position: Int,
+    val startMs: Long?,
+    val endMs: Long?,
+    val speaker: String?,
+    val text: String,
 )
 
 /** A followed show with what's waiting in it, for the Shows tab. */
@@ -105,4 +171,25 @@ data class EpisodeWithShow(
 ) {
     /** The episode's own artwork when it has one, else the show's. */
     val imageUrl: String? get() = episode.imageUrl ?: showImageUrl
+}
+
+/**
+ * A mark on part of an episode about ads: an ad break Gemini Nano found ([KIND_MODEL]), or a stretch
+ * you said isn't an ad ([KIND_NOT_AD]), which no rule or model then marks again.
+ */
+@Entity(
+    tableName = "ad_marks",
+    primaryKeys = ["episodeId", "startMs", "kind"],
+    foreignKeys = [ForeignKey(EpisodeEntity::class, ["id"], ["episodeId"], onDelete = ForeignKey.CASCADE)],
+)
+data class AdMarkEntity(
+    val episodeId: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val kind: String,
+) {
+    companion object {
+        const val KIND_MODEL = "model"
+        const val KIND_NOT_AD = "not_ad"
+    }
 }

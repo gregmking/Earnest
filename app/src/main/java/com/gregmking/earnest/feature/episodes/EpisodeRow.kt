@@ -31,9 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,8 +112,27 @@ fun EpisodeRow(
         c.onPrimary,
         removes = false,
     ) { actions.setPlayed(episode.id, !episode.played) }
+    // A left swipe queues the episode, or takes it back out if it's already up next. Not for the
+    // one playing, which can't be queued behind itself.
+    val queued = nowPlaying.isUpNext(episode.id)
+    val queue = if (current) null else SwipeAction(
+        if (queued) AppIcons.RemoveFromQueue else AppIcons.AddToQueue,
+        c.secondaryContainer,
+        c.onSecondaryContainer,
+        removes = false,
+    ) { if (queued) actions.removeFromUpNext(episode.id) else actions.addToUpNext(episode.id) }
+    val queueLabel = stringResource(if (queued) R.string.remove_from_up_next else R.string.add_to_up_next)
     val shape = rememberStackRowShape(stack, index, count)
-    MagneticSwipeRow(stack, index, shape, startAction = markPlayed, endAction = markPlayed, modifier = modifier) {
+    MagneticSwipeRow(
+        stack,
+        index,
+        shape,
+        startAction = markPlayed,
+        endAction = queue,
+        modifier = modifier.semantics {
+            if (queue != null) customActions = listOf(CustomAccessibilityAction(queueLabel) { queue.onSwipe(); true })
+        },
+    ) {
         Surface(shape = shape, color = c.listItem, modifier = Modifier.fillMaxWidth().padding(bottom = SegmentGap)) {
             Row(
                 Modifier
@@ -148,7 +170,8 @@ fun EpisodeRow(
                             } else {
                                 PlayChip(episode, current, playing = current && nowPlaying.playing, onClick = playOrPause, modifier = Modifier.weight(1f, fill = false))
                                 // While it plays, the chip says so and Now Playing shows where.
-                                if (!(current && nowPlaying.playing)) EpisodeProgress(episode, Modifier.width(44.dp))
+                                // Large text needs the room for how much is left.
+                                if (!(current && nowPlaying.playing) && LocalDensity.current.fontScale < 1.5f) EpisodeProgress(episode, Modifier.width(44.dp))
                             }
                         }
                         IconToggleButton(
@@ -174,6 +197,11 @@ fun EpisodeRow(
                                         if (current && nowPlaying.playing) MenuAction(R.string.pause, AppIcons.PauseFilled, onClick = playOrPause)
                                         else MenuAction(R.string.play, AppIcons.PlayArrowFilled, onClick = playOrPause),
                                         MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episode.id) }.takeIf { !current },
+                                        when {
+                                            current -> null
+                                            queued -> MenuAction(R.string.remove_from_up_next, AppIcons.RemoveFromQueue) { actions.removeFromUpNext(episode.id) }
+                                            else -> MenuAction(R.string.add_to_up_next, AppIcons.AddToQueue) { actions.addToUpNext(episode.id) }
+                                        },
                                         MenuAction(
                                             if (episode.played) R.string.mark_unplayed else R.string.mark_played,
                                             if (episode.played) AppIcons.CheckCircle else AppIcons.CheckCircleFilled,
@@ -225,7 +253,7 @@ fun PlayChip(episode: EpisodeEntity, current: Boolean, playing: Boolean, onClick
     }
 }
 
-/** "47 min", "12 min left", or "Played · 58 min"; trailers and bonuses say so. */
+/** "47 min", "12 min left", or "Played · 58 min"; trailers and bonuses say so until you start them. */
 @Composable
 private fun timeLabel(episode: EpisodeEntity): String {
     val length = episode.durationMs?.let { runningTime(it) }
@@ -235,7 +263,7 @@ private fun timeLabel(episode: EpisodeEntity): String {
             stringResource(R.string.time_left, runningTime((episode.durationMs - episode.positionMs).coerceAtLeast(0)))
         else -> length
     }
-    val kind = when (episode.type) {
+    val kind = if (!episode.played && episode.positionMs > 0) null else when (episode.type) {
         "trailer" -> stringResource(R.string.trailer)
         "bonus" -> stringResource(R.string.bonus)
         else -> null

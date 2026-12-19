@@ -13,6 +13,10 @@ class PlayerActions(
     val playNew: () -> Unit,
     /** Puts an episode right after the current one. */
     val playNext: (episodeId: Long) -> Unit,
+    /** Puts an episode at the end of Up next. */
+    val addToUpNext: (episodeId: Long) -> Unit,
+    /** Takes an episode out of Up next, with a moment to undo it. */
+    val removeFromUpNext: (episodeId: Long) -> Unit,
     /** Marks an episode played or unplayed, with a moment to undo marking it played. */
     val setPlayed: (episodeId: Long, played: Boolean) -> Unit,
     /** Opens a show's page, over whatever is showing. */
@@ -21,4 +25,4 @@ class PlayerActions(
     val positionOf: (episodeId: Long) -> Long? = { null },
 )
 
-val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, { _, _ -> }, {}) }
+val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, {}, {}, { _, _ -> }, {}) }

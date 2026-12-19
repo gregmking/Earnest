@@ -22,10 +22,11 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 import kotlin.random.Random
 
-/** The episode loaded in the player, and whether it's playing (rather than paused). */
+/** The episode loaded in the player, whether it's playing (rather than paused), and the episodes up next. */
 @Immutable
-data class NowPlaying(val episodeId: Long?, val playing: Boolean) {
+data class NowPlaying(val episodeId: Long?, val playing: Boolean, val upNext: Set<Long> = emptySet()) {
     fun isCurrent(episodeId: Long) = this.episodeId == episodeId
+    fun isUpNext(episodeId: Long) = episodeId in upNext
 }
 
 /** Provided by the app shell, so any episode row can mark the current episode. */

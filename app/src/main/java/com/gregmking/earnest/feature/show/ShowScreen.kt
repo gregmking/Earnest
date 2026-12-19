@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,6 +71,7 @@ import com.gregmking.earnest.core.ui.ConnectedToggle
 import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.MenuAction
+import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.core.ui.count
 import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.data.db.EpisodeWithShow
@@ -206,7 +209,7 @@ private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Un
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                show.author?.let {
+                authorIfNotTitle(show.author, show.title)?.let {
                     Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val kind = listOfNotNull(show.categoryList.firstOrNull(), state.cadence?.let { stringResource(it.label) }).joinToString(" · ")
@@ -248,7 +251,7 @@ private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Un
                 onTextLayout = { if (it.hasVisualOverflow) long = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 20.dp).animateContentSize(),
             )
-            if (long) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.Start)) {
+            if (long) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.Start).offset(x = -ButtonDefaults.TextButtonContentPadding.calculateStartPadding(LocalLayoutDirection.current))) {
                 Text(stringResource(if (expanded) R.string.less_about_show else R.string.more_about_show))
             }
         }

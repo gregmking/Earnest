@@ -35,6 +35,9 @@ data class FeedEpisode(
     val chaptersUrl: String?,
     /** Chapters written into the feed itself (Podlove Simple Chapters). */
     val chapters: List<FeedChapter>,
+    /** The show's own transcript (Podcasting 2.0), the best of those offered; read when opened. */
+    val transcriptUrl: String? = null,
+    val transcriptType: String? = null,
 )
 
 data class FeedChapter(val startMs: Long, val title: String, val url: String? = null, val imageUrl: String? = null)

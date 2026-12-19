@@ -3,9 +3,11 @@ package com.gregmking.earnest.feature.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -26,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +49,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,8 +71,10 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.ThresholdLatch
 import com.gregmking.earnest.core.motion.rubberBand
+import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.runningTime
+import com.gregmking.earnest.data.ads.AdBreak
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -75,11 +82,18 @@ import kotlinx.coroutines.launch
 /**
  * The mini player above the navigation bar, in the episode's artwork colors. Tap or swipe up to
  * open Now Playing. Hidden while nothing is loaded; it rises in when an episode starts and sinks
- * away when playback ends.
+ * away when playback ends. During an ad break in [ads], a Skip ad button sits beside Play.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun MiniPlayer(player: Player, expanded: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(
+    player: Player,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    ads: List<AdBreak> = emptyList(),
+    onSkipAd: (AdBreak) -> Unit = {},
+) {
     val item = rememberCurrentMediaItemState(player)
     // Keep showing the last episode while the card leaves, so it doesn't blank on the way out.
     val lastShown = remember { LastShown(item.mediaMetadata) }
@@ -169,6 +183,22 @@ fun MiniPlayer(player: Player, expanded: Boolean, onOpen: () -> Unit, modifier: 
                                         color = showColor,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                val ad by remember(progress, metadata, ads) {
+                                    derivedStateOf {
+                                        val duration = player.duration.takeIf { it > 0 } ?: metadata.durationMs ?: 0L
+                                        val at = (duration * progress.currentPositionProgress.coerceIn(0f, 1f)).toLong()
+                                        ads.firstOrNull { at in it }
+                                    }
+                                }
+                                AnimatedVisibility(visible = ad != null, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                                    FilledTonalIconButton(
+                                        onClick = { ad?.let { haptics.press(); onSkipAd(it) } },
+                                        shapes = IconButtonDefaults.shapes(),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.surfaceContainerHighest, contentColor = c.onSurface),
+                                    ) {
+                                        Icon(painterResource(AppIcons.AdOff), contentDescription = stringResource(R.string.skip_ad))
+                                    }
                                 }
                                 // Rounded square while playing, pill while paused, tighter while pressed.
                                 val playSource = remember { MutableInteractionSource() }

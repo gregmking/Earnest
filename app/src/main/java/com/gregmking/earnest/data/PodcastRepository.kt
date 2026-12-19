@@ -10,24 +10,13 @@ import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.data.feed.ChaptersJson
 import com.gregmking.earnest.data.feed.Feed
+import com.gregmking.earnest.data.feed.FeedChapter
 import com.gregmking.earnest.data.feed.FeedEpisode
 import com.gregmking.earnest.data.feed.FeedParser
+import com.gregmking.earnest.data.feed.NotesChapters
 import com.gregmking.earnest.data.network.await
 import com.gregmking.earnest.data.opml.Opml
 import com.gregmking.earnest.data.opml.OpmlFeed
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import okhttp3.CacheControl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.IOException
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -35,6 +24,20 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /** The address isn't a podcast feed Earnest can read. */
 class NotAFeedException(cause: Throwable? = null) : IOException("Not a podcast feed", cause)
@@ -52,7 +55,7 @@ class PodcastRepository @Inject constructor(
     private val episodes = db.episodes()
     private val chapters = db.chapters()
 
-    fun followedShows(): Flow<List<ShowSummary>> = shows.followed()
+    fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
@@ -100,34 +103,53 @@ class PodcastRepository @Inject constructor(
 
     suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
 
-    suspend fun setDurationIfMissing(episodeId: Long, durationMs: Long) = episodes.setDurationIfMissing(episodeId, durationMs)
+    suspend fun setDuration(episodeId: Long, durationMs: Long) = episodes.setDuration(episodeId, durationMs)
 
     /**
-     * Reads an episode's chapters file (Podcasting 2.0 JSON chapters) the first time it's needed.
-     * Chapters already in the feed, or already read, are kept. Failures are quiet: chapters are a
-     * nice extra, never a reason to show an error.
+     * Fills in an episode's chapters the first time they're needed: its chapters file (Podcasting
+     * 2.0 JSON chapters) when it has one, otherwise times listed in its show notes. Chapters from the
+     * feed are kept. Failures are quiet: chapters are a nice extra, never a reason to show an error.
      */
-    suspend fun loadChapters(episodeId: Long, chaptersUrl: String) {
-        if (chapters.count(episodeId) > 0) return
-        val list = try {
-            client.newCall(Request.Builder().url(chaptersUrl).build()).await().use { response ->
-                if (!response.isSuccessful) return
-                ChaptersJson.parse(response.body.string())
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+    suspend fun loadChapters(episode: EpisodeEntity) {
+        val id = episode.id
+        if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
+        val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()
+        if (file.isNotEmpty()) {
+            chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl) })
             return
         }
-        if (list.isNotEmpty()) {
-            chapters.replace(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl) })
+        val notes = withContext(Dispatchers.Default) { NotesChapters.parse(episode.description, episode.durationMs) }
+        if (notes.isNotEmpty()) {
+            chapters.offer(id, notes.map { ChapterEntity(id, it.startMs, it.title, null, null, ChapterEntity.CHAPTERS_NOTES) })
         }
+    }
+
+    /** Chapters written into the audio file itself; kept unless the feed gives better ones. */
+    suspend fun offerAudioChapters(episodeId: Long, list: List<FeedChapter>) {
+        if (list.size < 2) return
+        chapters.offer(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl, ChapterEntity.CHAPTERS_AUDIO) })
+    }
+
+    private suspend fun fetchChapters(url: String): List<FeedChapter> = try {
+        client.newCall(Request.Builder().url(url).build()).await().use { response ->
+            if (!response.isSuccessful) emptyList() else ChaptersJson.parse(response.body.string())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun newSince() = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(NEW_DAYS)
 
     /** New episodes from the last [NEW_DAYS] days; older ones age out of New on their own. */
     fun newEpisodes(): Flow<List<EpisodeWithShow>> = episodes.newEpisodes(newSince())
+
+    /** [list] kept up to date as its episodes are played or marked, in the same order. */
+    fun live(list: List<EpisodeWithShow>): Flow<List<EpisodeWithShow>> = episodes.withShows(list.map { it.episode.id }).map { now ->
+        val byId = now.associateBy { it.episode.id }
+        list.map { byId[it.episode.id] ?: it }
+    }
 
     suspend fun searchEpisodes(query: String): List<EpisodeWithShow> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -248,6 +270,8 @@ class PodcastRepository @Inject constructor(
                 val merged = fresh.copy(
                     id = old.id, isNew = old.isNew, played = old.played,
                     positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
+                    // Once you've listened, the length is the player's own, which the feed's may not match.
+                    durationMs = old.durationMs.takeIf { old.lastPlayedAt != null || old.positionMs > 0 } ?: fresh.durationMs,
                 )
                 if (merged != old) changed += merged
             }
@@ -331,6 +355,8 @@ class PodcastRepository @Inject constructor(
         number = number,
         type = type,
         chaptersUrl = chaptersUrl,
+        transcriptUrl = transcriptUrl,
+        transcriptType = transcriptType,
     )
 
     companion object {

@@ -10,17 +10,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
+    /** The shows you follow. New episodes are counted from [since], as the New tab lists them. */
     @Query(
         """
         SELECT s.*,
-            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0) AS newCount,
+            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0 AND e.publishedAt >= :since) AS newCount,
             (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.positionMs > 0 AND e.played = 0) AS inProgressCount,
             (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id) AS episodeCount,
             (SELECT MAX(e.publishedAt) FROM episodes e WHERE e.showId = s.id) AS latestAt
         FROM shows s WHERE s.followed = 1
         """,
     )
-    fun followed(): Flow<List<ShowSummary>>
+    fun followed(since: Long): Flow<List<ShowSummary>>
 
     @Query("SELECT * FROM shows WHERE followed = 1")
     suspend fun followedNow(): List<ShowEntity>
@@ -76,6 +77,10 @@ interface EpisodeDao {
     @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
     suspend fun withShowNow(ids: List<Long>): List<EpisodeWithShow>
 
+    /** The same episodes as they change, in no particular order. */
+    @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
+    fun withShows(ids: List<Long>): Flow<List<EpisodeWithShow>>
+
     /** What keeps playing after an episode: New's unplayed episodes, in New's order. */
     @Query(
         """
@@ -102,9 +107,12 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET played = 1, positionMs = 0, lastPlayedAt = :now WHERE id = :id")
     suspend fun finish(id: Long, now: Long)
 
-    /** The length the player found, for an episode whose feed didn't say. */
-    @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NULL")
-    suspend fun setDurationIfMissing(id: Long, durationMs: Long)
+    /** The length the player found: feeds leave it out, or give one without the ads put in since. */
+    @Query("SELECT durationMs FROM episodes WHERE id = :id")
+    fun durationOf(id: Long): Flow<Long?>
+
+    @Query("UPDATE episodes SET durationMs = :durationMs WHERE id = :id AND durationMs IS NOT :durationMs")
+    suspend fun setDuration(id: Long, durationMs: Long)
 
     /** The New tab: new episodes of followed shows published since [since], newest first. */
     @Query(
@@ -145,6 +153,10 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 
+    /** Played episodes' audio addresses, for letting go of copies kept for transcripts. */
+    @Query("SELECT audioUrl FROM episodes WHERE played = 1")
+    fun playedAudioUrls(): Flow<List<String>>
+
     @Query("UPDATE episodes SET played = :played, positionMs = 0, lastPlayedAt = CASE WHEN :played THEN :now ELSE lastPlayedAt END WHERE id = :id")
     suspend fun setPlayed(id: Long, played: Boolean, now: Long)
 
@@ -163,6 +175,9 @@ interface ChapterDao {
     @Query("SELECT COUNT(*) FROM chapters WHERE episodeId = :episodeId")
     suspend fun count(episodeId: Long): Int
 
+    @Query("SELECT source FROM chapters WHERE episodeId = :episodeId LIMIT 1")
+    suspend fun source(episodeId: Long): String?
+
     @Query("DELETE FROM chapters WHERE episodeId = :episodeId")
     suspend fun clear(episodeId: Long)
 
@@ -173,5 +188,81 @@ interface ChapterDao {
     suspend fun replace(episodeId: Long, chapters: List<ChapterEntity>) {
         clear(episodeId)
         insert(chapters)
+    }
+
+    /** Puts in [chapters] unless the episode already has chapters from a source as good or better. */
+    @Transaction
+    suspend fun offer(episodeId: Long, chapters: List<ChapterEntity>): Boolean {
+        val incoming = chapters.firstOrNull()?.source ?: return false
+        if (ChapterEntity.rank(source(episodeId)) >= ChapterEntity.rank(incoming)) return false
+        replace(episodeId, chapters)
+        return true
+    }
+}
+
+@Dao
+interface TranscriptDao {
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    fun transcript(episodeId: Long): Flow<TranscriptEntity?>
+
+    @Query("SELECT * FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun transcriptNow(episodeId: Long): TranscriptEntity?
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    fun lines(episodeId: Long): Flow<List<TranscriptLineEntity>>
+
+    @Query("SELECT * FROM transcript_lines WHERE episodeId = :episodeId ORDER BY position")
+    suspend fun linesNow(episodeId: Long): List<TranscriptLineEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(transcript: TranscriptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLines(lines: List<TranscriptLineEntity>)
+
+    @Query("DELETE FROM transcript_lines WHERE episodeId = :episodeId")
+    suspend fun clearLines(episodeId: Long)
+
+    @Query("DELETE FROM transcripts WHERE episodeId = :episodeId")
+    suspend fun delete(episodeId: Long)
+
+    @Query("UPDATE transcripts SET adsChecked = 1 WHERE episodeId = :episodeId")
+    suspend fun setAdsChecked(episodeId: Long)
+
+    /** Takes away an episode's transcript and its lines. */
+    @Transaction
+    suspend fun remove(episodeId: Long) {
+        clearLines(episodeId)
+        delete(episodeId)
+    }
+
+    /** Replaces an episode's transcript and all its lines at once. */
+    @Transaction
+    suspend fun replace(transcript: TranscriptEntity, lines: List<TranscriptLineEntity>) {
+        clearLines(transcript.episodeId)
+        upsert(transcript)
+        insertLines(lines)
+    }
+}
+
+@Dao
+interface AdDao {
+    @Query("SELECT * FROM ad_marks WHERE episodeId = :episodeId ORDER BY startMs")
+    fun marks(episodeId: Long): Flow<List<AdMarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(marks: List<AdMarkEntity>)
+
+    @Query("DELETE FROM ad_marks WHERE episodeId = :episodeId AND kind = :kind")
+    suspend fun clear(episodeId: Long, kind: String)
+
+    @Query("DELETE FROM ad_marks WHERE episodeId = :episodeId AND startMs = :startMs AND kind = :kind")
+    suspend fun delete(episodeId: Long, startMs: Long, kind: String)
+
+    /** Replaces the ad breaks Gemini Nano found for an episode. */
+    @Transaction
+    suspend fun replaceModel(episodeId: Long, marks: List<AdMarkEntity>) {
+        clear(episodeId, AdMarkEntity.KIND_MODEL)
+        insert(marks)
     }
 }

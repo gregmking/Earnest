@@ -12,10 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
@@ -42,6 +48,7 @@ import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -68,8 +75,11 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.EarnestSnackbarHost
+import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.MagneticStackState
 import com.gregmking.earnest.core.ui.SegmentGap
+import com.gregmking.earnest.core.ui.authorIfNotTitle
 import com.gregmking.earnest.core.ui.count
 import com.gregmking.earnest.core.ui.highlight
 import com.gregmking.earnest.core.ui.queryWords
@@ -156,68 +166,83 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
         }
     }
 
-    ExpandedFullScreenSearchBar(state = search.state, inputField = { SearchField(search) }) {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-            modifier = Modifier.fillMaxSize().imePadding(),
+    // Search opens in a window of its own, which picks light or dark status bar icons from this color.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        ExpandedFullScreenSearchBar(
+            state = search.state,
+            inputField = { SearchField(search) },
+            // Results scroll behind the system navigation, as on the other pages.
+            windowInsets = { SearchBarDefaults.fullScreenWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
         ) {
-            if (state != SearchState.Idle) item(key = "scope") {
-                Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((option, label) in listOf(SearchScope.Podcasts to R.string.search_podcasts, SearchScope.YourEpisodes to R.string.search_scope_episodes)) {
-                        FilterChip(
-                            selected = filter == option,
-                            onClick = { haptics.tick(); listState.requestScrollToItem(0); vm.setScope(option.takeIf { filter != it }) },
-                            label = { Text(stringResource(label)) },
-                            leadingIcon = if (filter == option) { { Icon(painterResource(AppIcons.Check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) } } else null,
-                        )
+            Box(Modifier.fillMaxSize().imePadding()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        start = 12.dp, end = 12.dp, top = 8.dp,
+                        bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (state != SearchState.Idle) item(key = "scope") {
+                        Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((option, label) in listOf(SearchScope.Podcasts to R.string.search_podcasts, SearchScope.YourEpisodes to R.string.search_scope_episodes)) {
+                                FilterChip(
+                                    selected = filter == option,
+                                    onClick = { haptics.tick(); listState.requestScrollToItem(0); vm.setScope(option.takeIf { filter != it }) },
+                                    label = { Text(stringResource(label)) },
+                                    leadingIcon = if (filter == option) { { Icon(painterResource(AppIcons.Check), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) } } else null,
+                                )
+                            }
+                        }
                     }
-                }
-            }
-            problem?.let { message -> item(key = "problem") { Notice(stringResource(message), Modifier.animateItem()) } }
-            when (val s = state) {
-                SearchState.Idle -> item(key = "intro") {
-                    Text(
-                        stringResource(R.string.search_intro),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
-                    )
-                }
-                SearchState.Loading -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-                }
-                is SearchState.Results -> {
-                    val words = queryWords(s.query)
-                    s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
-                    if (s.shows.isNotEmpty()) {
-                        sectionHeader("shows-header") { stringResource(R.string.search_podcasts) }
-                        itemsIndexed(s.shows, key = { _, r -> "show:" + r.feedUrl }) { i, result ->
-                            ResultRow(
-                                result = result, index = i, count = s.shows.size, words = words,
-                                followed = result.feedUrl in followed, busy = result.feedUrl in busy,
-                                onClick = { vm.open(result.feedUrl) },
-                                onFollow = { vm.setFollowed(result.feedUrl, it) },
-                                modifier = Modifier.animateItem(),
+                    problem?.let { message -> item(key = "problem") { Notice(stringResource(message), Modifier.animateItem()) } }
+                    when (val s = state) {
+                        SearchState.Idle -> item(key = "intro") {
+                            Text(
+                                stringResource(R.string.search_intro),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
                             )
                         }
-                    } else if (s.feedUrl == null && s.scope != SearchScope.YourEpisodes) item(key = "none") {
-                        Notice(stringResource(R.string.search_no_results, s.query))
-                    } else if (s.scope == SearchScope.YourEpisodes && s.episodes.isEmpty()) item(key = "none") {
-                        Notice(stringResource(R.string.search_no_episodes, s.query))
+                        SearchState.Loading -> item(key = "loading") {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                        }
+                        is SearchState.Results -> {
+                            val words = queryWords(s.query)
+                            s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
+                            if (s.shows.isNotEmpty()) {
+                                sectionHeader("shows-header") { stringResource(R.string.search_podcasts) }
+                                itemsIndexed(s.shows, key = { _, r -> "show:" + r.feedUrl }) { i, result ->
+                                    ResultRow(
+                                        result = result, index = i, count = s.shows.size, words = words,
+                                        followed = result.feedUrl in followed, busy = result.feedUrl in busy,
+                                        onClick = { vm.open(result.feedUrl) },
+                                        onFollow = { vm.setFollowed(result.feedUrl, it) },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            } else if (s.feedUrl == null && s.scope != SearchScope.YourEpisodes) item(key = "none") {
+                                Notice(stringResource(R.string.search_no_results, s.query))
+                            } else if (s.scope == SearchScope.YourEpisodes && s.episodes.isEmpty()) item(key = "none") {
+                                Notice(stringResource(R.string.search_no_episodes, s.query))
+                            }
+                            yourEpisodes(s.episodes, words, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                        }
+                        is SearchState.Failed -> {
+                            s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
+                            if (s.feedUrl == null) item(key = "failed") {
+                                Notice(stringResource(if (s.reason == SearchState.Reason.NotConfigured) R.string.search_not_configured else R.string.search_failed))
+                            }
+                            yourEpisodes(s.episodes, queryWords(s.query), stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                        }
                     }
-                    yourEpisodes(s.episodes, words, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
                 }
-                is SearchState.Failed -> {
-                    s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
-                    if (s.feedUrl == null) item(key = "failed") {
-                        Notice(stringResource(if (s.reason == SearchState.Reason.NotConfigured) R.string.search_not_configured else R.string.search_failed))
-                    }
-                    yourEpisodes(s.episodes, queryWords(s.query), stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
-                }
+                // Messages from here (Undo) show over the results; the app's own host is underneath them.
+                EarnestSnackbarHost(LocalSnackbarHostState.current, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
             }
-            item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
         }
     }
 }
@@ -264,7 +289,7 @@ private fun ResultRow(
 ) {
     val haptics = rememberHaptics()
     val details = listOfNotNull(
-        result.author,
+        authorIfNotTitle(result.author, result.title),
         result.category,
         result.episodeCount?.let { count(R.plurals.episode_count, it) },
     ).joinToString(" · ")
