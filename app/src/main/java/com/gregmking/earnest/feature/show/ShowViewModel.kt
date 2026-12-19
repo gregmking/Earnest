@@ -78,10 +78,6 @@ class ShowViewModel @AssistedInject constructor(
     fun setOldestFirst(value: Boolean) { oldestFirst.value = value }
     fun setHidePlayed(value: Boolean) { hidePlayed.value = value }
 
-    fun setPlayed(episodeId: Long, played: Boolean) {
-        viewModelScope.launch { repository.setPlayed(episodeId, played) }
-    }
-
     @AssistedFactory
     interface Factory {
         fun create(showId: Long): ShowViewModel

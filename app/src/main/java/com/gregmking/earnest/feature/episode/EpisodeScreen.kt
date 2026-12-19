@@ -2,7 +2,6 @@ package com.gregmking.earnest.feature.episode
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -92,8 +91,6 @@ class EpisodeViewModel @AssistedInject constructor(
             e.chaptersUrl?.let { repository.loadChapters(episodeId, it) }
         }
     }
-
-    fun setPlayed(played: Boolean) { viewModelScope.launch { repository.setPlayed(episodeId, played) } }
 
     @AssistedFactory
     interface Factory {
@@ -198,7 +195,7 @@ fun EpisodeScreen(
                             secondary = ConnectedButton(
                                 icon = if (episode.played) AppIcons.CheckCircleFilled else AppIcons.CheckCircle,
                                 label = stringResource(if (episode.played) R.string.mark_unplayed else R.string.mark_played),
-                                onClick = { vm.setPlayed(!episode.played) },
+                                onClick = { actions.setPlayed(episode.id, !episode.played) },
                             ),
                             modifier = Modifier.padding(top = 20.dp),
                         )

@@ -58,7 +58,6 @@ fun EpisodeRow(
     index: Int,
     count: Int,
     onClick: () -> Unit,
-    onPlayedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** The show's name, in lists that mix shows; the date alone otherwise. */
     showTitle: String? = null,
@@ -118,7 +117,7 @@ fun EpisodeRow(
             }
             IconToggleButton(
                 checked = episode.played,
-                onCheckedChange = { haptics.toggle(it); onPlayedChange(it) },
+                onCheckedChange = { haptics.toggle(it); actions.setPlayed(episode.id, it) },
                 shapes = IconButtonDefaults.toggleableShapes(),
             ) {
                 Icon(

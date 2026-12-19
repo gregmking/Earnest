@@ -170,14 +170,14 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     } else if (s.feedUrl == null) item(key = "none") {
                         Notice(stringResource(R.string.search_no_results, s.query))
                     }
-                    yourEpisodes(s.episodes, vm::setPlayed, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
                 is SearchState.Failed -> {
                     s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
                     if (s.feedUrl == null) item(key = "failed") {
                         Notice(stringResource(if (s.reason == SearchState.Reason.NotConfigured) R.string.search_not_configured else R.string.search_failed))
                     }
-                    yourEpisodes(s.episodes, vm::setPlayed, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                    yourEpisodes(s.episodes, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                 }
             }
             item(key = "privacy") { PrivacyNote(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) }
@@ -203,14 +203,13 @@ private fun LazyListScope.addByUrl(url: String, busy: Boolean, onClick: () -> Un
     }
 }
 
-private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, onPlayed: (Long, Boolean) -> Unit, onOpenEpisode: (Long) -> Unit) {
+private fun LazyListScope.yourEpisodes(episodes: List<EpisodeWithShow>, onOpenEpisode: (Long) -> Unit) {
     if (episodes.isEmpty()) return
     sectionHeader("episodes-header") { stringResource(R.string.search_your_episodes) }
     itemsIndexed(episodes, key = { _, e -> "episode:" + e.episode.id }) { i, e ->
         EpisodeRow(
             episode = e.episode, index = i, count = episodes.size,
             onClick = { onOpenEpisode(e.episode.id) },
-            onPlayedChange = { onPlayed(e.episode.id, it) },
             showTitle = e.showTitle, artUrl = e.imageUrl,
             modifier = Modifier.animateItem(),
         )

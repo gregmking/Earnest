@@ -92,6 +92,10 @@ class PodcastRepository @Inject constructor(
     suspend fun savePosition(episodeId: Long, positionMs: Long) =
         episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
 
+    /** Listening to a played episode again puts it back in progress, so your place is kept. */
+    suspend fun startAgain(episodeId: Long, positionMs: Long) =
+        episodes.startAgain(episodeId, positionMs, System.currentTimeMillis())
+
     suspend fun finish(episodeId: Long) = episodes.finish(episodeId, System.currentTimeMillis())
 
     suspend fun setDurationIfMissing(episodeId: Long, durationMs: Long) = episodes.setDurationIfMissing(episodeId, durationMs)
@@ -160,8 +164,14 @@ class PodcastRepository @Inject constructor(
     /** Follows the show at [feedUrl], reading it first if it's new to Earnest. */
     suspend fun follow(feedUrl: String): Long = openShow(feedUrl).also { follow(it) }
 
-    suspend fun setPlayed(episodeId: Long, played: Boolean) =
-        episodes.setPlayed(episodeId, played, System.currentTimeMillis())
+    /** Marks an episode played or unplayed. Returns it as it was, for [restoreState] (Undo). */
+    suspend fun setPlayed(episodeId: Long, played: Boolean): EpisodeEntity? = db.withTransaction {
+        episodes.episodeNow(episodeId).also { episodes.setPlayed(episodeId, played, System.currentTimeMillis()) }
+    }
+
+    /** Puts your state on an episode back to what it was in [before]. */
+    suspend fun restoreState(before: EpisodeEntity) =
+        episodes.setState(before.id, before.played, before.positionMs, before.lastPlayedAt)
 
     suspend fun clearHistory() = episodes.clearHistory()
 

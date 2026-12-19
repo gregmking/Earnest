@@ -3,7 +3,7 @@ package com.gregmking.earnest.feature.player
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/** Play and pause from anywhere: episode rows, episode pages, Play all. Provided by the app shell. */
+/** What you can do to an episode from anywhere: rows, episode pages, Play all. Provided by the app shell. */
 @Stable
 class PlayerActions(
     /** Plays an episode from where you left it, or from [startMs]. */
@@ -11,6 +11,8 @@ class PlayerActions(
     /** Pauses or resumes whatever is loaded. */
     val togglePause: () -> Unit,
     val playNew: () -> Unit,
+    /** Marks an episode played or unplayed, with a moment to undo marking it played. */
+    val setPlayed: (episodeId: Long, played: Boolean) -> Unit,
 )
 
-val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}) }
+val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, { _, _ -> }) }

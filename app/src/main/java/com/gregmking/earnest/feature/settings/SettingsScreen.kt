@@ -128,16 +128,16 @@ fun SettingsScreen(
         group(R.string.settings_playback)
         item {
             val seconds by vm.skipBackSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 4)
+            SkipRow(seconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 5)
         }
         item {
             val seconds by vm.skipForwardSeconds.collectAsStateWithLifecycle()
-            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 4)
+            SkipRow(seconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 5)
         }
         item {
             SettingRow(
                 icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 2, count = 4,
+                subtitle = stringResource(R.string.trim_silence_summary), index = 2, count = 5,
                 onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
                 trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
             )
@@ -145,9 +145,18 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 3, count = 4,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 3, count = 5,
                 onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
                 trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
+            )
+        }
+        item {
+            val nearEnd by vm.playedNearEnd.collectAsStateWithLifecycle()
+            SettingRow(
+                icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
+                subtitle = stringResource(R.string.played_near_end_summary), index = 4, count = 5,
+                onClick = { haptics.toggle(!nearEnd); vm.setPlayedNearEnd(!nearEnd) },
+                trailing = { Switch(checked = nearEnd, onCheckedChange = null) },
             )
         }
 

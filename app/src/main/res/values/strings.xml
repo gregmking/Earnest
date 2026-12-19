@@ -70,6 +70,10 @@
     <string name="yesterday">Yesterday</string>
     <string name="this_week">Earlier this week</string>
     <string name="earlier">Earlier</string>
+    <string name="played_near_end">Mark played when finished</string>
+    <string name="played_near_end_summary">When less than a minute is left</string>
+    <string name="marked_played">Marked played</string>
+    <string name="undo">Undo</string>
     <string name="mark_played">Mark played</string>
     <string name="mark_unplayed">Mark unplayed</string>
     <string name="played">Played</string>

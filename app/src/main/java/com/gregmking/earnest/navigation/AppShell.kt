@@ -33,8 +33,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.WideNavigationRail
 import androidx.compose.material3.WideNavigationRailDefaults
@@ -52,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -65,10 +67,12 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
+import com.gregmking.earnest.R
 import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
+import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
@@ -101,6 +105,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppShell(
+    /** Opens Now Playing each time it goes up. */
+    openNowPlaying: Int = 0,
     welcome: WelcomeViewModel = hiltViewModel(),
     playerVm: PlayerViewModel = hiltViewModel(),
 ) {
@@ -108,13 +114,6 @@ fun AppShell(
     val player by playerVm.player.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying(player)
     var playerOpen by rememberSaveable { mutableStateOf(false) }
-    val playerActions = remember(playerVm) {
-        PlayerActions(
-            play = { id, start -> playerVm.play(id, start) },
-            togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
-            playNew = playerVm::playNew,
-        )
-    }
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
     // The newest tab root in the stack is the selected tab.
@@ -128,6 +127,29 @@ fun AppShell(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    val playerActions = remember(playerVm, resources) {
+        PlayerActions(
+            play = { id, start -> playerVm.play(id, start) },
+            togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
+            playNew = playerVm::playNew,
+            setPlayed = { id, played ->
+                playerVm.setPlayed(id, played) { before ->
+                    // The row may have just left the list, so there has to be a way back.
+                    if (played && !before.played) scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            resources.getString(R.string.marked_played),
+                            actionLabel = resources.getString(R.string.undo),
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) playerVm.undoPlayed(before)
+                    }
+                }
+            },
+        )
+    }
+    LaunchedEffect(openNowPlaying) { if (openNowPlaying > 0) playerOpen = true }
     // Now Playing is mostly on screen: the app underneath is hidden from TalkBack, which would
     // otherwise wander into it.
     var playerCovers by remember { mutableStateOf(false) }
@@ -199,7 +221,7 @@ fun AppShell(
             contentWindowInsets = barInsets,
             // The rail already keeps clear of the side the system bars or cutout are on.
             modifier = if (wide && showNav) Modifier.consumeWindowInsets(barInsets.only(WindowInsetsSides.Start)) else Modifier,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { EarnestSnackbarHost(snackbar) },
             bottomBar = {
                 Column {
                     player?.let { p ->
@@ -280,7 +302,8 @@ fun AppShell(
         }
     }
     // Nothing left to show: close it.
-    LaunchedEffect(nowPlaying.episodeId) { if (nowPlaying.episodeId == null) playerOpen = false }
+    // Nothing known yet (still connecting) isn't nothing playing.
+    LaunchedEffect(player, nowPlaying.episodeId) { if (player != null && nowPlaying.episodeId == null) playerOpen = false }
 
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.

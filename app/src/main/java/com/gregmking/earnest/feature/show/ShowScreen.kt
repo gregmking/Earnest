@@ -174,7 +174,6 @@ fun ShowScreen(
                             index = i,
                             count = current.episodes.size,
                             onClick = { onOpenEpisode(episode.id) },
-                            onPlayedChange = { vm.setPlayed(episode.id, it) },
                             modifier = Modifier.animateItem(),
                         )
                     }
