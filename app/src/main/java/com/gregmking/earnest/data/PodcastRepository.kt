@@ -31,7 +31,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
@@ -54,6 +56,7 @@ class PodcastRepository @Inject constructor(
     private val shows = db.shows()
     private val episodes = db.episodes()
     private val chapters = db.chapters()
+    private val chapterLocks = Array(16) { Mutex() }
 
     fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
@@ -112,25 +115,40 @@ class PodcastRepository @Inject constructor(
      */
     suspend fun loadChapters(episode: EpisodeEntity) {
         val id = episode.id
-        if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
-        val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()
-        if (file.isNotEmpty()) {
-            chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
-            return
-        }
-        val notes = withContext(Dispatchers.Default) { NotesChapters.parse(episode.description, episode.durationMs) }
-        if (notes.isNotEmpty()) {
-            chapters.offer(id, notes.map { ChapterEntity(id, it.startMs, it.title, null, null, ChapterEntity.CHAPTERS_NOTES) })
+        val lock = chapterLocks[(id.hashCode() and 0x7fffffff) % chapterLocks.size]
+        lock.withLock {
+            if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
+            val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()
+            if (file.isNotEmpty()) {
+                chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
+                return
+            }
+            val notes = withContext(Dispatchers.Default) { NotesChapters.parse(episode.description, episode.durationMs) }
+            if (notes.isNotEmpty()) {
+                chapters.offer(id, notes.map { ChapterEntity(id, it.startMs, it.title, null, null, ChapterEntity.CHAPTERS_NOTES) })
+            }
         }
     }
 
     /** True when the episode already has feed chapters, which audio-embedded chapters never replace. */
     suspend fun hasFeedChapters(episodeId: Long): Boolean = chapters.source(episodeId) == ChapterEntity.CHAPTERS_FEED
 
+    /** True when the episode already has chapters from any source. */
+    suspend fun hasChapters(episodeId: Long): Boolean = chapters.count(episodeId) > 0
+
     /** Chapters written into the audio file itself; kept unless the feed gives better ones. */
     suspend fun offerAudioChapters(episodeId: Long, list: List<FeedChapter>) {
         if (list.size < 2 && list.none { it.imageUrl != null }) return
         chapters.offer(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl, ChapterEntity.CHAPTERS_AUDIO, toc = it.toc) })
+    }
+
+    /** Auto-generated chapters from the episode's transcript; kept only when no better source exists. */
+    suspend fun offerModelChapters(episodeId: Long, list: List<FeedChapter>): Boolean {
+        if (list.size < 2) return false
+        return chapters.offer(
+            episodeId,
+            list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, null, null, ChapterEntity.CHAPTERS_MODEL) },
+        )
     }
 
     private suspend fun fetchChapters(url: String): List<FeedChapter> = try {

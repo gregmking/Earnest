@@ -64,7 +64,7 @@ data class EpisodeEntity(
     val number: Int?,
     val type: String?,
     val chaptersUrl: String?,
-    /** The show's own transcript file and its type, read when the transcript is first opened. */
+    /** The show's own transcript file and its type, fetched automatically when the episode plays or opens. */
     val transcriptUrl: String? = null,
     val transcriptType: String? = null,
     /** An optional video stream for this episode (HLS or progressive video). */
@@ -83,8 +83,9 @@ data class EpisodeEntity(
 
 /**
  * A chapter of an episode. [source] says where it came from: the feed or its chapters file
- * ([CHAPTERS_FEED]), the audio file itself ([CHAPTERS_AUDIO]) or times in the show notes
- * ([CHAPTERS_NOTES]). An episode's chapters all come from one source, the best one it has.
+ * ([CHAPTERS_FEED]), the audio file itself ([CHAPTERS_AUDIO]), times in the show notes
+ * ([CHAPTERS_NOTES]), or auto-generated from the transcript ([CHAPTERS_MODEL]). An episode's
+ * chapters all come from one source, the best one it has.
  */
 @Entity(
     tableName = "chapters",
@@ -104,12 +105,14 @@ data class ChapterEntity(
         const val CHAPTERS_FEED = "feed"
         const val CHAPTERS_AUDIO = "audio"
         const val CHAPTERS_NOTES = "notes"
+        const val CHAPTERS_MODEL = "model"
 
         /** Higher is better: a source never replaces a better one. */
         fun rank(source: String?) = when (source) {
-            CHAPTERS_FEED -> 3
-            CHAPTERS_AUDIO -> 2
-            CHAPTERS_NOTES -> 1
+            CHAPTERS_FEED -> 4
+            CHAPTERS_AUDIO -> 3
+            CHAPTERS_NOTES -> 2
+            CHAPTERS_MODEL -> 1
             else -> 0
         }
     }
@@ -135,6 +138,8 @@ data class TranscriptEntity(
     val createdAt: Long,
     /** True once Gemini Nano has read it for ads (see AdModel), so it's read only once. */
     @ColumnInfo(defaultValue = "0") val adsChecked: Boolean = false,
+    /** True once Gemini Nano has tried generating chapters from it (see ChapterModel), so it runs only once. */
+    @ColumnInfo(defaultValue = "0") val chaptersChecked: Boolean = false,
 ) {
     companion object {
         /** The show's own, from its feed. */

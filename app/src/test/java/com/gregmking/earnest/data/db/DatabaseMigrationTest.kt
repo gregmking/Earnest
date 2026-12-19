@@ -26,13 +26,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class DatabaseMigrationTest {
 
-    @Test fun `migrates v3 to v4, preserving episodes and clearing cached JSON chapters`() = runBlocking {
+    @Test fun `migrates v3 to v5, preserving episodes and clearing cached JSON chapters`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v3-v4-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v3-v5-test.db").apply { delete() }
         try {
-            createV3Database(dbFile)
+            createSchemaDatabase(dbFile, version = 3)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddVideoAndChapterArtwork)
+                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -62,12 +62,34 @@ class DatabaseMigrationTest {
         }
     }
 
-    private fun createV3Database(file: File) {
-        val schemaFile = File("schemas/com.gregmking.earnest.data.db.EarnestDatabase/3.json")
+    @Test fun `migrates v4 to v5, adding chaptersChecked defaulting to false`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "migration-v4-v5-test.db").apply { delete() }
+        try {
+            createSchemaDatabase(dbFile, version = 4)
+            val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(AddAutoChapters)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val transcript = migrated.transcripts().transcriptNow(10L)!!
+                assertTrue(transcript.complete)
+                assertTrue(transcript.adsChecked)
+                assertFalse(transcript.chaptersChecked)
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    private fun createSchemaDatabase(file: File, version: Int) {
+        val schemaFile = File("schemas/com.gregmking.earnest.data.db.EarnestDatabase/$version.json")
         val root = Json.parseToJsonElement(schemaFile.readText()).jsonObject["database"]!!.jsonObject
         val sqlite = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
-            sqlite.version = 3
+            sqlite.version = version
             for (entity in root["entities"]!!.jsonArray) {
                 val obj = entity.jsonObject
                 val table = obj["tableName"]!!.jsonPrimitive.content
@@ -85,22 +107,37 @@ class DatabaseMigrationTest {
                 VALUES (1, 'https://feeds.transistor.fm/primary-technology', 'Primary Technology', 'Stephen & Jason', NULL, NULL, NULL, '', 1, 1000, '"etag-v3"', 'Fri, 18 Dec 2026 00:00:00 GMT', 1000)
                 """.trimIndent(),
             )
-            sqlite.execSQL(
-                """
-                INSERT INTO episodes (id, showId, guid, title, description, publishedAt, durationMs, audioUrl, audioType, audioBytes, imageUrl, link, season, number, type, chaptersUrl, transcriptUrl, transcriptType, isNew, played, positionMs, lastPlayedAt)
-                VALUES
-                  (10, 1, 'ep-json', 'JSON Chapters Episode', NULL, 2000, 3600000, 'https://example.com/10.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, 'https://example.com/10.chapters.json', NULL, NULL, 1, 0, 12000, 3000),
-                  (11, 1, 'ep-podlove', 'Podlove Episode', NULL, 1900, 1800000, 'https://example.com/11.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL)
-                """.trimIndent(),
-            )
-            sqlite.execSQL(
-                """
-                INSERT INTO chapters (episodeId, startMs, title, url, imageUrl, source)
-                VALUES
-                  (10, 0, 'Cached JSON Intro', NULL, NULL, 'feed'),
-                  (11, 0, 'Intro', NULL, NULL, 'feed')
-                """.trimIndent(),
-            )
+            if (version == 3) {
+                sqlite.execSQL(
+                    """
+                    INSERT INTO episodes (id, showId, guid, title, description, publishedAt, durationMs, audioUrl, audioType, audioBytes, imageUrl, link, season, number, type, chaptersUrl, transcriptUrl, transcriptType, isNew, played, positionMs, lastPlayedAt)
+                    VALUES
+                      (10, 1, 'ep-json', 'JSON Chapters Episode', NULL, 2000, 3600000, 'https://example.com/10.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, 'https://example.com/10.chapters.json', NULL, NULL, 1, 0, 12000, 3000),
+                      (11, 1, 'ep-podlove', 'Podlove Episode', NULL, 1900, 1800000, 'https://example.com/11.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL)
+                    """.trimIndent(),
+                )
+                sqlite.execSQL(
+                    """
+                    INSERT INTO chapters (episodeId, startMs, title, url, imageUrl, source)
+                    VALUES
+                      (10, 0, 'Cached JSON Intro', NULL, NULL, 'feed'),
+                      (11, 0, 'Intro', NULL, NULL, 'feed')
+                    """.trimIndent(),
+                )
+            } else {
+                sqlite.execSQL(
+                    """
+                    INSERT INTO episodes (id, showId, guid, title, description, publishedAt, durationMs, audioUrl, audioType, audioBytes, imageUrl, link, season, number, type, chaptersUrl, transcriptUrl, transcriptType, videoUrl, videoType, isNew, played, positionMs, lastPlayedAt)
+                    VALUES (10, 1, 'ep-json', 'Episode With Transcript', NULL, 2000, 3600000, 'https://example.com/10.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'https://example.com/10.vtt', 'text/vtt', NULL, NULL, 1, 0, 0, NULL)
+                    """.trimIndent(),
+                )
+                sqlite.execSQL(
+                    """
+                    INSERT INTO transcripts (episodeId, source, timed, complete, progress, createdAt, adsChecked)
+                    VALUES (10, 'show', 1, 1, 1.0, 2000, 1)
+                    """.trimIndent(),
+                )
+            }
         } finally {
             sqlite.close()
         }

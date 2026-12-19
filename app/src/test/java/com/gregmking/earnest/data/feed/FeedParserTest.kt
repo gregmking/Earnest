@@ -208,4 +208,33 @@ class FeedParserTest {
         assertEquals(3, episodes.size)
         episodes.forEach { assertNull(it.videoUrl) }
     }
+
+    @Test fun readsHttpPodcastNamespaceAndMediaGroup() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                xmlns:podcast="http://podcastindex.org/namespace/1.0"
+                xmlns:media="http://search.yahoo.com/mrss/">
+              <channel>
+                <title>Media Group Show</title>
+                <item>
+                  <title>Grouped episode</title>
+                  <guid>mg-1</guid>
+                  <enclosure url="https://media.example.com/ep1.mp3" type="audio/mpeg"/>
+                  <podcast:transcript url="https://media.example.com/ep1.vtt" type="text/vtt"/>
+                  <podcast:chapters url="https://media.example.com/ep1.json" type="application/json+chapters"/>
+                  <media:group>
+                    <media:content url="https://media.example.com/ep1-1080p.mp4" medium="video" type="video/mp4" height="1080"/>
+                    <media:thumbnail url="https://img.example.com/mg-thumb.jpg"/>
+                  </media:group>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val ep = parse(xml).episodes.single()
+        assertEquals("https://media.example.com/ep1.vtt", ep.transcriptUrl)
+        assertEquals("https://media.example.com/ep1.json", ep.chaptersUrl)
+        assertEquals("https://media.example.com/ep1-1080p.mp4", ep.videoUrl)
+        assertEquals("https://img.example.com/mg-thumb.jpg", ep.imageUrl)
+    }
 }

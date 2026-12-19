@@ -38,6 +38,7 @@ import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.playback.widget.EarnestWidget
 import com.gregmking.earnest.playback.widget.WidgetState
@@ -83,6 +84,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var car: CarLibrary
     @Inject lateinit var covers: CoverFiles
     @Inject lateinit var audio: EpisodeAudio
+    @Inject lateinit var transcripts: TranscriptRepository
     @Inject lateinit var ads: AdRepository
     @Inject lateinit var adSkips: AdSkips
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
@@ -328,10 +330,13 @@ class PlaybackService : MediaLibraryService() {
         player.prepare()
     }
 
-    /** An episode reached the front: pick it up where you left it, and put it in History if it's playing. */
+    /** An episode reached the front: pick it up where you left it, pull its publisher assets, and put it in History if it's playing. */
     private suspend fun begin(id: Long, fromQueue: Boolean) {
         val saved = repository.episodeNow(id) ?: return
         if (currentId != id) return
+        // Automatically fetch any publisher-provided chapters and transcript so ad detection works immediately.
+        scope.launch { repository.loadChapters(saved) }
+        if (saved.transcriptUrl != null) scope.launch { transcripts.ensureShowTranscript(saved) }
         if (fromQueue && !saved.played && player.currentPosition < saved.positionMs) player.seekTo(saved.positionMs)
         if (!player.playWhenReady) return
         if (saved.played) repository.startAgain(id, player.currentPosition) else repository.savePosition(id, player.currentPosition)

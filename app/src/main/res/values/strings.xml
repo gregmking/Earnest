@@ -128,6 +128,7 @@
     <string name="position_of_duration"><xliff:g id="position" example="12:08">%1$s</xliff:g> of <xliff:g id="duration" example="52:16">%2$s</xliff:g></string>
     <string name="playback_failed">Couldn\'t play this episode. Check your connection and try again.</string>
     <string name="chapters">Chapters</string>
+    <string name="chapters_auto_generated">Auto-generated from transcript</string>
     <string name="previous_chapter">Previous chapter</string>
     <string name="next_chapter">Next chapter</string>
     <string name="chapter_link">Chapter link</string>

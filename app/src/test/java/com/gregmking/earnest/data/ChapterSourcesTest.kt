@@ -68,4 +68,19 @@ class ChapterSourcesTest {
         repository.offerAudioChapters(id, listOf(FeedChapter(0, "Start"), FeedChapter(60_000, "Middle")))
         assertEquals(listOf("Feed one", "Feed two"), chapters().map { it.title })
     }
+
+    @Test fun `model chapters fill an empty episode and yield to notes or audio chapters`() = runBlocking {
+        assertTrue(repository.offerModelChapters(id, listOf(FeedChapter(0, "Topic A"), FeedChapter(180_000, "Topic B"))))
+        assertEquals(listOf("Topic A", "Topic B"), chapters().map { it.title })
+        assertTrue(chapters().all { it.source == ChapterEntity.CHAPTERS_MODEL })
+
+        // Notes chapters outrank model chapters and replace them.
+        repository.loadChapters(repository.episode(id).first()!!)
+        assertEquals(listOf("Intro", "News", "Mail"), chapters().map { it.title })
+        assertTrue(chapters().all { it.source == ChapterEntity.CHAPTERS_NOTES })
+
+        // Model chapters never replace notes chapters.
+        assertFalse(repository.offerModelChapters(id, listOf(FeedChapter(0, "Ignored A"), FeedChapter(180_000, "Ignored B"))))
+        assertEquals(listOf("Intro", "News", "Mail"), chapters().map { it.title })
+    }
 }
