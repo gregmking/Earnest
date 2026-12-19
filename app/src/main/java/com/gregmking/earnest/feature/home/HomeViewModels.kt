@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowSummary
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.settings.ShowsSort
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,7 +24,11 @@ import javax.inject.Inject
 enum class RefreshProblem { SomeFailed, Offline }
 
 /** Pull to refresh for the tabs: checks every followed show. */
-abstract class RefreshingViewModel(private val repository: PodcastRepository, private val settings: SettingsRepository) : ViewModel() {
+abstract class RefreshingViewModel(
+    private val repository: PodcastRepository,
+    private val settings: SettingsRepository,
+    private val downloads: DownloadRepository,
+) : ViewModel() {
     val refreshing = MutableStateFlow(false)
     val problem = MutableStateFlow<RefreshProblem?>(null)
 
@@ -34,6 +39,7 @@ abstract class RefreshingViewModel(private val repository: PodcastRepository, pr
             try {
                 val summary = repository.refreshAll()
                 if (!summary.allFailed) settings.setLastChecked(System.currentTimeMillis())
+                if (summary.newEpisodeIds.isNotEmpty()) downloads.enqueueAutoDownloads(summary.newEpisodeIds)
                 problem.value = when {
                     summary.allFailed -> RefreshProblem.Offline
                     summary.failed > 0 -> RefreshProblem.SomeFailed
@@ -58,7 +64,11 @@ enum class NewFilter { All, Unplayed, Started }
 data class NewState(val episodes: List<EpisodeWithShow>, val total: Int, val showCount: Int, val filter: NewFilter)
 
 @HiltViewModel
-class NewViewModel @Inject constructor(repository: PodcastRepository, settings: SettingsRepository) : RefreshingViewModel(repository, settings) {
+class NewViewModel @Inject constructor(
+    repository: PodcastRepository,
+    settings: SettingsRepository,
+    downloads: DownloadRepository,
+) : RefreshingViewModel(repository, settings, downloads) {
     private val filter = MutableStateFlow(NewFilter.All)
 
     val state: StateFlow<NewState?> = combine(repository.newEpisodes(), filter) { all, f ->
@@ -73,22 +83,38 @@ class NewViewModel @Inject constructor(repository: PodcastRepository, settings: 
     fun setFilter(f: NewFilter) { filter.value = f }
 }
 
-data class ShowsState(val shows: List<ShowSummary>, val sort: ShowsSort, val grid: Boolean)
+data class ShowsState(
+    val shows: List<ShowSummary>,
+    val sort: ShowsSort,
+    val grid: Boolean,
+    val savedCount: Int = 0,
+    val downloadedCount: Int = 0,
+    val downloadingCount: Int = 0,
+)
 
 @HiltViewModel
 class ShowsViewModel @Inject constructor(
     repository: PodcastRepository,
     private val settings: SettingsRepository,
-) : RefreshingViewModel(repository, settings) {
+    downloads: DownloadRepository,
+) : RefreshingViewModel(repository, settings, downloads) {
     private val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
 
-    val state: StateFlow<ShowsState?> = combine(repository.followedShows(), settings.showsSort, settings.showsGrid) { shows, sort, grid ->
+    private val libraryCounts = combine(
+        repository.savedCount(),
+        repository.downloadedCount(),
+        downloads.activeProgress.map { it.size },
+    ) { saved, downloaded, active -> Triple(saved, downloaded, active) }
+
+    val state: StateFlow<ShowsState?> = combine(
+        repository.followedShows(), settings.showsSort, settings.showsGrid, libraryCounts,
+    ) { shows, sort, grid, (savedCount, downloadedCount, downloadingCount) ->
         val sorted = when (sort) {
             ShowsSort.Recent -> shows.sortedWith(compareByDescending<ShowSummary> { it.latestAt ?: 0L }.thenBy(collator) { it.show.title })
             ShowsSort.Title -> shows.sortedWith(compareBy(collator) { it.show.title.removePrefix("The ") })
             ShowsSort.Followed -> shows.sortedByDescending { it.show.followedAt ?: 0L }
         }
-        ShowsState(sorted, sort, grid)
+        ShowsState(sorted, sort, grid, savedCount, downloadedCount, downloadingCount)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setSort(sort: ShowsSort) { viewModelScope.launch { settings.setShowsSort(sort) } }

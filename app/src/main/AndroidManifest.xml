@@ -16,6 +16,9 @@
     <!-- Pixel primitive haptic compositions (magnetic detach, follow); honors USAGE_TOUCH system setting. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Optional alerts when shows you choose publish new episodes. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".EarnestApplication"
         android:allowBackup="true"
@@ -79,6 +82,11 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Quick Play / Up Next actions from new-episode notifications. -->
+        <receiver
+            android:name=".data.refresh.EpisodeNotificationReceiver"
+            android:exported="false" />
 
         <!-- Headset and Bluetooth buttons when the app isn't running: resumes the last episode. -->
         <receiver

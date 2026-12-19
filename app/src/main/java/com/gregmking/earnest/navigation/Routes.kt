@@ -12,6 +12,8 @@ sealed interface Route : NavKey
 @Serializable data object NewRoute : Route
 @Serializable data object ShowsRoute : Route
 @Serializable data object HistoryRoute : Route
+@Serializable data object SavedRoute : Route
+@Serializable data object DownloadsRoute : Route
 @Serializable data object SettingsRoute : Route
 @Serializable data object LicensesRoute : Route
 @Serializable data class ShowRoute(val showId: Long) : Route

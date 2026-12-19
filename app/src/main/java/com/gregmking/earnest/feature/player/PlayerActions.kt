@@ -23,6 +23,14 @@ class PlayerActions(
     val openShow: (showId: Long) -> Unit,
     /** Where the player is in an episode, if that's the one loaded. */
     val positionOf: (episodeId: Long) -> Long? = { null },
+    /** Saves or unsaves an episode for later. */
+    val setSaved: (episodeId: Long, saved: Boolean) -> Unit = { _, _ -> },
+    /** Downloads an episode for offline playback. */
+    val download: (episodeId: Long) -> Unit = {},
+    /** Cancels an active or queued download. */
+    val cancelDownload: (episodeId: Long) -> Unit = {},
+    /** Deletes an episode's downloaded audio copy. */
+    val removeDownload: (episodeId: Long) -> Unit = {},
 )
 
 val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, {}, {}, { _, _ -> }, {}) }

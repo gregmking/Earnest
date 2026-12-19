@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.home
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -121,19 +124,22 @@ fun NewTab(
     }
 }
 
-/** Shows: the shows you follow, as a grid of artwork or a list. */
+/** Shows: Saved & Downloads shortcuts, then the shows you follow, as a grid of artwork or a list. */
 @Composable
 fun ShowsTab(
     padding: PaddingValues,
     onSettings: () -> Unit,
     onFindShow: () -> Unit,
     onOpenShow: (Long) -> Unit,
+    onOpenSaved: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     vm: ShowsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     RefreshProblems(vm)
     val s = state
+    val hasLibraryItems = s != null && (s.savedCount > 0 || s.downloadedCount > 0 || s.downloadingCount > 0)
     BoxWithConstraints {
         // Artwork about 150 dp wide, at least two across.
         val columns = ((maxWidth - 24.dp) / 150.dp).toInt().coerceAtLeast(2)
@@ -151,11 +157,37 @@ fun ShowsTab(
             onRefresh = vm::refresh,
             empty = when {
                 s == null -> Blank
-                s.shows.isEmpty() -> emptyState(R.string.shows_empty_title, R.string.shows_empty_message)
+                s.shows.isEmpty() && !hasLibraryItems -> emptyState(R.string.shows_empty_title, R.string.shows_empty_message)
                 else -> null
             },
         ) {
             if (s == null) return@TabScaffold
+            item(key = "library-cards", contentType = "library-cards") {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LibraryCard(
+                        icon = AppIcons.BookmarkFilled,
+                        title = stringResource(R.string.saved),
+                        subtitle = if (s.savedCount > 0) count(R.plurals.episode_count, s.savedCount) else null,
+                        onClick = onOpenSaved,
+                        modifier = Modifier.weight(1f),
+                    )
+                    LibraryCard(
+                        icon = AppIcons.DownloadDone,
+                        title = stringResource(R.string.downloads),
+                        subtitle = when {
+                            s.downloadingCount > 0 -> stringResource(R.string.downloading_count, formatNumber(s.downloadingCount))
+                            s.downloadedCount > 0 -> count(R.plurals.episode_count, s.downloadedCount)
+                            else -> null
+                        },
+                        highlightSubtitle = s.downloadingCount > 0,
+                        onClick = onOpenDownloads,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             if (s.grid) {
                 val rows = s.shows.chunked(columns)
                 itemsIndexed(rows, key = { _, row -> "row:" + row.first().show.id }, contentType = { _, _ -> "grid-row" }) { _, row ->
@@ -167,6 +199,49 @@ fun ShowsTab(
             } else {
                 itemsIndexed(s.shows, key = { _, show -> show.show.id }, contentType = { _, _ -> "show-row" }) { i, show ->
                     ShowRow(show, i, s.shows.size, Modifier.animateItem()) { onOpenShow(show.show.id) }
+                }
+            }
+        }
+    }
+}
+
+/** Compact library entry card (Saved, Downloads) at the top of Shows. */
+@Composable
+private fun LibraryCard(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlightSubtitle: Boolean = false,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.listItem,
+        modifier = modifier,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (highlightSubtitle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

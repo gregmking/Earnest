@@ -79,15 +79,19 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
 import com.gregmking.earnest.core.ui.AskBeforeLinks
+import com.gregmking.earnest.core.ui.DownloadState
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.clockTime
 import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.core.ui.FitText
+import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.feature.episode.EpisodeScreen
+import com.gregmking.earnest.feature.home.DownloadsScreen
 import com.gregmking.earnest.feature.home.HistoryTab
 import com.gregmking.earnest.feature.home.NewTab
+import com.gregmking.earnest.feature.home.SavedScreen
 import com.gregmking.earnest.feature.home.ShowsTab
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 import com.gregmking.earnest.feature.player.MiniPlayer
@@ -123,12 +127,16 @@ fun AppShell(
     openNowPlaying: Int = 0,
     /** Opens search each time it goes up. */
     openSearch: Int = 0,
+    /** Opens an episode page from a new-episode notification. */
+    openEpisode: Pair<Int, Long>? = null,
     welcome: WelcomeViewModel = hiltViewModel(),
     playerVm: PlayerViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(playerVm) { playerVm.connect() }
     val player by playerVm.player.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying(player)
+    val activeDownloads by playerVm.activeDownloads.collectAsStateWithLifecycle()
+    val downloadState = remember(activeDownloads) { DownloadState(activeDownloads) }
     val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
     val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
     val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())
@@ -232,6 +240,41 @@ fun AppShell(
                 // The page opens under search.
                 if (searching) scope.launch { searchState.animateToCollapsed() }
             },
+            setSaved = { id, saved ->
+                playerVm.setSaved(id, saved) { before ->
+                    scope.launch {
+                        val host = if (playerOpen) playerSnackbar else snackbar
+                        host.currentSnackbarData?.dismiss()
+                        if (!saved && before.isSaved) {
+                            val result = host.showSnackbar(
+                                resources.getString(R.string.removed_from_saved),
+                                actionLabel = resources.getString(R.string.undo),
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) playerVm.undoSaved(before)
+                        } else if (saved && !before.isSaved) {
+                            host.showSnackbar(resources.getString(R.string.saved_episode), duration = SnackbarDuration.Short)
+                        }
+                    }
+                }
+            },
+            download = { id ->
+                playerVm.download(id)
+                scope.launch {
+                    val host = if (playerOpen) playerSnackbar else snackbar
+                    host.currentSnackbarData?.dismiss()
+                    host.showSnackbar(resources.getString(R.string.download_started), duration = SnackbarDuration.Short)
+                }
+            },
+            cancelDownload = { id -> playerVm.cancelDownload(id) },
+            removeDownload = { id ->
+                playerVm.removeDownload(id)
+                scope.launch {
+                    val host = if (playerOpen) playerSnackbar else snackbar
+                    host.currentSnackbarData?.dismiss()
+                    host.showSnackbar(resources.getString(R.string.download_removed), duration = SnackbarDuration.Short)
+                }
+            },
         )
     }
     LaunchedEffect(openNowPlaying) {
@@ -279,6 +322,11 @@ fun AppShell(
         while (backStack.size > 1 && Tab.entries.none { it.route == backStack.last() }) backStack.removeAt(backStack.lastIndex)
         findShow()
     }
+    LaunchedEffect(openEpisode) {
+        val id = openEpisode?.second ?: return@LaunchedEffect
+        playerOpen = false
+        if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id))
+    }
 
     // Leaving search starts the next one afresh, unless it was to look at a result.
     LaunchedEffect(searchState) {
@@ -298,6 +346,7 @@ fun AppShell(
         LocalPodcastSearch provides search,
         LocalSnackbarHostState provides snackbar,
         LocalNowPlaying provides nowPlaying,
+        LocalDownloads provides downloadState,
         LocalPlayerActions provides playerActions,
     ) {
     // Surface provides the page color and the matching content color for everything below.
@@ -387,7 +436,18 @@ fun AppShell(
                 ),
                 entryProvider = entryProvider {
                     entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenEpisode = { push(EpisodeRoute(it)) }) }
-                    entry<ShowsRoute> { ShowsTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenShow = { push(ShowRoute(it)) }) }
+                    entry<ShowsRoute> {
+                        ShowsTab(
+                            padding,
+                            onSettings = { push(SettingsRoute) },
+                            onFindShow = ::findShow,
+                            onOpenShow = { push(ShowRoute(it)) },
+                            onOpenSaved = { push(SavedRoute) },
+                            onOpenDownloads = { push(DownloadsRoute) },
+                        )
+                    }
+                    entry<SavedRoute> { SavedScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
+                    entry<DownloadsRoute> { DownloadsScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
                     entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +50,7 @@ import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.GroupedMenu
+import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.MagneticStackState
 import com.gregmking.earnest.core.ui.MagneticSwipeRow
@@ -90,7 +92,10 @@ fun EpisodeRow(
 ) {
     val episode = item.episode
     val nowPlaying = LocalNowPlaying.current
+    val downloads = LocalDownloads.current
     val actions = LocalPlayerActions.current
+    val downloadProgress = downloads.progressOf(episode.id)
+    val downloading = downloadProgress != null
     val haptics = rememberHaptics()
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
@@ -166,7 +171,7 @@ fun EpisodeRow(
                         modifier = Modifier.padding(top = 2.dp, end = 10.dp),
                     )
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (episode.played && !current) {
                                 EpisodeMeta(episode)
                             } else {
@@ -174,6 +179,32 @@ fun EpisodeRow(
                                 // While it plays, the chip says so and Now Playing shows where.
                                 // Large text needs the room for how much is left.
                                 if (!(current && nowPlaying.playing) && LocalDensity.current.fontScale < 1.5f) EpisodeProgress(episode, Modifier.width(44.dp))
+                            }
+                            if (downloading) {
+                                if (downloadProgress > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { downloadProgress },
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                } else {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                }
+                            } else if (episode.isDownloaded) {
+                                Icon(
+                                    painterResource(AppIcons.DownloadDone),
+                                    contentDescription = stringResource(R.string.downloaded),
+                                    tint = c.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            if (episode.isSaved) {
+                                Icon(
+                                    painterResource(AppIcons.BookmarkFilled),
+                                    contentDescription = stringResource(R.string.saved),
+                                    tint = c.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                         IconToggleButton(
@@ -208,6 +239,17 @@ fun EpisodeRow(
                                             if (episode.played) R.string.mark_unplayed else R.string.mark_played,
                                             if (episode.played) AppIcons.CheckCircle else AppIcons.CheckCircleFilled,
                                         ) { haptics.toggle(!episode.played); actions.setPlayed(episode.id, !episode.played) },
+                                    ),
+                                    listOfNotNull(
+                                        MenuAction(
+                                            if (episode.isSaved) R.string.remove_saved else R.string.save_episode,
+                                            if (episode.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark,
+                                        ) { haptics.toggle(!episode.isSaved); actions.setSaved(episode.id, !episode.isSaved) },
+                                        when {
+                                            downloading -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(episode.id) }
+                                            episode.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(episode.id) }
+                                            else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(episode.id) }
+                                        },
                                     ),
                                     listOfNotNull(
                                         MenuAction(R.string.go_to_show, AppIcons.Podcasts) { actions.openShow(episode.showId) }.takeIf { showsShow },

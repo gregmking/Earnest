@@ -45,6 +45,7 @@ class SettingsRepository @Inject constructor(
                 themeMode = prefs.themeMode(),
                 speed = prefs[SPEED] ?: 1f,
                 trimSilence = prefs[TRIM_SILENCE] ?: false,
+                enhanceDialogue = prefs[ENHANCE_DIALOGUE] ?: false,
                 skipBackSeconds = prefs[SKIP_BACK] ?: DEFAULT_SKIP_BACK,
                 skipForwardSeconds = prefs[SKIP_FORWARD] ?: DEFAULT_SKIP_FORWARD,
                 keepPlaying = prefs[KEEP_PLAYING] ?: true,
@@ -54,6 +55,9 @@ class SettingsRepository @Inject constructor(
                 lastChecked = prefs[LAST_CHECKED],
                 speechModel = prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard,
                 ads = adsMode(prefs[ADS]),
+                autoDownload = prefs[AUTO_DOWNLOAD] ?: false,
+                downloadOnWifiOnly = prefs[DOWNLOAD_WIFI_ONLY] ?: true,
+                removePlayedDownloads = prefs[REMOVE_PLAYED_DOWNLOADS] ?: true,
             )
         }
         .distinctUntilChanged()
@@ -103,6 +107,34 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setTrimSilence(on: Boolean) {
         store.edit { it[TRIM_SILENCE] = on }
+    }
+
+    /** Make voices clearer and level out volume across hosts and shows. */
+    val enhanceDialogue: Flow<Boolean> = store.data.map { it[ENHANCE_DIALOGUE] ?: false }.distinctUntilChanged()
+
+    suspend fun setEnhanceDialogue(on: Boolean) {
+        store.edit { it[ENHANCE_DIALOGUE] = on }
+    }
+
+    /** Automatically download newly arriving episodes from followed shows. */
+    val autoDownload: Flow<Boolean> = store.data.map { it[AUTO_DOWNLOAD] ?: false }.distinctUntilChanged()
+
+    suspend fun setAutoDownload(on: Boolean) {
+        store.edit { it[AUTO_DOWNLOAD] = on }
+    }
+
+    /** Wait for Wi-Fi before auto-downloading episodes. */
+    val downloadOnWifiOnly: Flow<Boolean> = store.data.map { it[DOWNLOAD_WIFI_ONLY] ?: true }.distinctUntilChanged()
+
+    suspend fun setDownloadOnWifiOnly(on: Boolean) {
+        store.edit { it[DOWNLOAD_WIFI_ONLY] = on }
+    }
+
+    /** Delete downloaded audio once an episode is played (saved episodes are kept). */
+    val removePlayedDownloads: Flow<Boolean> = store.data.map { it[REMOVE_PLAYED_DOWNLOADS] ?: true }.distinctUntilChanged()
+
+    suspend fun setRemovePlayedDownloads(on: Boolean) {
+        store.edit { it[REMOVE_PLAYED_DOWNLOADS] = on }
     }
 
     /** How far the skip buttons go, in seconds: one of [SKIP_SECONDS]. */
@@ -196,6 +228,10 @@ class SettingsRepository @Inject constructor(
         private val SKIP_FORWARD = intPreferencesKey("skip_forward_seconds")
         private val SPEED = floatPreferencesKey("speed")
         private val TRIM_SILENCE = booleanPreferencesKey("trim_silence")
+        private val ENHANCE_DIALOGUE = booleanPreferencesKey("enhance_dialogue")
+        private val AUTO_DOWNLOAD = booleanPreferencesKey("auto_download")
+        private val DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("download_wifi_only")
+        private val REMOVE_PLAYED_DOWNLOADS = booleanPreferencesKey("remove_played_downloads")
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
         private val PLAYED_NEAR_END = booleanPreferencesKey("played_near_end")
         private val MATCH_COVER_BRIGHTNESS = booleanPreferencesKey("match_cover_brightness")
@@ -229,6 +265,10 @@ data class SettingsSnapshot(
     val lastChecked: Long?,
     val speechModel: SpeechModel,
     val ads: AdsMode,
+    val enhanceDialogue: Boolean = false,
+    val autoDownload: Boolean = false,
+    val downloadOnWifiOnly: Boolean = true,
+    val removePlayedDownloads: Boolean = true,
 )
 
 /** What happens at an ad break. */

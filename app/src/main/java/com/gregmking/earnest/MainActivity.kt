@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
     /** Goes up by one each time search should open (from its shortcut). */
     private var openSearch by mutableIntStateOf(0)
 
+    /** Episode opened directly from a new-episode notification (seq, episodeId). */
+    private var openEpisode by mutableStateOf<Pair<Int, Long>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -56,7 +59,13 @@ class MainActivity : ComponentActivity() {
             val first = initialTheme
             if (first != null) {
                 val theme by settings.themeMode.collectAsStateWithLifecycle(first)
-                EarnestTheme(theme) { AppShell(openNowPlaying = openNowPlaying, openSearch = openSearch) }
+                EarnestTheme(theme) {
+                    AppShell(
+                        openNowPlaying = openNowPlaying,
+                        openSearch = openSearch,
+                        openEpisode = openEpisode,
+                    )
+                }
             }
         }
         if (savedInstanceState == null) handleIntent(intent)
@@ -80,6 +89,10 @@ class MainActivity : ComponentActivity() {
                 AppShortcuts.reportUsed(this, AppShortcuts.ID_SEARCH)
                 openSearch++
             }
+            ACTION_OPEN_EPISODE -> {
+                val id = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
+                if (id > 0L) openEpisode = ((openEpisode?.first ?: 0) + 1) to id
+            }
             // "Play Field Notes on Earnest", said to the phone. In the car it goes straight to the player.
             MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
                 playback.playFromSearch(intent.getStringExtra(SearchManager.QUERY).orEmpty(), intent.extras ?: Bundle())
@@ -97,5 +110,7 @@ class MainActivity : ComponentActivity() {
         /** Launcher shortcuts (see [AppShortcuts]). */
         const val ACTION_PLAY_NEW = "com.gregmking.earnest.PLAY_NEW"
         const val ACTION_OPEN_SEARCH = "com.gregmking.earnest.OPEN_SEARCH"
+        const val ACTION_OPEN_EPISODE = "com.gregmking.earnest.OPEN_EPISODE"
+        const val EXTRA_EPISODE_ID = "episode_id"
     }
 }

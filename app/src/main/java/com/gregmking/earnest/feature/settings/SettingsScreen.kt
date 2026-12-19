@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
@@ -131,6 +133,7 @@ fun SettingsScreen(
     val kept by vm.keptAudio.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    var confirmClearAudio by rememberSaveable { mutableStateOf(false) }
 
     val opml = rememberOpmlActions()
 
@@ -200,6 +203,32 @@ fun SettingsScreen(
             )
         }
 
+        group(R.string.settings_downloads)
+        item {
+            SettingRow(
+                icon = AppIcons.Download, title = stringResource(R.string.auto_download),
+                subtitle = stringResource(R.string.auto_download_summary), index = 0, count = 3, onClick = null,
+                checked = s.autoDownload,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setAutoDownload(on) },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.Wifi, title = stringResource(R.string.download_wifi_only),
+                subtitle = stringResource(R.string.download_wifi_only_summary), index = 1, count = 3, onClick = null,
+                checked = s.downloadOnWifiOnly,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setDownloadOnWifiOnly(on) },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.DeleteSweep, title = stringResource(R.string.remove_played_downloads),
+                subtitle = stringResource(R.string.remove_played_downloads_summary), index = 2, count = 3, onClick = null,
+                checked = s.removePlayedDownloads,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setRemovePlayedDownloads(on) },
+            )
+        }
+
         group(R.string.settings_transcripts)
         item {
             val models = listOf(SpeechModel.Standard to R.string.speech_model_standard, SpeechModel.Small to R.string.speech_model_small)
@@ -223,7 +252,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = AppIcons.Download, title = stringResource(R.string.kept_audio),
                     subtitle = if (kept > 0) stringResource(R.string.kept_audio_summary, Formatter.formatShortFileSize(context, kept)) else stringResource(R.string.kept_audio_none),
-                    index = 0, count = rows, onClick = vm::clearKeptAudio.takeIf { kept > 0 },
+                    index = 0, count = rows, onClick = { confirmClearAudio = true }.takeIf { kept > 0 },
                 )
                 if (installed.isNotEmpty()) SettingRow(
                     icon = AppIcons.Delete, title = stringResource(R.string.remove_speech_model),
@@ -283,6 +312,13 @@ fun SettingsScreen(
             )
         }
     }
+    if (confirmClearAudio) AlertDialog(
+        onDismissRequest = { confirmClearAudio = false },
+        title = { Text(stringResource(R.string.clear_downloads_title)) },
+        text = { Text(stringResource(R.string.clear_downloads_message)) },
+        confirmButton = { TextButton(onClick = { confirmClearAudio = false; vm.clearKeptAudio() }) { Text(stringResource(R.string.clear_downloads)) } },
+        dismissButton = { TextButton(onClick = { confirmClearAudio = false }) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** How far one of the skip buttons goes. */

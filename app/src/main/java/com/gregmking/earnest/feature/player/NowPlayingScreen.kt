@@ -121,6 +121,7 @@ import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.GroupedMenu
+import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.SkipIcon
@@ -175,6 +176,7 @@ fun NowPlayingScreen(
     val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
     val speed by vm.speed.collectAsStateWithLifecycle()
     val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
+    val enhanceDialogue by vm.enhanceDialogue.collectAsStateWithLifecycle()
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
     val progress = rememberProgressStateWithTickInterval(player, tickIntervalMs = 500)
     val playPause = rememberPlayPauseButtonState(player)
@@ -445,8 +447,10 @@ fun NowPlayingScreen(
             Sheet.Speed -> SpeedSheet(
                 speed = speed,
                 trimSilence = trimSilence,
+                enhanceDialogue = enhanceDialogue,
                 onSpeed = vm::setSpeed,
                 onTrimSilence = vm::setTrimSilence,
+                onEnhanceDialogue = vm::setEnhanceDialogue,
                 onDismiss = { sheet = null },
             )
             Sheet.Chapters -> AskBeforeLinks(askBeforeLinks) {
@@ -497,21 +501,39 @@ private val SHORT_HEIGHT = 680.dp
 private fun MoreMenu(episode: EpisodeWithShow?, onOpenEpisode: (Long) -> Unit, onOpenShow: (Long) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val actions = LocalPlayerActions.current
+    val downloads = LocalDownloads.current
+    val haptics = rememberHaptics()
     Box {
         IconButton(onClick = { open = true }, enabled = episode != null, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(AppIcons.MoreVert), contentDescription = stringResource(R.string.more_options))
         }
-        if (episode != null) GroupedMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            groups = listOf(
-                listOf(
-                    MenuAction(R.string.episode_details, AppIcons.Info) { onOpenEpisode(episode.episode.id) },
-                    MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(episode.episode.showId) },
-                    MenuAction(R.string.share, AppIcons.Share) { context.startActivity(shareIntent(episode)) },
+        if (episode != null) {
+            val ep = episode.episode
+            val downloading = downloads.isDownloading(ep.id)
+            GroupedMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                groups = listOf(
+                    listOf(
+                        MenuAction(
+                            if (ep.isSaved) R.string.remove_saved else R.string.save_episode,
+                            if (ep.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark,
+                        ) { haptics.toggle(!ep.isSaved); actions.setSaved(ep.id, !ep.isSaved) },
+                        when {
+                            downloading -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(ep.id) }
+                            ep.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(ep.id) }
+                            else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(ep.id) }
+                        },
+                    ),
+                    listOf(
+                        MenuAction(R.string.episode_details, AppIcons.Info) { onOpenEpisode(ep.id) },
+                        MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(ep.showId) },
+                        MenuAction(R.string.share, AppIcons.Share) { context.startActivity(shareIntent(episode)) },
+                    ),
                 ),
-            ),
-        )
+            )
+        }
     }
 }
 

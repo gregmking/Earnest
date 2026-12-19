@@ -51,6 +51,7 @@ import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.CheckSwitch
+import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.feature.episodes.ChapterRow
@@ -61,20 +62,35 @@ private const val MAX_SPEED = 3f
 private val Presets = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
 
 /**
- * Playback speed, for every show: common speeds in a connected group, a slider with Slower and
- * Faster for anything between, and Trim silence.
+ * Playback speed and audio enhancements: common speeds in a connected group, a slider with Slower
+ * and Faster for anything between, Trim silence, and Enhance dialogue.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpeedSheet(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onTrimSilence: (Boolean) -> Unit, onDismiss: () -> Unit) {
+fun SpeedSheet(
+    speed: Float,
+    trimSilence: Boolean,
+    onSpeed: (Float) -> Unit,
+    onTrimSilence: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    enhanceDialogue: Boolean = false,
+    onEnhanceDialogue: (Boolean) -> Unit = {},
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        SpeedControls(speed, trimSilence, onSpeed, onTrimSilence)
+        SpeedControls(speed, trimSilence, onSpeed, onTrimSilence, enhanceDialogue, onEnhanceDialogue)
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun SpeedControls(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onTrimSilence: (Boolean) -> Unit) {
+internal fun SpeedControls(
+    speed: Float,
+    trimSilence: Boolean,
+    onSpeed: (Float) -> Unit,
+    onTrimSilence: (Boolean) -> Unit,
+    enhanceDialogue: Boolean = false,
+    onEnhanceDialogue: (Boolean) -> Unit = {},
+) {
     val haptics = rememberHaptics()
     var shown by remember { mutableFloatStateOf(speed) }
     fun set(value: Float) {
@@ -131,17 +147,31 @@ internal fun SpeedControls(speed: Float, trimSilence: Boolean, onSpeed: (Float) 
         }
         SegmentedListItem(
             onClick = { haptics.toggle(!trimSilence); onTrimSilence(!trimSilence) },
-            shapes = ListItemDefaults.segmentedShapes(0, 1),
+            shapes = ListItemDefaults.segmentedShapes(0, 2),
             colors = segmentedColors(MaterialTheme.colorScheme.surfaceContainerHigh),
             leadingContent = { Icon(painterResource(AppIcons.TrimSilence), contentDescription = null) },
             supportingContent = { Text(stringResource(R.string.trim_silence_summary)) },
             trailingContent = { CheckSwitch(checked = trimSilence, onCheckedChange = null) },
-            modifier = Modifier.padding(top = 24.dp).semantics {
+            modifier = Modifier.padding(top = 24.dp, bottom = SegmentGap).semantics {
                 role = Role.Switch
                 toggleableState = ToggleableState(trimSilence)
             },
         ) {
             Text(stringResource(R.string.trim_silence), style = MaterialTheme.typography.titleMedium)
+        }
+        SegmentedListItem(
+            onClick = { haptics.toggle(!enhanceDialogue); onEnhanceDialogue(!enhanceDialogue) },
+            shapes = ListItemDefaults.segmentedShapes(1, 2),
+            colors = segmentedColors(MaterialTheme.colorScheme.surfaceContainerHigh),
+            leadingContent = { Icon(painterResource(AppIcons.EnhanceDialogue), contentDescription = null) },
+            supportingContent = { Text(stringResource(R.string.enhance_dialogue_summary)) },
+            trailingContent = { CheckSwitch(checked = enhanceDialogue, onCheckedChange = null) },
+            modifier = Modifier.semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(enhanceDialogue)
+            },
+        ) {
+            Text(stringResource(R.string.enhance_dialogue), style = MaterialTheme.typography.titleMedium)
         }
     }
 }

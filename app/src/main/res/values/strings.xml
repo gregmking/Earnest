@@ -107,7 +107,7 @@
     <string name="speech_model_summary_not_ready">Downloads on first use · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
     <string name="remove_speech_model">Remove speech models</string>
     <string name="remove_speech_model_summary"><xliff:g id="size" example="251 MB">%1$s</xliff:g> · Tap to remove</string>
-    <string name="kept_audio">Cached audio</string>
+    <string name="kept_audio">Downloaded audio</string>
     <!-- How much space kept episode audio takes, e.g. "120 MB · Tap to clear". -->
     <string name="kept_audio_summary"><xliff:g id="size" example="120 MB">%1$s</xliff:g> · Tap to clear</string>
     <string name="kept_audio_none">None</string>
@@ -300,4 +300,51 @@
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> show couldn\'t be read</item>
         <item quantity="other"><xliff:g id="count" example="2">%1$s</xliff:g> shows couldn\'t be read</item>
     </plurals>
+
+    <!-- Offline downloads, saved episodes, notifications & Enhance dialogue -->
+    <string name="enhance_dialogue">Enhance dialogue</string>
+    <string name="enhance_dialogue_summary">Make voices clearer and level out volume</string>
+
+    <string name="saved">Saved</string>
+    <string name="save_episode">Save episode</string>
+    <string name="remove_saved">Remove from saved</string>
+    <string name="saved_episode">Saved</string>
+    <string name="removed_from_saved">Removed from saved</string>
+    <string name="saved_empty_title">No saved episodes</string>
+    <string name="saved_empty_message">Save episodes you want to keep or come back to later.</string>
+
+    <string name="downloads">Downloads</string>
+    <string name="download">Download</string>
+    <string name="downloaded">Downloaded</string>
+    <string name="downloading">Downloading</string>
+    <string name="cancel_download">Cancel download</string>
+    <string name="remove_download">Remove download</string>
+    <string name="download_started">Downloading episode</string>
+    <string name="download_removed">Download removed</string>
+    <string name="clear_downloads">Clear</string>
+    <string name="clear_downloads_title">Remove all downloads?</string>
+    <string name="clear_downloads_message">Downloaded audio files will be deleted from this device. You can still stream or re-download them anytime.</string>
+    <string name="downloads_empty_title">No downloads</string>
+    <string name="downloads_empty_message">Download episodes to listen offline on flights, commutes, or anywhere without signal.</string>
+    <string name="downloading_count"><xliff:g id="count" example="2">%1$s</xliff:g> downloading</string>
+
+    <string name="settings_downloads">Downloads</string>
+    <string name="auto_download">Auto-download new episodes</string>
+    <string name="auto_download_summary">Download new episodes from shows you follow</string>
+    <string name="download_wifi_only">Download on Wi-Fi only</string>
+    <string name="download_wifi_only_summary">Wait for Wi-Fi before auto-downloading</string>
+    <string name="remove_played_downloads">Remove played downloads</string>
+    <string name="remove_played_downloads_summary">Delete downloaded audio after you finish playing (saved episodes are kept)</string>
+    <string name="show_auto_download_on">Auto-download new episodes</string>
+    <string name="show_auto_download_off">Stop auto-downloading</string>
+    <string name="show_auto_download_paused">Auto-download paused after unplayed episodes</string>
+
+    <string name="notifications_on">Turn off notifications</string>
+    <string name="notifications_off">Notify for new episodes</string>
+    <string name="notifications_enabled">Notifications on for <xliff:g id="show" example="Primary Technology">%1$s</xliff:g></string>
+    <string name="notifications_disabled">Notifications off for <xliff:g id="show" example="Primary Technology">%1$s</xliff:g></string>
+    <string name="notifications_permission_denied">Notifications are turned off in system settings.</string>
+    <string name="notification_channel_new_episodes">New episodes</string>
+    <string name="notification_channel_new_episodes_description">Alerts when shows you choose publish a new episode</string>
+    <string name="notification_new_episode">New episode</string>
 </resources>

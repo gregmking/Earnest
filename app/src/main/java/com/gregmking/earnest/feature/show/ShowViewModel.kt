@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.settings.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -28,12 +29,15 @@ data class ShowState(
     /** The newest full episode, for the Latest button. */
     val latest: EpisodeEntity?,
     val cadence: Cadence?,
+    /** Effective auto-download state for this show (per-show override or global default). */
+    val autoDownloadEffective: Boolean = false,
 )
 
 @HiltViewModel(assistedFactory = ShowViewModel.Factory::class)
 class ShowViewModel @AssistedInject constructor(
     @Assisted private val showId: Long,
     private val repository: PodcastRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     private val oldestFirst = MutableStateFlow(false)
     private val hidePlayed = MutableStateFlow(false)
@@ -43,13 +47,14 @@ class ShowViewModel @AssistedInject constructor(
     val refreshFailed = MutableStateFlow(false)
 
     val state: StateFlow<ShowState?> = combine(
-        repository.show(showId), repository.episodes(showId), oldestFirst, hidePlayed,
-    ) { show, episodes, oldest, hide ->
+        repository.show(showId), repository.episodes(showId), oldestFirst, hidePlayed, settings.autoDownload,
+    ) { show, episodes, oldest, hide, globalAuto ->
         val shown = episodes.filter { !hide || !it.played }
         ShowState(
             show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size,
             latest = episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
             cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),
+            autoDownloadEffective = show?.autoDownload ?: globalAuto,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -80,6 +85,14 @@ class ShowViewModel @AssistedInject constructor(
 
     fun setFollowed(follow: Boolean) {
         viewModelScope.launch { if (follow) repository.follow(showId) else repository.unfollow(showId) }
+    }
+
+    fun setNotifyNew(notify: Boolean) {
+        viewModelScope.launch { repository.setNotifyNew(showId, notify) }
+    }
+
+    fun setAutoDownload(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowAutoDownload(showId, enabled) }
     }
 
     fun setOldestFirst(value: Boolean) { oldestFirst.value = value }
