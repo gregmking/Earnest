@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -34,6 +35,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.gregmking.earnest.MainActivity
 import com.gregmking.earnest.R
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.di.ApplicationScope
@@ -81,6 +83,8 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var car: CarLibrary
     @Inject lateinit var covers: CoverFiles
     @Inject lateinit var audio: EpisodeAudio
+    @Inject lateinit var ads: AdRepository
+    @Inject lateinit var adSkips: AdSkips
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
@@ -99,6 +103,7 @@ class PlaybackService : MediaLibraryService() {
     private var sleepTimer = SleepTimer.OFF
     private var sleeping: Job? = null
     private var ticking: Job? = null
+    private lateinit var adSkipper: AdSkipper
 
     /**
      * Streams through the app's HTTP client, but plays the phone's copy of an episode when one was
@@ -122,13 +127,21 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
             .build()
         player.addListener(listener)
+        adSkipper = AdSkipper(player, scope, ads, settings, adSkips).also { it.start() }
 
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_NOW_PLAYING).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, player, Callback())
+        // Skip forward inside an ad goes to its end, from the app, the notification, earbuds or a car.
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun seekForward() {
+                val ad = adSkipper.adAt(player.currentPosition)
+                if (ad != null) player.seekTo(ad.endMs) else super.seekForward()
+            }
+        }
+        session = MediaLibrarySession.Builder(this, sessionPlayer, Callback())
             .setSessionActivity(open)
             .setMediaButtonPreferences(skipButtons(SettingsRepository.DEFAULT_SKIP_BACK, SettingsRepository.DEFAULT_SKIP_FORWARD))
             .build()
