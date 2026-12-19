@@ -1,22 +1,23 @@
 Earnest follows the podcasts you choose and streams their new episodes. There's no account to make, no ads and no tracking.
 
-Search for a show, follow it, and its new episodes land in one list across all your shows. Now Playing takes its colors from the show's artwork, and the rest of the app follows your wallpaper with Material You colors.
+Search for a show or add its RSS feed, and new episodes from every show you follow land in one list. Now Playing takes its colors from each episode's artwork — updating as chapters change — while the rest of the app follows your wallpaper with Material You colors.
 
 Features
-• Search for podcasts, or add any show by its feed address
+• Search for podcasts, or add any show by its RSS feed address
 • New: the latest episodes from every show you follow, in one list
+• Audio and video podcasts over RSS, with instant Audio/Video switching and fullscreen playback
+• Episode and chapter artwork in lists and Now Playing
+• Synced transcripts from the show's feed, or transcribed privately on your device
+• On-device ad-break detection with a Skip button or automatic skipping
 • Show pages with every episode, sorted newest or oldest first, with played ones hidden if you like
-• Episode pages with show notes and chapters
-• Streaming playback with lock screen, notification, Bluetooth and earbud controls
-• Playback speed from 0.5× to 3×, and trim silence
-• Skip back 10 seconds and forward 30
-• Picks up where you left off, and marks episodes played when they finish
-• Keep playing: the next new episode starts when one ends
-• History of what you've listened to
+• Episode pages with show notes, clickable timestamps and chapters
+• Up Next queue you can reorder, Keep playing, and listening history
+• Playback speed from 0.5× to 3×, trim silence, custom skip intervals and a sleep timer
+• Android Auto, home-screen widget, lock screen and Bluetooth controls
 • Import your shows from another app with OPML, and export them the same way
-• Checks your shows for new episodes in the background
+• Background refresh for new episodes
 • Layouts for tablets, foldables and landscape
 • Light and dark theme, dynamic color and a themed icon
 
 Privacy
-Earnest has no accounts, ads, analytics or crash reporting. It goes online only to read your shows' feeds, to stream episodes from each show's own host, and to search Podcast Index when you look for a show. Your shows and listening history stay on your phone.
+Earnest has no accounts, ads, analytics or crash reporting. It goes online only to read your shows' feeds, stream episodes from each show's own host, search Podcast Index when you look for a show, and download an open speech model once if you choose to transcribe on your device. Your shows, listening history and transcripts stay on your phone.

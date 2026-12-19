@@ -154,6 +154,9 @@ fun ShowScreen(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             return@Column
         }
+        val hasEpisodeArt = remember(current.episodes, current.show.imageUrl) {
+            current.episodes.any { !it.imageUrl.isNullOrBlank() && it.imageUrl != current.show.imageUrl }
+        }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
@@ -183,6 +186,7 @@ fun ShowScreen(
                             stack = stack,
                             onClick = { onOpenEpisode(episode.id) },
                             showsShow = false,
+                            showsArtwork = hasEpisodeArt,
                             modifier = Modifier.animateItem(),
                         )
                     }

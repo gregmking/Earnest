@@ -50,15 +50,11 @@ object AppIcons {
     @DrawableRes val SkipForward = R.drawable.ic_skip_forward
     @DrawableRes val CheckCircle = R.drawable.ic_check_circle
     @DrawableRes val CheckCircleFilled = R.drawable.ic_check_circle_fill
-    @DrawableRes val Chapters = R.drawable.ic_toc
     @DrawableRes val Segment = R.drawable.ic_segment
     @DrawableRes val UploadFile = R.drawable.ic_upload_file
-    @DrawableRes val TravelExplore = R.drawable.ic_travel_explore
-    @DrawableRes val Speed = R.drawable.ic_speed
     @DrawableRes val TrimSilence = R.drawable.ic_content_cut
     @DrawableRes val Palette = R.drawable.ic_palette
     @DrawableRes val Shield = R.drawable.ic_shield
-    @DrawableRes val Lock = R.drawable.ic_lock
     @DrawableRes val VisibilityOff = R.drawable.ic_visibility_off
     @DrawableRes val Remove = R.drawable.ic_remove
     @DrawableRes val PlaylistPlay = R.drawable.ic_playlist_play
@@ -69,4 +65,7 @@ object AppIcons {
     @DrawableRes val Queue = R.drawable.ic_queue_music
     @DrawableRes val RemoveFromQueue = R.drawable.ic_playlist_remove
     @DrawableRes val DragHandle = R.drawable.ic_drag_handle
+    @DrawableRes val Videocam = R.drawable.ic_videocam
+    @DrawableRes val Fullscreen = R.drawable.ic_fullscreen
+    @DrawableRes val FullscreenExit = R.drawable.ic_fullscreen_exit
 }

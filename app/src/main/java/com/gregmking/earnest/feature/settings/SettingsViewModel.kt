@@ -12,8 +12,12 @@ import com.gregmking.earnest.transcription.SpeechModels
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -31,8 +35,6 @@ class SettingsViewModel @Inject constructor(
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { settings.setThemeMode(mode) } }
     fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipBackSeconds(seconds) } }
     fun setSkipForwardSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipForwardSeconds(seconds) } }
-    fun setSpeed(speed: Float) { viewModelScope.launch { settings.setSpeed(speed) } }
-    fun setTrimSilence(on: Boolean) { viewModelScope.launch { settings.setTrimSilence(on) } }
     fun setKeepPlaying(on: Boolean) { viewModelScope.launch { settings.setKeepPlaying(on) } }
     fun setPlayedNearEnd(on: Boolean) { viewModelScope.launch { settings.setPlayedNearEnd(on) } }
     fun setMatchCoverBrightness(on: Boolean) { viewModelScope.launch { settings.setMatchCoverBrightness(on) } }
@@ -40,6 +42,10 @@ class SettingsViewModel @Inject constructor(
 
     /** Speech models on the phone, for transcribing. */
     val installedModels: StateFlow<Set<SpeechModel>> = models.installed
+    /** Total disk space used by downloaded speech models, in bytes. */
+    val speechModelsSize: StateFlow<Long> = models.installed
+        .map { installed -> withContext(Dispatchers.IO) { installed.sumOf(models::sizeOnDisk) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
     fun setAds(mode: AdsMode) { viewModelScope.launch { settings.setAds(mode) } }
     fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
     fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }

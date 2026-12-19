@@ -1,5 +1,11 @@
 package com.gregmking.earnest.feature.welcome
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -8,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,14 +41,16 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.R
@@ -73,26 +82,36 @@ class WelcomeViewModel @Inject constructor(private val settings: SettingsReposit
 fun WelcomeScreen(importing: Boolean, onFindShow: () -> Unit, onImport: () -> Unit) {
     val haptics = rememberHaptics()
     Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
-            // The shapes take what the words and buttons leave, within reason.
-            val art = (maxHeight - 440.dp).coerceIn(180.dp, 420.dp)
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp)) {
-                Shapes(Modifier.align(Alignment.CenterHorizontally).size(art * 0.88f, art))
+        // Scrolls when the screen is short (landscape, large text), so the buttons are always reachable.
+        // At least screen height, so on a normal screen the art still takes up all the spare room.
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val screen = maxHeight
+            Column(
+                Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = screen)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 28.dp),
+            ) {
+                // Too short for the art (landscape on a phone): the words and buttons come first.
+                if (screen >= MIN_HEIGHT_FOR_ART) WelcomeArt(Modifier.fillMaxWidth().weight(1f)) else Spacer(Modifier.height(24.dp))
                 Text(
                     stringResource(R.string.welcome_title),
-                    style = MaterialTheme.typography.displayMedium,
-                    modifier = Modifier.padding(top = 16.dp).semantics { heading() },
+                    style = MaterialTheme.typography.displayMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp),
+                    modifier = Modifier.semantics { heading() },
                 )
                 Text(
                     stringResource(R.string.welcome_message),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 26.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 16.dp),
+                    modifier = Modifier.padding(top = 16.dp, bottom = 36.dp),
                 )
                 Button(
                     onClick = { haptics.press(); onFindShow() },
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.padding(top = 32.dp).fillMaxWidth().heightIn(min = 56.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 ) {
                     Text(stringResource(R.string.find_a_show), style = MaterialTheme.typography.titleMedium)
                 }
@@ -112,28 +131,35 @@ fun WelcomeScreen(importing: Boolean, onFindShow: () -> Unit, onImport: () -> Un
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp),
                 )
             }
         }
     }
 }
 
-/** A large cookie with the podcast mark, and a few smaller shapes around it. */
+/** Expressive shapes around a slowly turning cookie with the podcast mark. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Shapes(modifier: Modifier) {
+private fun WelcomeArt(modifier: Modifier) {
+    // Read while drawing (graphicsLayer), so the turning redraws the shapes without recomposing.
+    val transition = rememberInfiniteTransition(label = "welcome-shapes")
+    val spin = transition.animateFloat(
+        0f, 360f, infiniteRepeatable(tween(40_000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
+    )
+    val counterSpin = transition.animateFloat(
+        0f, -360f, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "counter-spin",
+    )
     val c = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier) {
-        val unit = maxHeight / 100
-        Box(
-            Modifier.align(Alignment.Center).size(unit * 66).clip(MaterialShapes.Cookie12Sided.toShape()).background(c.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(AppIcons.Podcasts), contentDescription = null, tint = c.onPrimaryContainer, modifier = Modifier.size(unit * 26))
+    Box(modifier) {
+        Box(Modifier.align(Alignment.Center).offset(y = 20.dp).size(260.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value }.background(c.primaryContainer, MaterialShapes.Cookie12Sided.toShape()))
+            Icon(painterResource(AppIcons.Podcasts), contentDescription = null, tint = c.onPrimaryContainer, modifier = Modifier.size(96.dp))
         }
-        Box(Modifier.align(Alignment.TopEnd).size(unit * 23).clip(MaterialShapes.SoftBurst.toShape()).background(c.tertiaryContainer))
-        Box(Modifier.align(Alignment.TopStart).offset(unit * 4, unit * 6).rotate(18f).size(unit * 10).clip(RoundedCornerShape(30)).background(c.primary))
-        Box(Modifier.align(Alignment.BottomStart).offset(y = -unit * 6).rotate(-24f).size(unit * 26, unit * 13).clip(CircleShape).background(c.secondaryContainer))
+        Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = 40.dp).size(92.dp).graphicsLayer { rotationZ = counterSpin.value }.background(c.tertiaryContainer, MaterialShapes.Flower.toShape()))
+        Box(Modifier.align(Alignment.BottomStart).offset(x = (-6).dp, y = (-8).dp).rotate(-24f).size(104.dp, 52.dp).background(c.secondaryContainer, CircleShape))
+        Box(Modifier.align(Alignment.TopStart).offset(x = 12.dp, y = 64.dp).rotate(18f).size(40.dp).background(c.primary, RoundedCornerShape(12.dp)))
     }
 }
+
+private val MIN_HEIGHT_FOR_ART = 560.dp

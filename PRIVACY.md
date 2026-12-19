@@ -9,8 +9,9 @@ Earnest is a podcast player. It has no accounts, no ads, no analytics and no cra
 Everything Earnest keeps is stored in its own private app storage on your phone:
 
 - the shows you follow, and their episode lists
-- copies of show artwork, resized for the screen
+- copies of show, episode and chapter artwork, resized for the screen
 - which episodes you've played, and where you stopped in each
+- transcripts you've loaded or generated on your phone, along with optional cached episode audio and downloaded speech models
 - your settings
 
 Only your settings (such as the theme) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Uninstalling Earnest, or clearing its storage in Android's settings, deletes everything else.
@@ -19,8 +20,9 @@ Only your settings (such as the theme) are included in Android's own backup of y
 
 A podcast player has to use the internet. Earnest connects only to:
 
-- **The shows you follow.** Earnest downloads each show's public feed from its publisher to check for new episodes, and streams episodes and artwork from wherever the publisher hosts them. Like any website, those servers see your phone's IP address, and some publishers count downloads. Earnest sends no identifier of its own.
+- **The shows you follow.** Earnest downloads each show's public feed from its publisher to check for new episodes, and streams audio, video, chapters, publisher transcripts and artwork from wherever the publisher hosts them. Like any website, those servers see your phone's IP address, and some publishers count downloads. Earnest sends no identifier of its own.
 - **[Podcast Index](https://podcastindex.org), when you search.** Earnest sends what you type in the search bar to find shows. Podcast Index is a free, open podcast directory. It sees your search and your IP address, under its own terms at podcastindex.org.
+- **[GitHub](https://github.com/k2-fsa/sherpa-onnx), if you transcribe on your phone.** The first time you transcribe an episode on your device, Earnest downloads an open-source Moonshine speech model from sherpa-onnx's GitHub releases (verified by SHA-256). Transcription itself runs entirely on your phone, and no audio or transcript text is sent anywhere.
 
 All of these connections are encrypted (HTTPS) whenever the publisher supports it.
 

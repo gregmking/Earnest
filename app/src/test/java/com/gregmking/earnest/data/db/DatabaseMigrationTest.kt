@@ -1,0 +1,108 @@
+package com.gregmking.earnest.data.db
+
+import android.app.Application
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Verifies upgrading an existing v3 database to v4 through [AddVideoAndChapterArtwork]. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
+class DatabaseMigrationTest {
+
+    @Test fun `migrates v3 to v4, preserving episodes and clearing cached JSON chapters`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "migration-v3-v4-test.db").apply { delete() }
+        try {
+            createV3Database(dbFile)
+            val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(AddVideoAndChapterArtwork)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val show = migrated.shows().showNow(1L)!!
+                assertEquals("Primary Technology", show.title)
+                assertNull(show.etag)
+                assertNull(show.lastModified)
+
+                val jsonEp = migrated.episodes().episodeNow(10L)!!
+                assertNull(jsonEp.videoUrl)
+                assertNull(jsonEp.videoType)
+                assertFalse(jsonEp.hasVideo)
+                // Cached JSON chapters were cleared so toc = false artwork chapters are fetched afresh.
+                assertTrue(migrated.chapters().forEpisode(10L).first().isEmpty())
+
+                val podloveEp = migrated.episodes().episodeNow(11L)!!
+                assertEquals("Podlove Episode", podloveEp.title)
+                val keptChapters = migrated.chapters().forEpisode(11L).first()
+                assertEquals(1, keptChapters.size)
+                assertEquals("Intro", keptChapters[0].title)
+                assertTrue(keptChapters[0].toc)
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    private fun createV3Database(file: File) {
+        val schemaFile = File("schemas/com.gregmking.earnest.data.db.EarnestDatabase/3.json")
+        val root = Json.parseToJsonElement(schemaFile.readText()).jsonObject["database"]!!.jsonObject
+        val sqlite = SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            sqlite.version = 3
+            for (entity in root["entities"]!!.jsonArray) {
+                val obj = entity.jsonObject
+                val table = obj["tableName"]!!.jsonPrimitive.content
+                sqlite.execSQL(obj["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                obj["indices"]?.jsonArray?.forEach { idx ->
+                    sqlite.execSQL(idx.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                }
+            }
+            root["setupQueries"]?.jsonArray?.forEach { q ->
+                sqlite.execSQL(q.jsonPrimitive.content)
+            }
+            sqlite.execSQL(
+                """
+                INSERT INTO shows (id, feedUrl, title, author, description, imageUrl, link, categories, followed, followedAt, etag, lastModified, refreshedAt)
+                VALUES (1, 'https://feeds.transistor.fm/primary-technology', 'Primary Technology', 'Stephen & Jason', NULL, NULL, NULL, '', 1, 1000, '"etag-v3"', 'Fri, 18 Dec 2026 00:00:00 GMT', 1000)
+                """.trimIndent(),
+            )
+            sqlite.execSQL(
+                """
+                INSERT INTO episodes (id, showId, guid, title, description, publishedAt, durationMs, audioUrl, audioType, audioBytes, imageUrl, link, season, number, type, chaptersUrl, transcriptUrl, transcriptType, isNew, played, positionMs, lastPlayedAt)
+                VALUES
+                  (10, 1, 'ep-json', 'JSON Chapters Episode', NULL, 2000, 3600000, 'https://example.com/10.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, 'https://example.com/10.chapters.json', NULL, NULL, 1, 0, 12000, 3000),
+                  (11, 1, 'ep-podlove', 'Podlove Episode', NULL, 1900, 1800000, 'https://example.com/11.mp3', 'audio/mpeg', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 0, 0, NULL)
+                """.trimIndent(),
+            )
+            sqlite.execSQL(
+                """
+                INSERT INTO chapters (episodeId, startMs, title, url, imageUrl, source)
+                VALUES
+                  (10, 0, 'Cached JSON Intro', NULL, NULL, 'feed'),
+                  (11, 0, 'Intro', NULL, NULL, 'feed')
+                """.trimIndent(),
+            )
+        } finally {
+            sqlite.close()
+        }
+    }
+}

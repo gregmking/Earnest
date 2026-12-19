@@ -8,8 +8,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +52,16 @@ class SettingsPiecesTest {
         rule.onNodeWithContentDescription("Slower").performClick()
         rule.onNodeWithText("Reset").performClick()
         assertEquals(listOf(1.1f, 1.8f, 1.7f, 1f), speeds)
+    }
+
+    @Test fun `trim silence in speed sheet exposes whole-row switch semantics`() {
+        var trimmed = false
+        rule.setContent { EarnestTheme { SpeedSheet(1f, trimmed, onSpeed = {}, onTrimSilence = { trimmed = it }, onDismiss = {}) } }
+        val row = rule.onNodeWithText("Trim silence")
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        row.assertIsOff()
+        row.performClick()
+        assertTrue(trimmed)
     }
 
     @Test fun `a link is shown before it opens, unless asking is off`() {

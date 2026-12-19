@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Brand colors, sibling to Refrain (deep ocean teal + luminous frost + warm coral-apricot). -->
+    <color name="ic_launcher_background">#134E59</color>
+    <color name="ic_launcher_mark">#EFFAFC</color>
+    <color name="ic_launcher_accent">#FF9D70</color>
+
     <!-- The home screen widget with no cover to take colors from: the wallpaper's (dark in values-night). -->
     <color name="widget_bg">@android:color/system_accent1_50</color>
     <color name="widget_title">@android:color/system_neutral1_900</color>

@@ -115,7 +115,7 @@ class PodcastRepository @Inject constructor(
         if (chapters.source(id) == ChapterEntity.CHAPTERS_FEED) return
         val file = episode.chaptersUrl?.let { fetchChapters(it) }.orEmpty()
         if (file.isNotEmpty()) {
-            chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl) })
+            chapters.replace(id, file.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
             return
         }
         val notes = withContext(Dispatchers.Default) { NotesChapters.parse(episode.description, episode.durationMs) }
@@ -124,10 +124,13 @@ class PodcastRepository @Inject constructor(
         }
     }
 
+    /** True when the episode already has feed chapters, which audio-embedded chapters never replace. */
+    suspend fun hasFeedChapters(episodeId: Long): Boolean = chapters.source(episodeId) == ChapterEntity.CHAPTERS_FEED
+
     /** Chapters written into the audio file itself; kept unless the feed gives better ones. */
     suspend fun offerAudioChapters(episodeId: Long, list: List<FeedChapter>) {
-        if (list.size < 2) return
-        chapters.offer(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl, ChapterEntity.CHAPTERS_AUDIO) })
+        if (list.size < 2 && list.none { it.imageUrl != null }) return
+        chapters.offer(episodeId, list.distinctBy { it.startMs }.map { ChapterEntity(episodeId, it.startMs, it.title, it.url, it.imageUrl, ChapterEntity.CHAPTERS_AUDIO, toc = it.toc) })
     }
 
     private suspend fun fetchChapters(url: String): List<FeedChapter> = try {
@@ -288,7 +291,7 @@ class PodcastRepository @Inject constructor(
         for (item in incoming) {
             if (item.chapters.isEmpty()) continue
             val id = idByGuid[item.guid]?.takeIf { it > 0 } ?: continue
-            chapters.replace(id, item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl) })
+            chapters.replace(id, item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
         }
         return added.count { it.isNew }
     }
@@ -357,6 +360,8 @@ class PodcastRepository @Inject constructor(
         chaptersUrl = chaptersUrl,
         transcriptUrl = transcriptUrl,
         transcriptType = transcriptType,
+        videoUrl = videoUrl,
+        videoType = videoType,
     )
 
     companion object {

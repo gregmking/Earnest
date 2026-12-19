@@ -143,7 +143,9 @@ fun EpisodeScreen(
     vm: EpisodeViewModel = hiltViewModel<EpisodeViewModel, EpisodeViewModel.Factory>(key = "episode-$episodeId") { it.create(episodeId) },
 ) {
     val item by vm.episode.collectAsStateWithLifecycle()
-    val chapters by vm.chapters.collectAsStateWithLifecycle()
+    val allChapters by vm.chapters.collectAsStateWithLifecycle()
+    val chapters = remember(allChapters) { allChapters.filter { it.toc } }
+    val hasChapterArt = remember(chapters) { chapters.any { !it.imageUrl.isNullOrBlank() } }
     val author by vm.author.collectAsStateWithLifecycle()
     val nowPlaying = LocalNowPlaying.current
     val actions = LocalPlayerActions.current
@@ -310,6 +312,8 @@ fun EpisodeScreen(
                             playing = playing,
                             container = MaterialTheme.colorScheme.listItem,
                             onClick = { haptics.press(); actions.play(episode.id, chapter.startMs) },
+                            showArtwork = hasChapterArt,
+                            fallbackArtUrl = e.imageUrl,
                         )
                     }
                 }

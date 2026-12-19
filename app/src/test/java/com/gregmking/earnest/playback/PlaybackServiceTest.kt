@@ -170,4 +170,37 @@ class PlaybackServiceTest {
         until("the next one, where you left it") { browser.currentMediaItem?.episodeId == ids[1] && browser.currentPosition == 600_000L }
         assertFalse(runBlocking { repository.episodeNow(ids[0])!!.played })
     }
+
+    @Test fun `switching between audio and video keeps position and queue`() {
+        val videoEpId = runBlocking {
+            val showId = db.shows().followedNow().first().id
+            db.episodes().insert(
+                listOf(
+                    EpisodeEntity(
+                        showId = showId, guid = "vid-hls", title = "Primary Tech Video", description = null,
+                        publishedAt = System.currentTimeMillis(), durationMs = 3_600_000,
+                        audioUrl = "http://127.0.0.1:1/ep.mp3", audioType = "audio/mpeg", audioBytes = null,
+                        imageUrl = null, link = null, season = null, number = null, type = null, chaptersUrl = null,
+                        videoUrl = "http://127.0.0.1:1/ep.m3u8", videoType = "application/x-mpegURL",
+                        isNew = true, positionMs = 420_000,
+                    ),
+                ),
+            ).single()
+        }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(videoEpId, 420_000))
+        until("audio loaded") { browser.currentMediaItem?.episodeId == videoEpId }
+        assertTrue(browser.currentMediaItem!!.mediaMetadata.hasVideo)
+        assertFalse(browser.currentMediaItem!!.mediaMetadata.isVideo)
+
+        send(Commands.SET_VIDEO_MODE, Args.videoMode(true))
+        until("switched to video") { browser.currentMediaItem?.mediaMetadata?.isVideo == true }
+        assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
+        assertEquals(420_000L, browser.currentPosition)
+        assertTrue(browser.playWhenReady)
+
+        send(Commands.SET_VIDEO_MODE, Args.videoMode(false))
+        until("switched back to audio") { browser.currentMediaItem?.mediaMetadata?.isVideo == false }
+        assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
+        assertEquals(420_000L, browser.currentPosition)
+    }
 }

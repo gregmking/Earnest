@@ -202,4 +202,29 @@ class NowPlayingScreenTest {
         rule.runOnIdle { player.setSeekBackIncrementMs(5_000) }
         rule.onNodeWithContentDescription("Skip back 5 seconds").assertIsDisplayed()
     }
+
+    @Test fun `video episodes show the Audio and Video toggle`() {
+        val showId = runBlocking { db.shows().followedNow().first().id }
+        val vidId = runBlocking {
+            db.episodes().insert(
+                listOf(
+                    EpisodeEntity(
+                        showId = showId, guid = "pt-vid", title = "Primary Technology", description = null,
+                        publishedAt = 2, durationMs = 3_600_000,
+                        audioUrl = "https://example.com/pt.mp3", audioType = "audio/mpeg", audioBytes = null,
+                        imageUrl = null, link = null, season = null, number = null, type = null, chaptersUrl = null,
+                        videoUrl = "https://example.com/pt.m3u8", videoType = "application/x-mpegURL", isNew = true,
+                    ),
+                ),
+            ).single().also { db.chapters().replace(it, listOf(ChapterEntity(it, 0, "Leaving the inland road", null, null))) }
+        }
+        player.setMediaItem(
+            MediaItem.Builder().setMediaId("$vidId").setUri("https://example.com/pt.mp3").setMediaMetadata(
+                MediaMetadata.Builder().setTitle("Primary Technology").setArtist("Field Notes").setDurationMs(3_600_000).build(),
+            ).build(),
+        )
+        show()
+        rule.onNodeWithText("Audio").assertIsDisplayed()
+        rule.onNodeWithText("Video").assertIsDisplayed()
+    }
 }

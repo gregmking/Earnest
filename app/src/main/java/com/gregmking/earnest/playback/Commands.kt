@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import java.util.Locale
 
 /** The app's own commands to [PlaybackService], beyond the standard player ones. */
 object Commands {
@@ -19,38 +21,72 @@ object Commands {
 
     /** Stop after a while, at the end of the episode, or not at all ([SleepArgs]). */
     const val SET_SLEEP_TIMER = "com.gregmking.earnest.SET_SLEEP_TIMER"
+
+    /** Switch the current episode between audio and video ([Args.VIDEO_MODE]). */
+    const val SET_VIDEO_MODE = "com.gregmking.earnest.SET_VIDEO_MODE"
 }
 
 object Args {
     const val EPISODE_ID = "episode_id"
     const val START_MS = "start_ms"
     const val SHOW_ID = "show_id"
+    const val VIDEO_MODE = "video_mode"
+    const val HAS_VIDEO = "has_video"
+    const val IS_VIDEO = "is_video"
 
     fun playEpisode(episodeId: Long, startMs: Long?) = Bundle().apply {
         putLong(EPISODE_ID, episodeId)
         if (startMs != null) putLong(START_MS, startMs)
     }
+
+    fun videoMode(video: Boolean) = Bundle().apply {
+        putBoolean(VIDEO_MODE, video)
+    }
+}
+
+private fun mediaMimeType(rawMime: String?, url: String, video: Boolean): String? {
+    val clean = rawMime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+    val path = url.substringBefore('?').substringBefore('#')
+    if (clean == "application/x-mpegurl" || clean == "application/vnd.apple.mpegurl" || path.endsWith(".m3u8", ignoreCase = true)) {
+        return MimeTypes.APPLICATION_M3U8
+    }
+    if (video) return clean?.takeIf { it.startsWith("video/") }
+    return clean?.takeIf { it.startsWith("audio/") }
 }
 
 /** An episode as the player and the system's media controls see it. */
-fun EpisodeWithShow.toMediaItem(): MediaItem = MediaItem.Builder()
-    .setMediaId(episode.id.toString())
-    .setUri(episode.audioUrl)
-    .setMimeType(episode.audioType?.takeIf { it.startsWith("audio/") })
-    .setMediaMetadata(
-        MediaMetadata.Builder()
-            .setTitle(episode.title)
-            .setArtist(showTitle)
-            .setAlbumTitle(showTitle)
-            .setArtworkUri(imageUrl?.toUri())
-            .setDurationMs(episode.durationMs)
-            .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
-            .setIsBrowsable(false)
-            .setIsPlayable(true)
-            .setExtras(Bundle().apply { putLong(Args.SHOW_ID, episode.showId) })
-            .build(),
-    )
-    .build()
+fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
+    val videoUrl = episode.videoUrl?.takeIf { it.isNotBlank() }
+    val playVideo = video && videoUrl != null
+    val uri = if (playVideo) videoUrl else episode.audioUrl
+    val rawMime = if (playVideo) episode.videoType else episode.audioType
+    return MediaItem.Builder()
+        .setMediaId(episode.id.toString())
+        .setUri(uri)
+        .setMimeType(mediaMimeType(rawMime, uri, playVideo))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(episode.title)
+                .setArtist(showTitle)
+                .setAlbumTitle(showTitle)
+                .setArtworkUri(imageUrl?.toUri())
+                .setDurationMs(episode.durationMs)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setExtras(
+                    Bundle().apply {
+                        putLong(Args.SHOW_ID, episode.showId)
+                        putBoolean(Args.HAS_VIDEO, videoUrl != null)
+                        putBoolean(Args.IS_VIDEO, playVideo)
+                    },
+                )
+                .build(),
+        )
+        .build()
+}
 
 val MediaItem.episodeId: Long? get() = mediaId.toLongOrNull()
 val MediaMetadata.showId: Long? get() = extras?.getLong(Args.SHOW_ID)?.takeIf { it != 0L }
+val MediaMetadata.hasVideo: Boolean get() = extras?.getBoolean(Args.HAS_VIDEO) == true
+val MediaMetadata.isVideo: Boolean get() = extras?.getBoolean(Args.IS_VIDEO) == true

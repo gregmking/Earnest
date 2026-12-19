@@ -128,4 +128,84 @@ class FeedParserTest {
         assertNull(FeedParser.parseDuration("0"))
         assertNull(FeedParser.parseDuration("about an hour"))
     }
+
+    @Test fun readsVideoAlternateEnclosuresAndVideoOnlyFeeds() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+                xmlns:podcast="https://podcastindex.org/namespace/1.0"
+                xmlns:media="http://search.yahoo.com/mrss/">
+              <channel>
+                <title>Primary Technology</title>
+                <item>
+                  <title>HLS video episode</title>
+                  <guid>pt-162</guid>
+                  <enclosure url="https://media.example.com/162.mp3" length="103223429" type="audio/mpeg"/>
+                  <podcast:alternateEnclosure type="video/mp4" height="720" bitrate="1500000" title="720p Video">
+                    <podcast:source uri="https://media.example.com/162-720p.mp4"/>
+                  </podcast:alternateEnclosure>
+                  <podcast:alternateEnclosure type="application/x-mpegURL" length="0" bitrate="3670003" height="1080" title="HD Video Stream" rel="alternate">
+                    <podcast:source uri="https://media.example.com/162.m3u8"/>
+                  </podcast:alternateEnclosure>
+                  <itunes:image href="https://img.example.com/ep162.jpg"/>
+                </item>
+                <item>
+                  <title>Video-only episode</title>
+                  <guid>vid-1</guid>
+                  <enclosure url="https://media.example.com/only.mp4" type="video/mp4"/>
+                  <media:thumbnail url="https://img.example.com/thumb.jpg"/>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val episodes = parse(xml).episodes
+        assertEquals(2, episodes.size)
+
+        val hls = episodes[0]
+        assertEquals("https://media.example.com/162.mp3", hls.audioUrl)
+        assertEquals("https://media.example.com/162.m3u8", hls.videoUrl)
+        assertEquals("application/x-mpegURL", hls.videoType)
+        assertEquals("https://img.example.com/ep162.jpg", hls.imageUrl)
+
+        val videoOnly = episodes[1]
+        assertEquals("https://media.example.com/only.mp4", videoOnly.audioUrl)
+        assertEquals("https://media.example.com/only.mp4", videoOnly.videoUrl)
+        assertEquals("video/mp4", videoOnly.videoType)
+        assertEquals("https://img.example.com/thumb.jpg", videoOnly.imageUrl)
+    }
+
+    @Test fun doesNotClassifyAudioHlsAsVideo() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0"
+                xmlns:podcast="https://podcastindex.org/namespace/1.0"
+                xmlns:media="http://search.yahoo.com/mrss/">
+              <channel>
+                <title>Audio HLS Show</title>
+                <item>
+                  <title>Audio HLS enclosure</title>
+                  <guid>hls-audio-1</guid>
+                  <enclosure url="https://media.example.com/audio.m3u8" type="audio/mpegurl"/>
+                </item>
+                <item>
+                  <title>Media RSS audio HLS</title>
+                  <guid>hls-audio-2</guid>
+                  <media:content url="https://media.example.com/audio2.m3u8" medium="audio" type="application/x-mpegURL"/>
+                </item>
+                <item>
+                  <title>Alternate audio HLS</title>
+                  <guid>hls-audio-3</guid>
+                  <enclosure url="https://media.example.com/ep3.mp3" type="audio/mpeg"/>
+                  <podcast:alternateEnclosure type="audio/mpegurl" title="HLS Audio">
+                    <podcast:source uri="https://media.example.com/ep3-audio.m3u8"/>
+                  </podcast:alternateEnclosure>
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent()
+        val episodes = parse(xml).episodes
+        assertEquals(3, episodes.size)
+        episodes.forEach { assertNull(it.videoUrl) }
+    }
 }

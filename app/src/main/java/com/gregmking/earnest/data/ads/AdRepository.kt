@@ -35,7 +35,7 @@ class AdRepository @Inject constructor(
         marks.marks(episodeId),
         episodes.durationOf(episodeId),
     ) { chapterList, lines, markList, duration ->
-        val found = AdRules.fromChapters(chapterList, duration) +
+        val found = AdRules.fromChapters(chapterList.filter { it.toc }, duration) +
             AdRules.fromTranscript(lines) +
             markList.filter { it.kind == AdMarkEntity.KIND_MODEL }.map { AdBreak(it.startMs, it.endMs, AdBreak.FROM_MODEL) }
         val notAds = markList.filter { it.kind == AdMarkEntity.KIND_NOT_AD }.map { AdBreak(it.startMs, it.endMs, it.kind) }

@@ -38,6 +38,16 @@ data class FeedEpisode(
     /** The show's own transcript (Podcasting 2.0), the best of those offered; read when opened. */
     val transcriptUrl: String? = null,
     val transcriptType: String? = null,
+    /** An optional video stream (podcast:alternateEnclosure, video enclosure or Media RSS). */
+    val videoUrl: String? = null,
+    val videoType: String? = null,
 )
 
-data class FeedChapter(val startMs: Long, val title: String, val url: String? = null, val imageUrl: String? = null)
+data class FeedChapter(
+    val startMs: Long,
+    val title: String,
+    val url: String? = null,
+    val imageUrl: String? = null,
+    /** False for artwork-only markers (Podcasting 2.0 toc = false), hidden from the chapters list. */
+    val toc: Boolean = true,
+)
