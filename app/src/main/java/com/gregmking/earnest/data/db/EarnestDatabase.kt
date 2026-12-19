@@ -23,8 +23,8 @@ import javax.inject.Singleton
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2 -> 3 is ReadFeedsAfresh, 3 -> 4 is AddVideoAndChapterArtwork
+    version = 5,
+    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao
@@ -63,13 +63,23 @@ internal val AddVideoAndChapterArtwork = object : Migration(3, 4) {
     }
 }
 
+/**
+ * Version 5 tracks whether Gemini Nano has attempted auto-generating chapters from an episode's
+ * transcript, so chapter generation runs at most once per episode.
+ */
+internal val AddAutoChapters = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transcripts ADD COLUMN chaptersChecked INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): EarnestDatabase =
         Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db")
-            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork)
+            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters)
             .build()
 
     @Provides fun shows(db: EarnestDatabase) = db.shows()

@@ -229,6 +229,9 @@ interface TranscriptDao {
     @Query("UPDATE transcripts SET adsChecked = 1 WHERE episodeId = :episodeId")
     suspend fun setAdsChecked(episodeId: Long)
 
+    @Query("UPDATE transcripts SET chaptersChecked = 1 WHERE episodeId = :episodeId")
+    suspend fun setChaptersChecked(episodeId: Long)
+
     /** Takes away an episode's transcript and its lines. */
     @Transaction
     suspend fun remove(episodeId: Long) {

@@ -3,8 +3,11 @@ package com.gregmking.earnest.data.ads
 import com.gregmking.earnest.data.db.AdDao
 import com.gregmking.earnest.data.db.AdMarkEntity
 import com.gregmking.earnest.data.db.ChapterDao
+import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeDao
 import com.gregmking.earnest.data.db.TranscriptDao
+import com.gregmking.earnest.settings.AdsMode
+import com.gregmking.earnest.settings.SettingsRepository
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -12,8 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 
 /**
  * An episode's ad breaks, worked out on the phone from its chapters, its transcript and what Gemini
@@ -26,6 +29,7 @@ class AdRepository @Inject constructor(
     private val episodes: EpisodeDao,
     private val marks: AdDao,
     private val model: AdModel,
+    private val settings: SettingsRepository,
 ) {
     private val checking = ConcurrentHashMap.newKeySet<Long>()
 
@@ -35,7 +39,7 @@ class AdRepository @Inject constructor(
         marks.marks(episodeId),
         episodes.durationOf(episodeId),
     ) { chapterList, lines, markList, duration ->
-        val found = AdRules.fromChapters(chapterList.filter { it.toc }, duration) +
+        val found = AdRules.fromChapters(chapterList.filter { it.toc && it.source != ChapterEntity.CHAPTERS_MODEL }, duration) +
             AdRules.fromTranscript(lines) +
             markList.filter { it.kind == AdMarkEntity.KIND_MODEL }.map { AdBreak(it.startMs, it.endMs, AdBreak.FROM_MODEL) }
         val notAds = markList.filter { it.kind == AdMarkEntity.KIND_NOT_AD }.map { AdBreak(it.startMs, it.endMs, it.kind) }
@@ -49,11 +53,12 @@ class AdRepository @Inject constructor(
     suspend fun undoNotAnAd(episodeId: Long, ad: AdBreak) = marks.delete(episodeId, ad.startMs, AdMarkEntity.KIND_NOT_AD)
 
     /**
-     * Has Gemini Nano read the episode's finished, timed transcript for ads, once. Call it while the
-     * app is on screen: the system lets only apps in front use the model. Does nothing on a phone
-     * without Gemini Nano, or when it's already been read.
+     * Has Gemini Nano read the episode's finished, timed transcript for ads, once, when Ads is on.
+     * Call it while the app is on screen: the system lets only apps in front use the model. Does
+     * nothing when Ads is off, on a phone without Gemini Nano, or when it's already been read.
      */
     suspend fun checkWithModel(episodeId: Long) {
+        if (settings.ads.first() == AdsMode.Off) return
         val transcript = transcripts.transcriptNow(episodeId) ?: return
         if (!transcript.complete || !transcript.timed || transcript.adsChecked) return
         if (!checking.add(episodeId)) return

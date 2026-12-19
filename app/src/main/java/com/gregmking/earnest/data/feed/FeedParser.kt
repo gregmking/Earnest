@@ -24,9 +24,10 @@ class FeedException(message: String, cause: Throwable? = null) : Exception(messa
  */
 object FeedParser {
     private const val ITUNES = "http://www.itunes.com/dtds/podcast-1.0.dtd"
-    // The podcast namespace goes by two addresses, and feeds use both.
+    // The podcast namespace goes by a few addresses, and feeds use all of them.
     private val PODCAST = setOf(
         "https://podcastindex.org/namespace/1.0",
+        "http://podcastindex.org/namespace/1.0",
         "https://github.com/Podcastindex-org/podcast-namespace/blob/main/docs/1.0.md",
     )
     private const val CONTENT = "http://purl.org/rss/1.0/modules/content/"
@@ -183,30 +184,37 @@ object FeedParser {
                 }
                 ns == PSC && p.name == "chapters" -> chapters = readPodloveChapters(p)
                 ns == MEDIA && p.name == "thumbnail" -> { fallbackImage = fallbackImage ?: p.attr("url"); skip(p) }
-                // Some feeds put audio, video, or episode artwork in Media RSS.
+                // Some feeds put audio, video, or episode artwork in Media RSS (top-level or inside media:group).
                 ns == MEDIA && p.name == "content" -> {
-                    val url = p.attr("url")
-                    val mime = p.attr("type")
-                    val medium = p.attr("medium")
-                    if (url != null) {
-                        when {
-                            medium.equals("image", ignoreCase = true) || mime?.startsWith("image/", ignoreCase = true) == true -> {
-                                fallbackImage = fallbackImage ?: url
-                            }
-                            medium.equals("audio", ignoreCase = true) || isAudioMime(mime) -> {
-                                if (audioUrl == null) {
-                                    audioUrl = url
-                                    audioType = mime
-                                }
-                            }
-                            medium.equals("video", ignoreCase = true) || isVideoMime(mime) || isHlsMime(mime, url) -> {
-                                val h = p.attr("height")?.toIntOrNull() ?: 0
-                                val b = p.attr("bitrate")?.toLongOrNull() ?: 0L
-                                video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = h, bitrate = b))
-                            }
-                        }
+                    val m = readMediaContent(p)
+                    if (m.image != null) fallbackImage = fallbackImage ?: m.image
+                    if (m.video != null) video = pickVideo(video, m.video)
+                    if (audioUrl == null && m.audioUrl != null) {
+                        audioUrl = m.audioUrl
+                        audioType = m.audioType
                     }
                     skip(p)
+                }
+                ns == MEDIA && p.name == "group" -> {
+                    val depthGroup = p.depth
+                    while (p.next() != XmlPullParser.END_DOCUMENT) {
+                        if (p.eventType == XmlPullParser.END_TAG && p.depth == depthGroup) break
+                        if (p.eventType != XmlPullParser.START_TAG) continue
+                        val gns = p.namespace.orEmpty()
+                        when {
+                            gns == MEDIA && p.name == "thumbnail" -> fallbackImage = fallbackImage ?: p.attr("url")
+                            gns == MEDIA && p.name == "content" -> {
+                                val m = readMediaContent(p)
+                                if (m.image != null) fallbackImage = fallbackImage ?: m.image
+                                if (m.video != null) video = pickVideo(video, m.video)
+                                if (audioUrl == null && m.audioUrl != null) {
+                                    audioUrl = m.audioUrl
+                                    audioType = m.audioType
+                                }
+                            }
+                        }
+                        skip(p)
+                    }
                 }
                 else -> skip(p)
             }
@@ -240,6 +248,29 @@ object FeedParser {
     }
 
     private data class VideoCandidate(val url: String, val mime: String?, val isHls: Boolean, val height: Int, val bitrate: Long)
+
+    private data class MediaContent(
+        val image: String? = null,
+        val video: VideoCandidate? = null,
+        val audioUrl: String? = null,
+        val audioType: String? = null,
+    )
+
+    private fun readMediaContent(p: XmlPullParser): MediaContent {
+        val url = p.attr("url") ?: return MediaContent()
+        val mime = p.attr("type")
+        val medium = p.attr("medium")
+        return when {
+            medium.equals("image", ignoreCase = true) || mime?.startsWith("image/", ignoreCase = true) == true -> MediaContent(image = url)
+            medium.equals("audio", ignoreCase = true) || isAudioMime(mime) -> MediaContent(audioUrl = url, audioType = mime)
+            medium.equals("video", ignoreCase = true) || isVideoMime(mime) || isHlsMime(mime, url) -> {
+                val h = p.attr("height")?.toIntOrNull() ?: 0
+                val b = p.attr("bitrate")?.toLongOrNull() ?: 0L
+                MediaContent(video = VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = h, bitrate = b))
+            }
+            else -> MediaContent()
+        }
+    }
 
     private data class AlternateEnclosure(
         val url: String,

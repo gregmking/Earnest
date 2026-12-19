@@ -22,17 +22,26 @@ import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.NowPlaying
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.ads.AdModel
+import com.gregmking.earnest.data.ads.AdRepository
+import com.gregmking.earnest.data.ai.ChapterModel
+import com.gregmking.earnest.data.ai.OnDeviceAi
+import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.episode.EpisodeScreen
 import com.gregmking.earnest.feature.episode.EpisodeViewModel
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 import com.gregmking.earnest.feature.player.PlayerActions
 import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.show.ShowViewModel
+import com.gregmking.earnest.settings.SettingsRepository
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -107,7 +116,17 @@ class PagesTest {
     }
 
     private fun episodePage(loaded: Long? = null) = set(loaded, waitFor = "Afterword") {
-        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = androidx.compose.runtime.remember { EpisodeViewModel(ids[0], repository) })
+        val vm = androidx.compose.runtime.remember {
+            val client = OkHttpClient()
+            val transcripts = TranscriptRepository(db.transcripts(), client)
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val settings = SettingsRepository(PreferenceDataStoreFactory.create { File(context.cacheDir, "pages-test-${System.nanoTime()}.preferences_pb") })
+            val ai = object : OnDeviceAi() { override suspend fun available() = false }
+            val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel(ai), settings)
+            val analyzer = TranscriptAnalyzer(repository, db.transcripts(), ads, ChapterModel(ai), settings)
+            EpisodeViewModel(ids[0], repository, transcripts, analyzer)
+        }
+        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = vm)
     }
 
     @Test fun `a show says how often it comes out, and plays its latest`() {

@@ -1,16 +1,9 @@
 package com.gregmking.earnest.data.ads
 
-import android.util.Log
-import com.google.mlkit.genai.common.FeatureStatus
-import com.google.mlkit.genai.prompt.Generation
-import com.google.mlkit.genai.prompt.GenerativeModel
-import com.google.mlkit.genai.prompt.SystemInstruction
-import com.google.mlkit.genai.prompt.TextPart
-import com.google.mlkit.genai.prompt.generateContentRequest
+import com.gregmking.earnest.data.ai.OnDeviceAi
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 
 /**
  * Finds ad reads in a timed transcript with Gemini Nano, on the phone, where the phone has it. The
@@ -18,46 +11,24 @@ import kotlinx.coroutines.CancellationException
  * as ranges of line numbers. Nothing leaves the phone. On a phone without Gemini Nano this finds nothing.
  */
 @Singleton
-class AdModel @Inject constructor() {
-    private val model: GenerativeModel by lazy { Generation.getClient() }
-
+open class AdModel @Inject constructor(
+    private val ai: OnDeviceAi,
+) {
     /** True when Gemini Nano is ready on this phone. It isn't downloaded for this: that's the system's call. */
-    suspend fun available(): Boolean = try {
-        model.checkStatus() == FeatureStatus.AVAILABLE
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.i(TAG, "Gemini Nano unavailable", e)
-        false
-    }
+    open suspend fun available(): Boolean = ai.available()
 
     /** The ad breaks in [lines], or null when the model couldn't finish (it may run again later). */
-    suspend fun find(lines: List<TranscriptLineEntity>): List<AdBreak>? {
+    open suspend fun find(lines: List<TranscriptLineEntity>): List<AdBreak>? {
         val timed = lines.filter { it.startMs != null }
         val found = mutableListOf<AdBreak>()
         for (window in windows(timed)) {
-            val answer = try {
-                model.generateContent(
-                    generateContentRequest(SystemInstruction(INSTRUCTION), TextPart(prompt(window))) {
-                        temperature = 0f
-                        maxOutputTokens = 128
-                    },
-                ).candidates.firstOrNull()?.text.orEmpty()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Busy, over its quota, or the app left the screen: try again another time.
-                Log.i(TAG, "Ad check stopped", e)
-                return null
-            }
+            val answer = ai.generate(INSTRUCTION, prompt(window), maxOutputTokens = 128) ?: return null
             found += parse(answer, window)
         }
         return found
     }
 
     companion object {
-        private const val TAG = "AdModel"
-
         private const val INSTRUCTION = "You read podcast transcripts and find the advertisements: sponsor reads, " +
             "ad breaks and promotions for other shows or products. The show's own content is not an ad, even " +
             "when it mentions a company. Reply with the line number ranges that are ads, one per line, like " +

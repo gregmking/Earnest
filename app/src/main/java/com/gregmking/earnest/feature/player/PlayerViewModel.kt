@@ -6,9 +6,11 @@ import androidx.media3.common.Player
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.ads.AdRepository
+import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.playback.SkippedAd
@@ -26,9 +28,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -37,6 +41,8 @@ import kotlinx.coroutines.launch
 class PlayerViewModel @Inject constructor(
     private val connection: PlayerConnection,
     private val repository: PodcastRepository,
+    private val transcripts: TranscriptRepository,
+    private val analyzer: TranscriptAnalyzer,
     private val settings: SettingsRepository,
     private val ads: AdRepository,
     private val adSkips: AdSkips,
@@ -55,11 +61,18 @@ class PlayerViewModel @Inject constructor(
     /** Ads skipped on their own, for "Skipped a 1:12 ad" with Undo. */
     val skippedAds: SharedFlow<SkippedAd> = adSkips.skipped
 
-    /** An episode's ad breaks. Opening it also has Gemini Nano read its transcript for ads, once, where it can. */
-    fun adBreaks(episodeId: Long?): Flow<List<AdBreak>> {
-        if (episodeId == null) return flowOf(emptyList())
-        viewModelScope.launch { ads.checkWithModel(episodeId) }
-        return ads.adBreaks(episodeId)
+    /** An episode's ad breaks. */
+    fun adBreaks(episodeId: Long?): Flow<List<AdBreak>> =
+        if (episodeId == null) flowOf(emptyList()) else ads.adBreaks(episodeId)
+
+    /** True once [episodeId] has a complete, timed transcript ready for on-device analysis. */
+    fun transcriptReady(episodeId: Long?): Flow<Boolean> =
+        if (episodeId == null) flowOf(false)
+        else transcripts.transcript(episodeId).map { it?.transcript?.let { t -> t.complete && t.timed } == true }.distinctUntilChanged()
+
+    /** Runs Tier 2 on-device ad & chapter analysis for [episodeId] while the app is in the foreground. */
+    fun analyzeTranscript(episodeId: Long) {
+        viewModelScope.launch { analyzer.analyze(episodeId) }
     }
 
     /** Skips the ad playing now to its end. */

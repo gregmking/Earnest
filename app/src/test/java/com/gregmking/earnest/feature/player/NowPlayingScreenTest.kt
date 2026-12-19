@@ -29,6 +29,9 @@ import com.gregmking.earnest.core.ui.LocalSnackbarHostState
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdModel
 import com.gregmking.earnest.data.ads.AdRepository
+import com.gregmking.earnest.data.ai.ChapterModel
+import com.gregmking.earnest.data.ai.OnDeviceAi
+import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
@@ -104,10 +107,13 @@ class NowPlayingScreenTest {
     private fun show() {
         val settings = SettingsRepository(PreferenceDataStoreFactory.create { files.newFile("settings.preferences_pb") })
         val podcasts = PodcastRepository(db, OkHttpClient())
-        val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel())
-        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, settings, ads, AdSkips())
+        val transcripts = TranscriptRepository(db.transcripts(), OkHttpClient())
+        val ai = object : OnDeviceAi() { override suspend fun available() = false }
+        val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel(ai), settings)
+        val analyzer = TranscriptAnalyzer(podcasts, db.transcripts(), ads, ChapterModel(ai), settings)
+        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, transcripts, analyzer, settings, ads, AdSkips())
         val transcriptVm = TranscriptViewModel(
-            TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings, ads,
+            transcripts, podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings, ads, analyzer,
         )
         rule.setContent {
             CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {

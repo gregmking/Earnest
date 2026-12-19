@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.ads.AdRepository
+import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.transcript.FetchOutcome
 import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.data.transcript.TranscriptRepository
@@ -47,9 +48,8 @@ sealed interface TranscriptState {
 }
 
 /**
- * The transcript of one episode at a time. A show's own transcript is fetched only when the view
- * is opened, so its host learns nothing more than when you play the episode. Without one, the
- * episode can be transcribed on the phone, when asked.
+ * The transcript of one episode at a time. A show's own transcript is fetched automatically when an
+ * episode plays or opens; without one, the episode can be transcribed on the phone when asked.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -60,6 +60,7 @@ class TranscriptViewModel @Inject constructor(
     private val models: SpeechModels,
     private val settings: SettingsRepository,
     private val adRepository: AdRepository,
+    private val analyzer: TranscriptAnalyzer,
 ) : ViewModel() {
     private val episodeId = MutableStateFlow<Long?>(null)
     private val fetch = MutableStateFlow<FetchOutcome?>(null)
@@ -85,8 +86,8 @@ class TranscriptViewModel @Inject constructor(
                 else -> TranscriptState.None(download, run as? TranscriptionStatus.Failed)
             }
         }.onEach { shown ->
-            // A finished transcript is read for ads once, while it's on screen (where Gemini Nano may run).
-            if (shown is TranscriptState.Ready && shown.transcript.transcript.complete) viewModelScope.launch { adRepository.checkWithModel(id) }
+            // A finished transcript is analyzed for ads and auto-chapters once, while on screen.
+            if (shown is TranscriptState.Ready && shown.transcript.transcript.complete) viewModelScope.launch { analyzer.analyze(id) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptState.Loading)
 
@@ -115,10 +116,9 @@ class TranscriptViewModel @Inject constructor(
         fetching?.cancel()
         fetch.value = null
         fetching = viewModelScope.launch {
-            if (transcripts.hasTranscript(id)) return@launch
             val episode = podcasts.episode(id).first() ?: return@launch
             if (episode.transcriptUrl == null) return@launch
-            fetch.value = transcripts.fetchShowTranscript(episode)
+            fetch.value = transcripts.ensureShowTranscript(episode)
         }
     }
 }

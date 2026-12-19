@@ -132,6 +132,13 @@ fun AppShell(
     val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
     val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
     val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())
+    val transcriptReady by remember(nowPlaying.episodeId) { playerVm.transcriptReady(nowPlaying.episodeId) }.collectAsStateWithLifecycle(false)
+    // Whenever the playing episode has a complete timed transcript (fetched automatically from its
+    // feed or transcribed on-device) and Earnest is on screen, run on-device ad & chapter analysis.
+    LaunchedEffect(nowPlaying.episodeId, transcriptReady, adsMode) {
+        val id = nowPlaying.episodeId
+        if (id != null && transcriptReady) playerVm.analyzeTranscript(id)
+    }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     val backStack = rememberNavBackStack(NewRoute)
     val current = backStack.lastOrNull()
