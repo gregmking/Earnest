@@ -128,7 +128,7 @@ fun AppShell(
     val haptics = rememberHaptics()
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    val playerActions = remember(playerVm, resources) {
+    val playerActions = remember(playerVm, resources, backStack, searchState) {
         PlayerActions(
             play = { id, start -> playerVm.play(id, start) },
             togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
@@ -152,6 +152,11 @@ fun AppShell(
                         if (result == SnackbarResult.ActionPerformed) playerVm.undoPlayed(before)
                     }
                 }
+            },
+            openShow = { id ->
+                if (backStack.lastOrNull() != ShowRoute(id)) backStack.add(ShowRoute(id))
+                // The page opens under search, which has done its job.
+                scope.launch { if (searchState.currentValue == SearchBarValue.Expanded) searchState.animateToCollapsed() }
             },
         )
     }

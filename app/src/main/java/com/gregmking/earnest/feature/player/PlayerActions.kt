@@ -15,6 +15,8 @@ class PlayerActions(
     val playNext: (episodeId: Long) -> Unit,
     /** Marks an episode played or unplayed, with a moment to undo marking it played. */
     val setPlayed: (episodeId: Long, played: Boolean) -> Unit,
+    /** Opens a show's page, over whatever is showing. */
+    val openShow: (showId: Long) -> Unit,
 )
 
-val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, { _, _ -> }) }
+val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, { _, _ -> }, {}) }

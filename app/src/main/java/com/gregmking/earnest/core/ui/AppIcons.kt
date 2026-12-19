@@ -60,6 +60,7 @@ object AppIcons {
     @DrawableRes val VisibilityOff = R.drawable.ic_visibility_off
     @DrawableRes val Remove = R.drawable.ic_remove
     @DrawableRes val PlaylistPlay = R.drawable.ic_playlist_play
+    @DrawableRes val DeleteSweep = R.drawable.ic_delete_sweep
     @DrawableRes val Queue = R.drawable.ic_queue_music
     @DrawableRes val RemoveFromQueue = R.drawable.ic_playlist_remove
     @DrawableRes val DragHandle = R.drawable.ic_drag_handle

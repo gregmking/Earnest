@@ -70,6 +70,8 @@ import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.count
+import com.gregmking.earnest.core.ui.rememberMagneticStackState
+import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 
@@ -92,6 +94,7 @@ fun ShowScreen(
     val show = state?.show
     val listState = rememberLazyListState()
     // The title joins the bar once the header's own title has scrolled away.
+    val stack = rememberMagneticStackState()
     val titleInBar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
     val layoutDirection = LocalLayoutDirection.current
     val page = MaterialTheme.colorScheme.page
@@ -170,10 +173,12 @@ fun ShowScreen(
                     }
                     itemsIndexed(current.episodes, key = { _, e -> e.id }, contentType = { _, _ -> "episode" }) { i, episode ->
                         EpisodeRow(
-                            episode = episode,
+                            EpisodeWithShow(episode, current.show.title, current.show.imageUrl),
                             index = i,
                             count = current.episodes.size,
+                            stack = stack,
                             onClick = { onOpenEpisode(episode.id) },
+                            showsShow = false,
                             modifier = Modifier.animateItem(),
                         )
                     }

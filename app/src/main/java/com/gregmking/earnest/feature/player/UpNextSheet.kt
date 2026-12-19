@@ -50,6 +50,7 @@ import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.MagneticSwipeRow
+import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SwipeActions
 import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.core.ui.rememberStackRowShape
@@ -141,7 +142,7 @@ fun UpNextSheet(player: Player, onDismiss: () -> Unit) {
                             item = item,
                             shape = shape,
                             onClick = { haptics.press(); player.playUpNext(id) },
-                            modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.shadow(lift.coerceAtLeast(0.dp), shape),
+                            modifier = Modifier.padding(bottom = SegmentGap).graphicsLayer { scaleX = scale; scaleY = scale }.shadow(lift.coerceAtLeast(0.dp), shape),
                         ) {
                             Box(
                                 Modifier
