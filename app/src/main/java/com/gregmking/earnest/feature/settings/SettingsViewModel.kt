@@ -3,6 +3,7 @@ package com.gregmking.earnest.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.core.design.ThemeMode
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.settings.SettingsSnapshot
 import com.gregmking.earnest.transcription.EpisodeAudio
@@ -39,6 +40,7 @@ class SettingsViewModel @Inject constructor(
 
     /** Speech models on the phone, for transcribing. */
     val installedModels: StateFlow<Set<SpeechModel>> = models.installed
+    fun setAds(mode: AdsMode) { viewModelScope.launch { settings.setAds(mode) } }
     fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
     fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }
 

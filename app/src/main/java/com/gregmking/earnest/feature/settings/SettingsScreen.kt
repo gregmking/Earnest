@@ -91,6 +91,7 @@ import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.core.ui.timeAgo
 import com.gregmking.earnest.feature.player.SpeedSheet
 import com.gregmking.earnest.feature.player.formatSpeed
+import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.SpeechModel
 import kotlinx.coroutines.Dispatchers
@@ -138,23 +139,23 @@ fun SettingsScreen(
         val keepPlaying = s.keepPlaying
         group(R.string.settings_playback)
         item {
-            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 6)
+            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 7)
         }
         item {
-            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 6)
+            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 7)
         }
         item {
             // One speed for everything; the same control as in Now Playing.
             SettingRow(
                 icon = AppIcons.Speed, title = stringResource(R.string.playback_speed),
-                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 6,
+                subtitle = stringResource(R.string.speed_summary, formatSpeed(speed)), index = 2, count = 7,
                 onClick = { speedOpen = true },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.TrimSilence, title = stringResource(R.string.trim_silence),
-                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 6,
+                subtitle = stringResource(R.string.trim_silence_summary), index = 3, count = 7,
                 onClick = { haptics.toggle(!trimSilence); vm.setTrimSilence(!trimSilence) },
                 trailing = { Switch(checked = trimSilence, onCheckedChange = null) },
             )
@@ -162,7 +163,7 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 6,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 4, count = 7,
                 onClick = { haptics.toggle(!keepPlaying); vm.setKeepPlaying(!keepPlaying) },
                 trailing = { Switch(checked = keepPlaying, onCheckedChange = null) },
             )
@@ -171,9 +172,22 @@ fun SettingsScreen(
             val nearEnd = s.playedNearEnd
             SettingRow(
                 icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
-                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 6,
+                subtitle = stringResource(R.string.played_near_end_summary), index = 5, count = 7,
                 onClick = { haptics.toggle(!nearEnd); vm.setPlayedNearEnd(!nearEnd) },
                 trailing = { Switch(checked = nearEnd, onCheckedChange = null) },
+            )
+        }
+        item {
+            // Found on the phone, from chapters and transcripts; nothing about what you hear leaves it.
+            val modes = listOf(AdsMode.Off to R.string.ads_off, AdsMode.Button to R.string.ads_button, AdsMode.Auto to R.string.ads_auto)
+            OptionsRow(
+                icon = { Icon(painterResource(AppIcons.AdOff), contentDescription = null) },
+                title = stringResource(R.string.ads_setting),
+                subtitle = stringResource(R.string.ads_summary),
+                options = modes.map { (_, label) -> stringResource(label) },
+                selected = modes.indexOfFirst { it.first == s.ads },
+                onSelect = { vm.setAds(modes[it].first) },
+                index = 6, count = 7,
             )
         }
 
