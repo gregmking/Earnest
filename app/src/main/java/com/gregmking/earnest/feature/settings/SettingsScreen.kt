@@ -2,6 +2,7 @@ package com.gregmking.earnest.feature.settings
 
 import android.net.Uri
 import android.os.Build
+import android.text.format.Formatter
 import androidx.annotation.RawRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -90,6 +92,7 @@ import com.gregmking.earnest.core.ui.timeAgo
 import com.gregmking.earnest.feature.player.SpeedSheet
 import com.gregmking.earnest.feature.player.formatSpeed
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.SpeechModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -194,6 +197,38 @@ fun SettingsScreen(
                 icon = AppIcons.Download, title = stringResource(R.string.export_opml),
                 subtitle = stringResource(R.string.export_opml_summary), index = 2, count = 3, onClick = opml.export,
             )
+        }
+
+        group(R.string.settings_transcripts)
+        item {
+            val installed by vm.installedModels.collectAsStateWithLifecycle()
+            val kept by vm.keptAudio.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val models = listOf(SpeechModel.Standard to R.string.speech_model_standard, SpeechModel.Small to R.string.speech_model_small)
+            val chosen = s.speechModel
+            val size = Formatter.formatShortFileSize(context, chosen.downloadBytes)
+            val rows = if (installed.isEmpty()) 2 else 3
+            Column {
+                OptionsRow(
+                    icon = { Icon(painterResource(AppIcons.Transcribe), contentDescription = null) },
+                    title = stringResource(R.string.speech_model),
+                    options = models.map { (_, label) -> stringResource(label) },
+                    selected = models.indexOfFirst { it.first == chosen },
+                    onSelect = { vm.setSpeechModel(models[it].first) },
+                    index = 0, count = rows,
+                    subtitle = stringResource(if (chosen in installed) R.string.speech_model_summary_ready else R.string.speech_model_summary_not_ready, size),
+                )
+                SettingRow(
+                    icon = AppIcons.Download, title = stringResource(R.string.kept_audio),
+                    subtitle = if (kept > 0) stringResource(R.string.kept_audio_summary, Formatter.formatShortFileSize(context, kept)) else stringResource(R.string.kept_audio_none),
+                    index = 1, count = rows, onClick = vm::clearKeptAudio.takeIf { kept > 0 },
+                )
+                if (installed.isNotEmpty()) SettingRow(
+                    icon = AppIcons.Delete, title = stringResource(R.string.remove_speech_model),
+                    subtitle = null,
+                    index = 2, count = rows, onClick = vm::removeSpeechModels,
+                )
+            }
         }
 
         group(R.string.settings_appearance)
@@ -361,6 +396,10 @@ private val Libraries = listOf(
     "OkHttp and Okio" to "Apache License 2.0",
     "Coil" to "Apache License 2.0",
     "Reorderable" to "Apache License 2.0",
+    "sherpa-onnx and ONNX Runtime" to "Apache License 2.0; ONNX Runtime, MIT License",
+    "Moonshine speech models (downloaded when first used)" to "MIT License",
+    "Silero VAD" to "MIT License",
+    "Apache Commons Compress" to "Apache License 2.0",
     "Kotlin, kotlinx.coroutines, kotlinx.serialization" to "Apache License 2.0",
     "Dagger and Hilt" to "Apache License 2.0",
     "Material Symbols" to "Apache License 2.0",

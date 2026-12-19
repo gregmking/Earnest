@@ -69,4 +69,9 @@ class TranscriptRepository @Inject constructor(
     }
 
     suspend fun delete(episodeId: Long) = dao.remove(episodeId)
+
+    /** Takes away a transcript that was being made and never finished. */
+    suspend fun dropUnfinished(episodeId: Long) {
+        if (dao.transcriptNow(episodeId)?.complete == false) dao.remove(episodeId)
+    }
 }

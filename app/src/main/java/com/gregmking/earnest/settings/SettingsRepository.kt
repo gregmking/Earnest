@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.gregmking.earnest.core.design.ThemeMode
 import com.gregmking.earnest.di.ApplicationScope
+import com.gregmking.earnest.transcription.SpeechModel
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,7 @@ class SettingsRepository @Inject constructor(
                 matchCoverBrightness = prefs[MATCH_COVER_BRIGHTNESS] ?: false,
                 askBeforeLinks = prefs[ASK_BEFORE_LINKS] ?: true,
                 lastChecked = prefs[LAST_CHECKED],
+                speechModel = prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard,
             )
         }
         .distinctUntilChanged()
@@ -149,6 +151,15 @@ class SettingsRepository @Inject constructor(
         store.edit { it[LAST_CHECKED] = at }
     }
 
+    /** The speech model for transcribing on the phone. */
+    val speechModel: Flow<SpeechModel> = store.data.map { prefs ->
+        prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard
+    }.distinctUntilChanged()
+
+    suspend fun setSpeechModel(model: SpeechModel) {
+        store.edit { it[SPEECH_MODEL] = model.name }
+    }
+
     /** The episodes in the player, in order, to put back when the app starts. */
     val queue: Flow<List<Long>> = store.data
         .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
@@ -183,6 +194,7 @@ class SettingsRepository @Inject constructor(
         private val QUEUE = stringPreferencesKey("queue")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
+        private val SPEECH_MODEL = stringPreferencesKey("speech_model")
         private val SHOWS_SORT = stringPreferencesKey("shows_sort")
         private val SHOWS_GRID = booleanPreferencesKey("shows_grid")
         private val WELCOMED = booleanPreferencesKey("welcomed")
@@ -204,4 +216,5 @@ data class SettingsSnapshot(
     val matchCoverBrightness: Boolean,
     val askBeforeLinks: Boolean,
     val lastChecked: Long?,
+    val speechModel: SpeechModel,
 )

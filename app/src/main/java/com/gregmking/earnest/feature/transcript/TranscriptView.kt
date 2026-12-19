@@ -1,24 +1,31 @@
 package com.gregmking.earnest.feature.transcript
 
 import android.os.SystemClock
+import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +67,8 @@ import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
+import com.gregmking.earnest.transcription.TranscriptionStatus
+import java.text.NumberFormat
 
 /**
  * An episode's transcript, shown the way Refrain shows lyrics. Timed transcripts follow the
@@ -67,7 +77,7 @@ import com.gregmking.earnest.data.db.TranscriptLineEntity
  * transcripts are plain text. [clearTop] is how far down buttons sit over the view.
  *
  * [positionMs] is null when the episode isn't the one playing: nothing is lit then, and a tap
- * plays from that line. [noTranscript] fills the empty state, where Transcribe goes.
+ * plays from that line. With no transcript, [onTranscribe] transcribes the episode on the phone.
  */
 @Composable
 fun TranscriptView(
@@ -75,20 +85,74 @@ fun TranscriptView(
     positionMs: (() -> Long)?,
     onSeek: (Long) -> Unit,
     onRetry: () -> Unit,
+    onTranscribe: () -> Unit,
+    onStop: () -> Unit,
     modifier: Modifier = Modifier,
     clearTop: Dp = 0.dp,
-    noTranscript: @Composable () -> Unit = { Message(R.string.transcript_none, R.string.transcript_none_detail) },
 ) {
     when (state) {
-        TranscriptState.Loading -> Message(loading = true, modifier = modifier)
-        TranscriptState.None -> Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) { noTranscript() }
-        TranscriptState.Offline -> Message(R.string.transcript_offline, R.string.transcript_offline_detail, onRetry, modifier = modifier)
-        TranscriptState.Failed -> Message(R.string.transcript_failed, R.string.transcript_failed_detail, onRetry, modifier = modifier)
-        is TranscriptState.Ready -> {
-            val t = state.transcript
-            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clearTop, modifier)
-            else PlainLines(t.lines, t.transcript, clearTop, modifier)
+        TranscriptState.Loading -> Centered(modifier) { Message(loading = true) }
+        TranscriptState.Offline -> Centered(modifier) { Message(R.string.transcript_offline, R.string.transcript_offline_detail, onRetry) }
+        TranscriptState.Failed -> Centered(modifier) {
+            Message(R.string.transcript_failed, R.string.transcript_failed_detail, onRetry) { TranscribeButton(null, null, onTranscribe) }
         }
+        is TranscriptState.None -> Centered(modifier) {
+            Message(R.string.transcript_none, R.string.transcribe_detail) { TranscribeButton(state.modelDownloadBytes, state.lastRun, onTranscribe) }
+        }
+        is TranscriptState.Transcribing -> Centered(modifier) { Progress(state.status, onStop, Modifier.padding(horizontal = 32.dp)) }
+        is TranscriptState.Ready -> Box(modifier) {
+            val t = state.transcript
+            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clearTop, Modifier.fillMaxSize())
+            else PlainLines(t.lines, t.transcript, clearTop, Modifier.fillMaxSize())
+            // Still being transcribed: how far along, over the top of the lines so far.
+            state.running?.let { Progress(it, onStop, Modifier.align(Alignment.TopCenter).padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Centered(modifier: Modifier, content: @Composable () -> Unit) =
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+
+/** Transcribe, with what it will download the first time and why the last try failed. */
+@Composable
+private fun TranscribeButton(modelDownloadBytes: Long?, lastRun: TranscriptionStatus.Failed?, onTranscribe: () -> Unit) {
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { haptics.press(); onTranscribe() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(top = 8.dp)) {
+            Icon(painterResource(AppIcons.Transcribe), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.transcribe))
+        }
+        val note = when {
+            lastRun != null -> stringResource(if (lastRun.network) R.string.transcribe_failed_network else R.string.transcribe_failed)
+            modelDownloadBytes != null -> stringResource(R.string.transcribe_first_time, Formatter.formatShortFileSize(context, modelDownloadBytes))
+            else -> null
+        }
+        if (note != null) Text(
+            note,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (lastRun != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** How transcribing is going: what it's doing, a wavy bar, and Stop. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Progress(status: TranscriptionStatus.Running, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val percent = NumberFormat.getPercentInstance().format(status.fraction)
+        Text(
+            stringResource(R.string.transcribing_progress, stringResource(status.stage.label), percent),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val shown by animateFloatAsState(status.fraction, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "transcribe-progress")
+        LinearWavyProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
+        TextButton(onClick = onStop) { Text(stringResource(R.string.stop)) }
     }
 }
 
@@ -197,10 +261,10 @@ private fun Source(transcript: TranscriptEntity, modifier: Modifier) = Text(
     modifier = modifier,
 )
 
-/** A centered message in place of a transcript, with Try again when there's something to retry. */
+/** A message in place of a transcript, with Try again when there's something to retry. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun Message(
+private fun Message(
     @StringRes title: Int = 0,
     @StringRes detail: Int = 0,
     onRetry: (() -> Unit)? = null,

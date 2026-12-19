@@ -5,13 +5,22 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.core.design.ThemeMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.settings.SettingsSnapshot
+import com.gregmking.earnest.transcription.EpisodeAudio
+import com.gregmking.earnest.transcription.SpeechModel
+import com.gregmking.earnest.transcription.SpeechModels
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(private val settings: SettingsRepository) : ViewModel() {
+class SettingsViewModel @Inject constructor(
+    private val settings: SettingsRepository,
+    private val models: SpeechModels,
+    private val audio: EpisodeAudio,
+) : ViewModel() {
     /**
      * Your settings as saved. The app reads them at launch, so this already holds them when
      * Settings opens; null only if the screen beats that first read.
@@ -27,4 +36,20 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsReposi
     fun setPlayedNearEnd(on: Boolean) { viewModelScope.launch { settings.setPlayedNearEnd(on) } }
     fun setMatchCoverBrightness(on: Boolean) { viewModelScope.launch { settings.setMatchCoverBrightness(on) } }
     fun setAskBeforeLinks(on: Boolean) { viewModelScope.launch { settings.setAskBeforeLinks(on) } }
+
+    /** Speech models on the phone, for transcribing. */
+    val installedModels: StateFlow<Set<SpeechModel>> = models.installed
+    fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
+    fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }
+
+    private val _keptAudio = MutableStateFlow(0L)
+    /** Space taken by episodes' audio kept for their transcripts, in bytes. */
+    val keptAudio: StateFlow<Long> = _keptAudio
+    fun clearKeptAudio() {
+        viewModelScope.launch(Dispatchers.IO) { audio.clear(); _keptAudio.value = 0 }
+    }
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) { _keptAudio.value = audio.size() }
+    }
 }

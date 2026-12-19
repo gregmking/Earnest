@@ -6,6 +6,10 @@ import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.transcript.FetchOutcome
 import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.data.transcript.TranscriptRepository
+import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.SpeechModels
+import com.gregmking.earnest.transcription.TranscriptionStatus
+import com.gregmking.earnest.transcription.Transcriptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -23,37 +27,57 @@ import javax.inject.Inject
 /** What the transcript view shows. */
 sealed interface TranscriptState {
     data object Loading : TranscriptState
-    /** The episode came without a transcript. */
-    data object None : TranscriptState
+    /** The show's transcript couldn't be fetched: no connection. */
     data object Offline : TranscriptState
+    /** The show's transcript couldn't be read. */
     data object Failed : TranscriptState
-    data class Ready(val transcript: StoredTranscript) : TranscriptState
+    /**
+     * No transcript yet: it can be transcribed on the phone. [modelDownloadBytes] is the speech
+     * model's download when it isn't here yet; [lastRun] says if the last try failed.
+     */
+    data class None(val modelDownloadBytes: Long?, val lastRun: TranscriptionStatus.Failed? = null) : TranscriptState
+    /** Being transcribed, with no lines yet. */
+    data class Transcribing(val status: TranscriptionStatus.Running) : TranscriptState
+    /** The transcript, and how far along it is while it's still being transcribed. */
+    data class Ready(val transcript: StoredTranscript, val running: TranscriptionStatus.Running? = null) : TranscriptState
 }
 
 /**
  * The transcript of one episode at a time. A show's own transcript is fetched only when the view
- * is opened, so its host learns nothing more than when you play the episode.
+ * is opened, so its host learns nothing more than when you play the episode. Without one, the
+ * episode can be transcribed on the phone, when asked.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TranscriptViewModel @Inject constructor(
     private val transcripts: TranscriptRepository,
     private val podcasts: PodcastRepository,
+    private val transcriptions: Transcriptions,
+    private val models: SpeechModels,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     private val episodeId = MutableStateFlow<Long?>(null)
     private val fetch = MutableStateFlow<FetchOutcome?>(null)
     private var fetching: Job? = null
 
+    private val modelDownload = combine(settings.speechModel, models.installed) { model, installed ->
+        if (model in installed) null else model.downloadBytes
+    }
+
     val state: StateFlow<TranscriptState> = episodeId.flatMapLatest { id ->
-        if (id == null) flowOf(TranscriptState.None)
-        else combine(transcripts.transcript(id), podcasts.episode(id), fetch) { stored, episode, outcome ->
+        if (id == null) flowOf(TranscriptState.Loading)
+        else combine(
+            transcripts.transcript(id), podcasts.episode(id), fetch, transcriptions.status(id), modelDownload,
+        ) { stored, episode, outcome, run, download ->
+            val running = run as? TranscriptionStatus.Running
             when {
-                stored != null -> TranscriptState.Ready(stored)
+                stored != null && (stored.transcript.complete || running != null) -> TranscriptState.Ready(stored, running)
+                running != null -> TranscriptState.Transcribing(running)
                 episode == null -> TranscriptState.Loading
-                episode.transcriptUrl == null -> TranscriptState.None
-                outcome == FetchOutcome.Offline -> TranscriptState.Offline
-                outcome == FetchOutcome.Failed -> TranscriptState.Failed
-                else -> TranscriptState.Loading
+                episode.transcriptUrl != null && (outcome == null || outcome == FetchOutcome.Saved) -> TranscriptState.Loading
+                episode.transcriptUrl != null && outcome == FetchOutcome.Offline -> TranscriptState.Offline
+                episode.transcriptUrl != null && outcome == FetchOutcome.Failed -> TranscriptState.Failed
+                else -> TranscriptState.None(download, run as? TranscriptionStatus.Failed)
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptState.Loading)
@@ -67,6 +91,11 @@ class TranscriptViewModel @Inject constructor(
 
     fun retry() { episodeId.value?.let(::load) }
 
+    /** Transcribes the episode on the phone, in the background. */
+    fun transcribe() { episodeId.value?.let(transcriptions::start) }
+
+    fun stop() { episodeId.value?.let(transcriptions::stop) }
+
     private fun load(id: Long) {
         fetching?.cancel()
         fetch.value = null
@@ -74,7 +103,7 @@ class TranscriptViewModel @Inject constructor(
             if (transcripts.hasTranscript(id)) return@launch
             val episode = podcasts.episode(id).first() ?: return@launch
             if (episode.transcriptUrl == null) return@launch
-            fetch.value = transcripts.fetchShowTranscript(episode).takeIf { it != FetchOutcome.Saved }
+            fetch.value = transcripts.fetchShowTranscript(episode)
         }
     }
 }

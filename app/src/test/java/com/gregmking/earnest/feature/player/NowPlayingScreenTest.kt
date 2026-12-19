@@ -33,6 +33,8 @@ import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.SpeechModels
+import com.gregmking.earnest.transcription.Transcriptions
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -98,7 +100,9 @@ class NowPlayingScreenTest {
         val settings = SettingsRepository(PreferenceDataStoreFactory.create { files.newFile("settings.preferences_pb") })
         val podcasts = PodcastRepository(db, OkHttpClient())
         val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, settings)
-        val transcriptVm = TranscriptViewModel(TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts)
+        val transcriptVm = TranscriptViewModel(
+            TranscriptRepository(db.transcripts(), OkHttpClient()), podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings,
+        )
         rule.setContent {
             CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
                 EarnestTheme { NowPlayingScreen(player, vm, transcriptVm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }

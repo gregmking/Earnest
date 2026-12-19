@@ -47,7 +47,6 @@ fun TranscriptScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     vm: TranscriptViewModel = hiltViewModel(key = "transcript-$episodeId"),
-    noTranscript: @Composable (TranscriptViewModel) -> Unit = { Message(R.string.transcript_none, R.string.transcript_none_detail) },
 ) {
     LaunchedEffect(episodeId) { vm.show(episodeId) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -89,8 +88,9 @@ fun TranscriptScreen(
             positionMs = if (current) ({ position }) else null,
             onSeek = { ms -> actions.play(episodeId, ms) },
             onRetry = vm::retry,
+            onTranscribe = vm::transcribe,
+            onStop = vm::stop,
             modifier = Modifier.fillMaxSize(),
-            noTranscript = { noTranscript(vm) },
         )
     }
 }

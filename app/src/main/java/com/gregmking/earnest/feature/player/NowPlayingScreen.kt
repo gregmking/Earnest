@@ -216,6 +216,8 @@ fun NowPlayingScreen(
                         positionMs = { progress.currentPositionMs },
                         onSeek = { player.seekTo(it); if (!player.playWhenReady) player.play() },
                         onRetry = transcriptVm::retry,
+                        onTranscribe = transcriptVm::transcribe,
+                        onStop = transcriptVm::stop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

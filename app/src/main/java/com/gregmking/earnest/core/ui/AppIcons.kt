@@ -62,6 +62,7 @@ object AppIcons {
     @DrawableRes val PlaylistPlay = R.drawable.ic_playlist_play
     @DrawableRes val AddToQueue = R.drawable.ic_playlist_add
     @DrawableRes val Transcript = R.drawable.ic_subtitles
+    @DrawableRes val Transcribe = R.drawable.ic_transcribe
     @DrawableRes val DeleteSweep = R.drawable.ic_delete_sweep
     @DrawableRes val Queue = R.drawable.ic_queue_music
     @DrawableRes val RemoveFromQueue = R.drawable.ic_playlist_remove
