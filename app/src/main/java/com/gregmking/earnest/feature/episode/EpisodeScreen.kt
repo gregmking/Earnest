@@ -15,54 +15,64 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.R
+import com.gregmking.earnest.core.design.listItem
 import com.gregmking.earnest.core.design.page
+import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.ConnectedButton
 import com.gregmking.earnest.core.ui.ConnectedButtons
+import com.gregmking.earnest.core.ui.GroupedMenu
 import com.gregmking.earnest.core.ui.LocalNowPlaying
-import com.gregmking.earnest.core.ui.SegmentGap
-import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.core.ui.MenuAction
 import com.gregmking.earnest.core.ui.publishDate
 import com.gregmking.earnest.core.ui.runningTime
-import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
-import com.gregmking.earnest.feature.episodes.EpisodeMeta
+import com.gregmking.earnest.feature.episodes.ChapterRow
 import com.gregmking.earnest.feature.episodes.EpisodeProgress
 import com.gregmking.earnest.feature.episodes.sectionHeader
 import com.gregmking.earnest.feature.episodes.shareIntent
@@ -71,9 +81,15 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -86,6 +102,14 @@ class EpisodeViewModel @AssistedInject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val chapters: StateFlow<List<ChapterEntity>> = repository.chapters(episodeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Who makes the show. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val author: StateFlow<String?> = repository.episodeWithShow(episodeId)
+        .map { it?.episode?.showId }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id == null) flowOf(null) else repository.show(id).map { it?.author } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
@@ -102,7 +126,7 @@ class EpisodeViewModel @AssistedInject constructor(
 
 /**
  * An episode's page: its artwork and show, when it came out and how long it is, Play (or Resume,
- * or Pause) beside Mark played, its chapters, and its show notes with working links.
+ * or Pause) beside Mark played, its chapters, and its show notes with working links and times.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -115,11 +139,15 @@ fun EpisodeScreen(
 ) {
     val item by vm.episode.collectAsStateWithLifecycle()
     val chapters by vm.chapters.collectAsStateWithLifecycle()
+    val author by vm.author.collectAsStateWithLifecycle()
     val nowPlaying = LocalNowPlaying.current
     val actions = LocalPlayerActions.current
+    val haptics = rememberHaptics()
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
     val page = MaterialTheme.colorScheme.page
+    val uriHandler = LocalUriHandler.current
+    var menuOpen by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().padding(start = contentPadding.calculateStartPadding(layoutDirection), end = contentPadding.calculateEndPadding(layoutDirection)),
@@ -136,6 +164,22 @@ fun EpisodeScreen(
                 if (e != null) IconButton(onClick = { context.startActivity(shareIntent(e)) }, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(AppIcons.Share), contentDescription = stringResource(R.string.share))
                 }
+                if (e != null) Box {
+                    IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(painterResource(AppIcons.MoreVert), contentDescription = stringResource(R.string.more_options))
+                    }
+                    GroupedMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        groups = listOf(
+                            listOfNotNull(MenuAction(R.string.play_next, AppIcons.PlaylistPlay) { actions.playNext(episodeId) }.takeIf { !nowPlaying.isCurrent(episodeId) }),
+                            listOfNotNull(
+                                MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(e.episode.showId) },
+                                e.episode.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } },
+                            ),
+                        ).filter { it.isNotEmpty() },
+                    )
+                }
             },
             windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
@@ -148,6 +192,13 @@ fun EpisodeScreen(
         val episode = e.episode
         val current = nowPlaying.isCurrent(episode.id)
         val playing = current && nowPlaying.playing
+        // Where you are: live while it's the episode loaded, otherwise where you stopped.
+        val position by produceState(episode.positionMs, episode.positionMs, current, playing) {
+            do {
+                value = actions.positionOf(episode.id) ?: episode.positionMs
+                delay(500)
+            } while (playing)
+        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
@@ -155,25 +206,27 @@ fun EpisodeScreen(
             ) {
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Artwork(e.imageUrl, 96.dp)
-                            Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                                Text(
-                                    e.showTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.clickable { onOpenShow(episode.showId) },
-                                )
-                                val details = listOfNotNull(
-                                    publishDate(episode.publishedAt).takeIf { it.isNotEmpty() },
-                                    episode.durationMs?.let { runningTime(it) },
-                                    when {
-                                        episode.season != null && episode.number != null -> stringResource(R.string.season_episode, episode.season, episode.number)
-                                        episode.number != null -> stringResource(R.string.episode_number, episode.number)
-                                        else -> null
-                                    },
-                                )
-                                Text(details.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            Modifier.clip(RoundedCornerShape(16.dp)).clickable { onOpenShow(episode.showId) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Artwork(e.imageUrl, 56.dp)
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        e.showTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(painterResource(AppIcons.ChevronRight), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                                author?.let {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                         Text(
@@ -181,10 +234,28 @@ fun EpisodeScreen(
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.padding(top = 20.dp).semantics { heading() },
                         )
-                        if (!current) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EpisodeMeta(episode)
-                            EpisodeProgress(episode, Modifier.weight(1f))
-                        }
+                        val started = !episode.played && position > 0
+                        val details = listOfNotNull(
+                            publishDate(episode.publishedAt).takeIf { it.isNotEmpty() },
+                            when {
+                                episode.season != null && episode.number != null -> stringResource(R.string.season_episode, episode.season, episode.number)
+                                episode.number != null -> stringResource(R.string.episode_number, episode.number)
+                                else -> null
+                            },
+                            episode.durationMs?.let { runningTime(it) },
+                            when {
+                                episode.played -> stringResource(R.string.played)
+                                started && episode.durationMs != null -> stringResource(R.string.time_left, runningTime((episode.durationMs - position).coerceAtLeast(0)))
+                                else -> null
+                            },
+                        )
+                        Text(
+                            details.joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        EpisodeProgress(episode.copy(positionMs = position), Modifier.fillMaxWidth().padding(top = 12.dp), thickness = 6.dp)
                         ConnectedButtons(
                             primary = ConnectedButton(
                                 icon = if (playing) AppIcons.PauseFilled else AppIcons.PlayArrowFilled,
@@ -208,22 +279,27 @@ fun EpisodeScreen(
                 }
                 if (chapters.isNotEmpty()) {
                     sectionHeader("chapters") { stringResource(R.string.chapters) }
+                    val here = if (current) chapters.indexOfLast { it.startMs <= position } else -1
                     itemsIndexed(chapters, key = { _, c -> "chapter:" + c.startMs }) { i, chapter ->
-                        SegmentedListItem(
-                            onClick = { actions.play(episode.id, chapter.startMs) },
-                            shapes = ListItemDefaults.segmentedShapes(i, chapters.size),
-                            colors = segmentedColors(),
-                            leadingContent = { Text(clockTime(chapter.startMs), style = MaterialTheme.typography.labelLarge) },
-                            modifier = Modifier.padding(bottom = SegmentGap),
-                        ) {
-                            Text(chapter.title, style = MaterialTheme.typography.titleMedium)
-                        }
+                        ChapterRow(
+                            chapter, i, chapters.size,
+                            current = i == here,
+                            playing = playing,
+                            container = MaterialTheme.colorScheme.listItem,
+                            onClick = { haptics.press(); actions.play(episode.id, chapter.startMs) },
+                        )
                     }
                 }
                 episode.description?.let { html ->
                     sectionHeader("notes") { stringResource(R.string.show_notes) }
                     item(key = "notes") {
-                        val text = remember(html) { AnnotatedString.fromHtml(html.trim()) }
+                        val linkColor = MaterialTheme.colorScheme.primary
+                        val text = remember(html, episode.durationMs, linkColor, actions) {
+                            AnnotatedString.fromHtml(html.trim()).withTimestamps(
+                                episode.durationMs,
+                                TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold)),
+                            ) { ms -> actions.play(episode.id, ms) }
+                        }
                         Text(
                             text,
                             style = MaterialTheme.typography.bodyLarge,

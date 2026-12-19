@@ -17,6 +17,8 @@ class PlayerActions(
     val setPlayed: (episodeId: Long, played: Boolean) -> Unit,
     /** Opens a show's page, over whatever is showing. */
     val openShow: (showId: Long) -> Unit,
+    /** Where the player is in an episode, if that's the one loaded. */
+    val positionOf: (episodeId: Long) -> Long? = { null },
 )
 
 val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, { _, _ -> }, {}) }

@@ -125,6 +125,13 @@
     <string name="more_about_show">More about this show</string>
     <string name="less_about_show">Less</string>
     <string name="episodes">Episodes</string>
+    <string name="latest">Latest</string>
+    <string name="cadence_daily">Daily</string>
+    <string name="cadence_several_a_week">Several a week</string>
+    <string name="cadence_weekly">Weekly</string>
+    <string name="cadence_every_two_weeks">Every two weeks</string>
+    <string name="cadence_monthly">Monthly</string>
+    <string name="sorted_by">Sort: <xliff:g id="order" example="Recently updated">%1$s</xliff:g></string>
     <string name="sort_newest">Newest</string>
     <string name="sort_oldest">Oldest</string>
     <string name="hide_played">Hide played</string>

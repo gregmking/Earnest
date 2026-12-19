@@ -1,0 +1,46 @@
+package com.gregmking.earnest.feature.episodes
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.gregmking.earnest.core.ui.NowPlayingBars
+import com.gregmking.earnest.core.ui.SegmentGap
+import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.core.ui.formatNumber
+import com.gregmking.earnest.core.ui.segmentedColors
+import com.gregmking.earnest.data.db.ChapterEntity
+
+/** Chapter [index] of [count]: its number (or moving bars, for the [current] one), name and start time. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ChapterRow(chapter: ChapterEntity, index: Int, count: Int, current: Boolean, playing: Boolean, container: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    val content = if (current) c.onSecondaryContainer else c.onSurfaceVariant
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = segmentedColors(if (current) c.secondaryContainer else container),
+        leadingContent = {
+            Box(Modifier.widthIn(min = 24.dp), contentAlignment = Alignment.Center) {
+                if (current) NowPlayingBars(playing = playing, color = content)
+                else Text(formatNumber(index + 1), style = MaterialTheme.typography.labelLarge, color = content)
+            }
+        },
+        trailingContent = { Text(clockTime(chapter.startMs), style = MaterialTheme.typography.labelLarge, color = content) },
+        modifier = modifier.padding(bottom = SegmentGap).semantics { selected = current },
+    ) {
+        Text(chapter.title, style = MaterialTheme.typography.titleMedium, color = if (current) c.onSecondaryContainer else c.onSurface)
+    }
+}
