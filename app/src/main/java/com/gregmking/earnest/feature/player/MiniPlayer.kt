@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.compose.state.rememberCurrentMediaItemState
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import androidx.media3.ui.compose.state.rememberProgressStateWithTickCount
+import com.gregmking.earnest.R
 import com.gregmking.earnest.core.design.CoverTheme
 import com.gregmking.earnest.core.design.SECONDARY_TEXT_RATIO
 import com.gregmking.earnest.core.design.TEXT_RATIO
@@ -64,6 +67,8 @@ import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.ThresholdLatch
 import com.gregmking.earnest.core.motion.rubberBand
 import com.gregmking.earnest.core.ui.Artwork
+import com.gregmking.earnest.core.ui.runningTime
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -150,8 +155,16 @@ fun MiniPlayer(player: Player, expanded: Boolean, onOpen: () -> Unit, modifier: 
                                         style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                    // Counted in minutes, so it recomposes once a minute rather than on each tick.
+                                    val minutesLeft by remember(progress, metadata) {
+                                        derivedStateOf {
+                                            val duration = player.duration.takeIf { it > 0 } ?: metadata.durationMs ?: 0L
+                                            (duration * (1f - progress.currentPositionProgress.coerceIn(0f, 1f)) / 60_000f).roundToInt()
+                                        }
+                                    }
+                                    val show = metadata.artist?.toString().orEmpty()
                                     Text(
-                                        metadata.artist?.toString().orEmpty(),
+                                        if (minutesLeft > 0) stringResource(R.string.show_and_date, show, stringResource(R.string.time_left, runningTime(minutesLeft * 60_000L))) else show,
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                                         color = showColor,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,

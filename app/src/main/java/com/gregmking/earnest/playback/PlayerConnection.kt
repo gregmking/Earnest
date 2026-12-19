@@ -37,6 +37,9 @@ class PlayerConnection @Inject constructor(
     val player: StateFlow<Player?> = _player.asStateFlow()
     private var connecting = false // touched on the main thread only
 
+    private val _sleepTimer = MutableStateFlow(SleepTimer.OFF)
+    val sleepTimer: StateFlow<SleepTimer> = _sleepTimer.asStateFlow()
+
     /**
      * Connects once. If nothing is loaded, puts the last episode back paused, so the mini player
      * shows it. A failed connection is tried again a moment later, and a lost one is made again.
@@ -51,16 +54,22 @@ class PlayerConnection @Inject constructor(
                 try {
                     val controller = MediaController.Builder(context, token)
                         .setListener(object : MediaController.Listener {
+                            override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                                _sleepTimer.value = SleepTimer.from(extras)
+                            }
+
                             override fun onDisconnected(controller: MediaController) {
                                 if (_player.value !== controller) return
                                 Log.w(TAG, "Lost the connection to playback; reconnecting")
                                 _player.value = null
+                                _sleepTimer.value = SleepTimer.OFF
                                 controller.release()
                                 connecting = false
                                 connect()
                             }
                         })
                         .buildAsync().await()
+                    _sleepTimer.value = SleepTimer.from(controller.sessionExtras)
                     if (controller.mediaItemCount == 0) {
                         controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY)
                     }
@@ -83,6 +92,9 @@ class PlayerConnection @Inject constructor(
 
     /** Plays New's unplayed episodes. */
     fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)
+
+    /** Stops in [minutes], at the end of the episode ([SleepArgs.END_OF_EPISODE]), or turns the timer off ([SleepArgs.OFF]). */
+    fun setSleepTimer(minutes: Int) = send(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY), SleepArgs.bundle(minutes))
 
     private fun send(command: SessionCommand, args: Bundle) {
         connect()

@@ -1,6 +1,5 @@
 package com.gregmking.earnest.feature.episode
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +63,7 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.EpisodeMeta
 import com.gregmking.earnest.feature.episodes.sectionHeader
+import com.gregmking.earnest.feature.episodes.shareIntent
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -230,12 +230,3 @@ fun EpisodeScreen(
         }
     }
 }
-
-private fun shareIntent(e: EpisodeWithShow): Intent = Intent.createChooser(
-    Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, e.episode.title)
-        putExtra(Intent.EXTRA_TEXT, "${e.episode.title} (${e.showTitle})\n${e.episode.link ?: e.episode.audioUrl}")
-    },
-    null,
-)

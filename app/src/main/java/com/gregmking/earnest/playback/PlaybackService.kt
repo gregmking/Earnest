@@ -74,6 +74,9 @@ class PlaybackService : MediaSessionService() {
     /** Marked played for being near its end; going back from there puts it in progress again. */
     private var nearEndId: Long? = null
     private var playedNearEnd = true
+
+    private var sleepTimer = SleepTimer.OFF
+    private var sleeping: Job? = null
     private var ticking: Job? = null
 
     override fun onCreate() {
@@ -229,7 +232,75 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** Starts the timer for [minutes], until the episode ends ([SleepArgs.END_OF_EPISODE]), or turns it off. */
+    private fun setSleepTimer(minutes: Int) {
+        sleeping?.cancel()
+        sleeping = null
+        player.pauseAtEndOfMediaItems = minutes == SleepArgs.END_OF_EPISODE
+        sleepTimer = when {
+            minutes == SleepArgs.END_OF_EPISODE -> SleepTimer(endOfEpisode = true)
+            minutes > 0 -> SleepTimer(endsAt = System.currentTimeMillis() + minutes * 60_000L)
+            else -> SleepTimer.OFF
+        }
+        if (sleepTimer.endsAt > 0) sleeping = scope.launch {
+            // Checks the clock rather than trusting one long delay, which stops while the phone sleeps.
+            while (true) {
+                val left = sleepTimer.endsAt - System.currentTimeMillis()
+                if (left <= 0) break
+                delay(left.coerceAtMost(30_000))
+            }
+            // Fade out over a few seconds rather than cut off mid-sentence.
+            val volume = player.volume
+            try {
+                if (player.isPlaying) {
+                    for (step in 1..FADE_STEPS) {
+                        player.volume = volume * (1f - step.toFloat() / FADE_STEPS)
+                        delay(FADE_MS / FADE_STEPS)
+                    }
+                }
+                player.pause()
+            } finally {
+                // Also when the timer is cancelled or changed mid-fade: never leave it near silent.
+                player.volume = volume
+            }
+            sleeping = null
+            sleepTimer = SleepTimer.OFF
+            publishSleepTimer()
+        }
+        publishSleepTimer()
+    }
+
+    private fun publishSleepTimer() {
+        session?.setSessionExtras(sleepTimer.toBundle())
+    }
+
+    /** The current episode played out: it's marked played, and leaves the player if it was the last. */
+    private fun finishCurrent(then: () -> Unit) {
+        currentId?.let { id -> scope.launch { repository.finish(id) } }
+        currentId = null
+        lastPositionMs = 0
+        then()
+    }
+
+    private fun unload() {
+        player.clearMediaItems()
+        scope.launch { settings.setLastEpisodeId(null) }
+    }
+
     private val listener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepTimer.endOfEpisode) {
+                // The timer stopped it at the end of the episode: the next one waits, paused.
+                setSleepTimer(SleepArgs.OFF)
+                finishCurrent { if (player.hasNextMediaItem()) player.seekToNextMediaItem() else unload() }
+            } else if (playWhenReady) {
+                // Played on after being marked played: you're listening to it again.
+                val id = currentId ?: return
+                val at = player.currentPosition
+                scope.launch { if (repository.isPlayed(id)) repository.startAgain(id, at) }
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val previous = currentId
             if (previous != null && previous != mediaItem?.episodeId) {
@@ -263,11 +334,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 Player.STATE_ENDED -> {
                     // The last episode in the player ended: mark it played and unload it.
-                    currentId?.let { id -> scope.launch { repository.finish(id) } }
-                    currentId = null
-                    lastPositionMs = 0
-                    player.clearMediaItems()
-                    scope.launch { settings.setLastEpisodeId(null) }
+                    finishCurrent(::unload)
                 }
                 Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
             }
@@ -306,6 +373,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY))
                 .add(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY))
                 .add(SessionCommand(Commands.RESTORE, Bundle.EMPTY))
+                .add(SessionCommand(Commands.SET_SLEEP_TIMER, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -326,6 +394,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 Commands.PLAY_NEW -> play(repository.newQueue(), null)
                 Commands.RESTORE -> restore()
+                Commands.SET_SLEEP_TIMER -> setSleepTimer(SleepArgs.minutes(args))
                 else -> return@future SessionResult(SessionError.ERROR_NOT_SUPPORTED)
             }
             SessionResult(SessionResult.RESULT_SUCCESS)
@@ -354,6 +423,8 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val TAG = "PlaybackService"
+        const val FADE_MS = 4_000L
+        const val FADE_STEPS = 40
         val SPEECH: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)

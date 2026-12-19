@@ -58,6 +58,18 @@
     <string name="settings_playback">Playback</string>
     <string name="close_player">Close player</string>
     <string name="now_playing">Now playing</string>
+    <string name="speed_button">Playback speed, <xliff:g id="speed" example="1.5">%1$s</xliff:g> times</string>
+    <string name="playing_from_new">Playing from New</string>
+    <string name="go_to_show">Go to show</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer_summary">Pause playback after a while</string>
+    <!-- Sleep timer: time left before playback stops, as minutes:seconds. -->
+    <string name="sleep_stops_in">Stops in <xliff:g id="time" example="14:59">%1$s</xliff:g></string>
+    <string name="sleep_after_this_episode">Stops after this episode</string>
+    <string name="one_hour">1 hour</string>
+    <string name="end_of_episode">End of episode</string>
+    <string name="turn_off_timer">Turn off timer</string>
+    <string name="position_of_duration"><xliff:g id="position" example="12:08">%1$s</xliff:g> of <xliff:g id="duration" example="52:16">%2$s</xliff:g></string>
     <string name="playback_failed">Couldn\'t play this episode. Check your connection and try again.</string>
     <string name="chapters">Chapters</string>
     <string name="show_notes">Show notes</string>
@@ -155,6 +167,10 @@
     <string name="output_headphones">Headphones</string>
     <string name="output_bluetooth">Bluetooth</string>
     <string name="output_speaker">Speaker</string>
+    <plurals name="minutes">
+        <item quantity="one"><xliff:g id="minutes" example="1">%1$d</xliff:g> minute</item>
+        <item quantity="other"><xliff:g id="minutes" example="15">%1$d</xliff:g> minutes</item>
+    </plurals>
     <plurals name="seconds">
         <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> second</item>
         <item quantity="other"><xliff:g id="count" example="10">%1$d</xliff:g> seconds</item>

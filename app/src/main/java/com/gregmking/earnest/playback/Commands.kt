@@ -16,6 +16,9 @@ object Commands {
 
     /** Put the last episode back, paused where you left it, if nothing is loaded. */
     const val RESTORE = "com.gregmking.earnest.RESTORE"
+
+    /** Stop after a while, at the end of the episode, or not at all ([SleepArgs]). */
+    const val SET_SLEEP_TIMER = "com.gregmking.earnest.SET_SLEEP_TIMER"
 }
 
 object Args {
