@@ -1,0 +1,1 @@
+Video podcasts over RSS with inline Audio/Video switching and fullscreen playback, plus episode and chapter artwork with smooth Now Playing transitions. Synced transcripts (from feeds or on-device), local ad-break skipping, Up next queue, sleep timer, custom skip intervals, Android Auto, home screen widget, a redesigned app icon, and Refrain UI parity.

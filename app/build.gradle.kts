@@ -29,7 +29,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         // Bump versionName for each release; versionCode follows it (1.2.3 -> 10203), so an
         // update always installs over the previous one.
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         // A suffix ("1.0.1-beta") is ignored; each part must stay under 100 so codes never collide.
         versionCode = versionName!!.substringBefore('-').split(".").map(String::toInt).let { (a, b, c) ->
             require(b < 100 && c < 100) { "versionName parts after the first must be under 100: $versionName" }
