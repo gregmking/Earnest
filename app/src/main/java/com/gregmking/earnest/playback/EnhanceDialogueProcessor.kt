@@ -58,10 +58,13 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
     private var envelope = 0f
     private var wetMix = 0f
     private var mixStep = 0f
+    private var gain = 1f
+    private var framesUntilGain = 0
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        // Anything else passes by untouched (inactive) rather than failing playback.
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
+            return AudioFormat.NOT_SET
         }
         channels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate
@@ -114,6 +117,8 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
         eqY1 = FloatArray(channels)
         eqY2 = FloatArray(channels)
         envelope = 0f
+        gain = 1f
+        framesUntilGain = 0
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
@@ -141,13 +146,10 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
             return
         }
 
+        // Coming back on after a while off: the filters' memory is stale, so start them clean.
+        if (wetMix <= 0f) resetFilterState()
+
         val chCount = channels
-        if (chCount <= 0) {
-            val out = replaceOutputBuffer(remaining)
-            out.put(inputBuffer)
-            out.flip()
-            return
-        }
 
         val frameBytes = chCount * 2
         val frameCount = remaining / frameBytes
@@ -191,7 +193,11 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
             val coeff = if (frameRms > envelope) attackCoeff else releaseCoeff
             envelope = coeff * envelope + (1f - coeff) * frameRms
 
-            val gain = computeGain(envelope)
+            // The gain curve (a log and a power) moves slowly, so it's worked out every few frames.
+            if (framesUntilGain-- <= 0) {
+                gain = computeGain(envelope)
+                framesUntilGain = GAIN_INTERVAL_FRAMES - 1
+            }
             val mix = wetMix
             val dryWeight = 1f - mix
 
@@ -256,5 +262,8 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
 
         const val LIMIT_KNEE = 0.85f
         const val LIMIT_CEILING = 0.97f
+
+        /** About 0.3 ms at 48 kHz: far quicker than the 10 ms attack. */
+        const val GAIN_INTERVAL_FRAMES = 16
     }
 }

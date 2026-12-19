@@ -9,6 +9,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -28,23 +29,17 @@ class AudioCleanup @Inject constructor(
         scope.launch(Dispatchers.IO) {
             downloads.reconcile()
         }
+        // Room reports every change to episodes (a saved position every few seconds while playing),
+        // so only a change in what's eligible does any work.
         scope.launch(Dispatchers.IO) {
-            episodes.playedTransientAudioUrls().collect { urls ->
+            episodes.playedTransientAudioUrls().distinctUntilChanged().collect { urls ->
                 if (!audio.hasCopies()) return@collect
-                urls.forEach { url ->
-                    if (episodes.countOtherDownloadsWithUrl(url, excludeId = -1L) == 0) {
-                        audio.copyOf(url)?.delete()
-                    }
-                }
+                urls.forEach { url -> audio.copyOf(url)?.delete() }
             }
         }
         scope.launch(Dispatchers.IO) {
-            combine(episodes.playedAutoRemovableDownloads(), settings.removePlayedDownloads, ::Pair).collect { (list, remove) ->
-                if (!remove || list.isEmpty()) return@collect
-                for (ep in list) {
-                    downloads.remove(ep.id)
-                }
-            }
+            combine(episodes.playedAutoRemovableDownloads().distinctUntilChanged(), settings.removePlayedDownloads, ::Pair)
+                .collect { (ids, remove) -> if (remove) ids.forEach { downloads.remove(it) } }
         }
     }
 }

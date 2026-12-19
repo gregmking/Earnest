@@ -36,6 +36,7 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.episode.EpisodeScreen
 import com.gregmking.earnest.feature.episode.EpisodeViewModel
@@ -44,7 +45,9 @@ import com.gregmking.earnest.feature.player.PlayerActions
 import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.show.ShowViewModel
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.EpisodeAudio
 import java.io.File
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -122,7 +125,8 @@ class PagesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = androidx.compose.runtime.remember {
             val settings = SettingsRepository(PreferenceDataStoreFactory.create { File(context.cacheDir, "pages-show-${System.nanoTime()}.preferences_pb") })
-            ShowViewModel(show, repository, settings)
+            val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, MainScope())
+            ShowViewModel(show, repository, settings, downloads)
         }
         ShowScreen(show, PaddingValues(), onBack = {}, onOpenEpisode = {}, vm = vm)
     }

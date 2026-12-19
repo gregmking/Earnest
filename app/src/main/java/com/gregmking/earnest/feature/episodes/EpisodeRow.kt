@@ -171,7 +171,7 @@ fun EpisodeRow(
                         modifier = Modifier.padding(top = 2.dp, end = 10.dp),
                     )
                     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (episode.played && !current) {
                                 EpisodeMeta(episode)
                             } else {

@@ -11,6 +11,7 @@ Everything Earnest keeps is stored in its own private app storage on your phone:
 - the shows you follow, and their episode lists
 - copies of show, episode and chapter artwork, resized for the screen
 - which episodes you've played, and where you stopped in each
+- episodes you've saved, and audio you've downloaded to listen offline
 - transcripts you've loaded or generated on your phone, along with optional cached episode audio and downloaded speech models
 - your settings
 

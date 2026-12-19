@@ -165,13 +165,24 @@ interface EpisodeDao {
     @Query("DELETE FROM episodes WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
 
-    /** Played episodes' audio addresses that were only kept transiently (not user-downloaded). */
-    @Query("SELECT audioUrl FROM episodes WHERE played = 1 AND downloadedAt IS NULL")
+    /**
+     * Played episodes' audio addresses, for letting go of copies kept for transcripts. Leaves out
+     * any address an episode still has downloaded (the same audio can be in two shows).
+     */
+    @Query(
+        """
+        SELECT DISTINCT e.audioUrl FROM episodes e WHERE e.played = 1 AND e.downloadedAt IS NULL
+            AND NOT EXISTS (SELECT 1 FROM episodes d WHERE d.downloadedAt IS NOT NULL AND d.audioUrl = e.audioUrl)
+        """,
+    )
     fun playedTransientAudioUrls(): Flow<List<String>>
 
-    /** Played downloaded episodes eligible for auto-removal (never auto-removes saved episodes). */
-    @Query("SELECT * FROM episodes WHERE played = 1 AND downloadedAt IS NOT NULL AND savedAt IS NULL")
-    fun playedAutoRemovableDownloads(): Flow<List<EpisodeEntity>>
+    /**
+     * Downloaded episodes played since they were downloaded, for Remove played downloads. Saved
+     * episodes are kept, and so is a played episode downloaded again to hear it once more.
+     */
+    @Query("SELECT id FROM episodes WHERE played = 1 AND downloadedAt IS NOT NULL AND savedAt IS NULL AND COALESCE(lastPlayedAt, 0) >= downloadedAt")
+    fun playedAutoRemovableDownloads(): Flow<List<Long>>
 
     @Query("SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.savedAt IS NOT NULL ORDER BY e.savedAt DESC, e.publishedAt DESC")
     fun savedEpisodes(): Flow<List<EpisodeWithShow>>

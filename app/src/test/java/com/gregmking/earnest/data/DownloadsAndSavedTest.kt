@@ -106,7 +106,29 @@ class DownloadsAndSavedTest {
         repo.finish(epSaved)
 
         val removable = db.episodes().playedAutoRemovableDownloads().first()
-        assertEquals(listOf(epNormal), removable.map { it.id })
+        assertEquals(listOf(epNormal), removable)
+    }
+
+    @Test fun `a played episode downloaded again is kept until it's played again`() = runBlocking {
+        val showId = insertShow(followed = true)
+        val epId = insertEpisode(showId, "g1", "Replay")
+        repo.finish(epId)
+        db.episodes().setDownloaded(epId, System.currentTimeMillis() + 1_000, 5000L, autoDownloaded = false)
+
+        assertEquals(emptyList<Long>(), db.episodes().playedAutoRemovableDownloads().first())
+    }
+
+    @Test fun `transcript copies are kept for audio another episode has downloaded`() = runBlocking {
+        val showA = insertShow(followed = true, url = "https://example.com/a.xml")
+        val showB = insertShow(followed = true, url = "https://example.com/b.xml")
+        val played = insertEpisode(showA, "same", "Played")
+        val downloaded = insertEpisode(showB, "same", "Downloaded")
+        val other = insertEpisode(showA, "other", "Other")
+        repo.finish(played)
+        repo.finish(other)
+        db.episodes().setDownloaded(downloaded, 1000L, 5000L, autoDownloaded = false)
+
+        assertEquals(listOf("https://example.com/other.mp3"), db.episodes().playedTransientAudioUrls().first())
     }
 
     private suspend fun insertShow(

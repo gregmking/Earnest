@@ -91,19 +91,6 @@ class PlayerConnection @Inject constructor(
     fun playEpisode(episodeId: Long, startMs: Long? = null) =
         send(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
 
-    /** Puts [episodeId] at the end of Up Next, or plays it if nothing is loaded. */
-    fun addToUpNext(episodeId: Long) {
-        connect()
-        scope.launch(Dispatchers.Main) {
-            val controller = _player.filterNotNull().first()
-            if (controller.mediaItemCount == 0) {
-                playEpisode(episodeId)
-            } else {
-                controller.addToUpNext(episodeId)
-            }
-        }
-    }
-
     /** Plays New's unplayed episodes. */
     fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)
 

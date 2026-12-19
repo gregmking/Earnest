@@ -321,11 +321,14 @@
     <string name="remove_download">Remove download</string>
     <string name="download_started">Downloading episode</string>
     <string name="download_removed">Download removed</string>
+    <string name="remove_download_title">Remove download?</string>
+    <string name="remove_download_message">The episode\'s audio will be deleted from this device. You can still stream it.</string>
+    <string name="remove">Remove</string>
     <string name="clear_downloads">Clear</string>
     <string name="clear_downloads_title">Remove all downloads?</string>
     <string name="clear_downloads_message">Downloaded audio files will be deleted from this device. You can still stream or re-download them anytime.</string>
     <string name="downloads_empty_title">No downloads</string>
-    <string name="downloads_empty_message">Download episodes to listen offline on flights, commutes, or anywhere without signal.</string>
+    <string name="downloads_empty_message">Download episodes to listen without a connection.</string>
     <string name="downloading_count"><xliff:g id="count" example="2">%1$s</xliff:g> downloading</string>
 
     <string name="settings_downloads">Downloads</string>
@@ -334,7 +337,7 @@
     <string name="download_wifi_only">Download on Wi-Fi only</string>
     <string name="download_wifi_only_summary">Wait for Wi-Fi before auto-downloading</string>
     <string name="remove_played_downloads">Remove played downloads</string>
-    <string name="remove_played_downloads_summary">Delete downloaded audio after you finish playing (saved episodes are kept)</string>
+    <string name="remove_played_downloads_summary">Delete an episode\'s download once it\'s played. Saved episodes are kept.</string>
     <string name="show_auto_download_on">Auto-download new episodes</string>
     <string name="show_auto_download_off">Stop auto-downloading</string>
     <string name="show_auto_download_paused">Auto-download paused after unplayed episodes</string>

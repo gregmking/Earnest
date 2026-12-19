@@ -4,12 +4,17 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.gregmking.earnest.data.db.EpisodeDao
 import com.gregmking.earnest.transcription.EpisodeAudio
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /** Downloads a single episode's audio to local storage for offline playback. */
 @HiltWorker
@@ -18,7 +23,6 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val episodes: EpisodeDao,
     private val audio: EpisodeAudio,
-    private val downloads: DownloadRepository,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -26,20 +30,15 @@ class DownloadWorker @AssistedInject constructor(
         if (episodeId <= 0L) return Result.failure()
         val auto = inputData.getBoolean(KEY_AUTO, false)
 
-        val episode = episodes.episodeNow(episodeId) ?: run {
-            downloads.markFinished(episodeId)
-            return Result.failure()
-        }
-        val existing = audio.copyOf(episode.audioUrl)
-        if (existing != null && episode.isDownloaded) {
-            downloads.markFinished(episodeId)
-            return Result.success()
-        }
+        val episode = episodes.episodeNow(episodeId) ?: return Result.failure()
+        if (episode.isDownloaded && audio.copyOf(episode.audioUrl) != null) return Result.success()
 
         return try {
-            downloads.reportProgress(episodeId, 0f)
-            val file = audio.download(episode.audioUrl) { progress ->
-                downloads.reportProgress(episodeId, progress)
+            val file = coroutineScope {
+                // WorkManager carries progress to the screens; a slow write is overtaken by the next.
+                val progress = MutableStateFlow(0f)
+                val reporter = launch { progress.collectLatest { setProgress(workDataOf(DownloadRepository.KEY_PROGRESS to it)) } }
+                audio.download(episode.audioUrl) { progress.value = it }.also { reporter.cancel() }
             }
             episodes.setDownloaded(
                 id = episodeId,
@@ -47,20 +46,12 @@ class DownloadWorker @AssistedInject constructor(
                 downloadBytes = file.length(),
                 autoDownloaded = auto,
             )
-            downloads.markFinished(episodeId)
             Result.success()
         } catch (e: CancellationException) {
-            downloads.markFinished(episodeId)
             throw e
         } catch (_: IOException) {
-            if (runAttemptCount < 3) {
-                Result.retry()
-            } else {
-                downloads.markFinished(episodeId)
-                Result.failure()
-            }
+            if (runAttemptCount < 3) Result.retry() else Result.failure()
         } catch (_: Exception) {
-            downloads.markFinished(episodeId)
             Result.failure()
         }
     }

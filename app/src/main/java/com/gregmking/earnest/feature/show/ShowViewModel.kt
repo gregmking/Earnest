@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -38,6 +39,7 @@ class ShowViewModel @AssistedInject constructor(
     @Assisted private val showId: Long,
     private val repository: PodcastRepository,
     private val settings: SettingsRepository,
+    private val downloads: DownloadRepository,
 ) : ViewModel() {
     private val oldestFirst = MutableStateFlow(false)
     private val hidePlayed = MutableStateFlow(false)
@@ -72,7 +74,8 @@ class ShowViewModel @AssistedInject constructor(
             refreshing.value = true
             refreshFailed.value = false
             try {
-                repository.refresh(showId)
+                // Episodes that arrive here would otherwise miss the background check's auto-download.
+                downloads.enqueueAutoDownloads(repository.refreshWithNewIds(showId))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

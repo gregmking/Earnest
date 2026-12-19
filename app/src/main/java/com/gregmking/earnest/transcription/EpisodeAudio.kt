@@ -6,10 +6,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,6 +31,9 @@ class EpisodeAudio @Inject constructor(
 ) {
     private val root get() = File(context.noBackupFilesDir, "audio")
 
+    /** One download per address at a time: an offline download and a transcription share the same file. */
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
     /** Where the copy of [audioUrl] is kept, whether or not it's there. Named by the address, so the player can find it. */
     fun file(audioUrl: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(audioUrl.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -39,7 +45,11 @@ class EpisodeAudio @Inject constructor(
 
     /** Downloads [audioUrl] unless it's here already. [onProgress] gets 0 to 1 when the size is known. */
     suspend fun download(audioUrl: String, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        copyOf(audioUrl)?.let { return@withContext it }
+        locks.getOrPut(audioUrl) { Mutex() }.withLock { downloadLocked(audioUrl, onProgress) }
+    }
+
+    private suspend fun downloadLocked(audioUrl: String, onProgress: (Float) -> Unit): File {
+        copyOf(audioUrl)?.let { return it }
         root.mkdirs()
         val target = file(audioUrl)
         val partial = File(root, target.name + ".part")
@@ -67,7 +77,7 @@ class EpisodeAudio @Inject constructor(
                 }
             }
             if (!partial.renameTo(target)) throw IOException("Couldn't keep the episode's audio")
-            target
+            return target
         } finally {
             partial.delete()
         }

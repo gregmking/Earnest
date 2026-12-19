@@ -10,18 +10,21 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.gregmking.earnest.data.db.EpisodeDao
 import com.gregmking.earnest.data.db.ShowDao
+import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.EpisodeAudio
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,15 +40,29 @@ class DownloadRepository @Inject constructor(
     private val shows: ShowDao,
     private val audio: EpisodeAudio,
     private val settings: SettingsRepository,
+    @param:ApplicationScope private val scope: CoroutineScope,
 ) {
-    private val _activeProgress = MutableStateFlow<Map<Long, Float>>(emptyMap())
+    private val workManager get() = WorkManager.getInstance(context)
 
-    /** Active or queued downloads, mapping episodeId to progress (0f = queued/indeterminate, 0..1f = progress). */
-    val activeProgress: StateFlow<Map<Long, Float>> = _activeProgress.asStateFlow()
+    /**
+     * Active or queued downloads, mapping episodeId to progress (0f = queued/indeterminate, 0..1f = progress).
+     * Read from WorkManager, so downloads waiting for Wi-Fi or carried over from before a restart show too.
+     * Lazy: this repository is created while the app itself is still being set up, before WorkManager can be.
+     */
+    val activeProgress: StateFlow<Map<Long, Float>> by lazy {
+        workManager.getWorkInfosByTagFlow(TAG_DOWNLOAD)
+            .map { infos ->
+                infos.asSequence()
+                    .filter { !it.state.isFinished }
+                    .mapNotNull { info -> episodeIdOf(info.tags)?.let { it to info.progress.getFloat(KEY_PROGRESS, 0f) } }
+                    .toMap()
+            }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+    }
 
     /** Queues an offline download for [episodeId]. Manual downloads work on any connection unless [wifiOnly] is set. */
     fun enqueue(episodeId: Long, auto: Boolean = false, wifiOnly: Boolean = false) {
-        _activeProgress.update { it + (episodeId to (it[episodeId] ?: 0f)) }
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -61,18 +78,21 @@ class DownloadRepository @Inject constructor(
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .addTag(TAG_DOWNLOAD)
+            .addTag(EPISODE_TAG_PREFIX + episodeId)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        // Asking by hand takes over an auto-download still waiting for Wi-Fi, but never restarts one
+        // that's already under way.
+        val underway = (activeProgress.value[episodeId] ?: 0f) > 0f
+        workManager.enqueueUniqueWork(
             workName(episodeId),
-            ExistingWorkPolicy.KEEP,
+            if (auto || underway) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
             request,
         )
     }
 
     /** Cancels a queued or in-progress download. */
     fun cancel(episodeId: Long) {
-        WorkManager.getInstance(context).cancelUniqueWork(workName(episodeId))
-        _activeProgress.update { it - episodeId }
+        workManager.cancelUniqueWork(workName(episodeId))
     }
 
     /** Removes a downloaded episode's local audio file and clears its downloaded state. */
@@ -87,8 +107,7 @@ class DownloadRepository @Inject constructor(
 
     /** Cancels active downloads and deletes every downloaded audio copy. */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        WorkManager.getInstance(context).cancelAllWorkByTag(TAG_DOWNLOAD)
-        _activeProgress.value = emptyMap()
+        workManager.cancelAllWorkByTag(TAG_DOWNLOAD)
         audio.clear()
         episodes.clearAllDownloads()
     }
@@ -130,19 +149,17 @@ class DownloadRepository @Inject constructor(
         }
     }
 
-    internal fun reportProgress(episodeId: Long, progress: Float) {
-        _activeProgress.update { it + (episodeId to progress.coerceIn(0f, 1f)) }
-    }
-
-    internal fun markFinished(episodeId: Long) {
-        _activeProgress.update { it - episodeId }
-    }
-
     companion object {
         const val TAG_DOWNLOAD = "earnest-download"
+        /** Worker progress key: 0..1 once the size is known. */
+        const val KEY_PROGRESS = "progress"
+        private const val EPISODE_TAG_PREFIX = "earnest-download-episode:"
         /** Quietly pause auto-downloading for a show after this many consecutive unplayed auto-downloads. */
         const val AUTO_PAUSE_THRESHOLD = 5
 
         fun workName(episodeId: Long) = "download-$episodeId"
+
+        private fun episodeIdOf(tags: Set<String>): Long? =
+            tags.firstNotNullOfOrNull { tag -> tag.takeIf { it.startsWith(EPISODE_TAG_PREFIX) }?.removePrefix(EPISODE_TAG_PREFIX)?.toLongOrNull() }
     }
 }

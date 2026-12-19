@@ -54,7 +54,7 @@ class PlayerViewModel @Inject constructor(
     val speed: StateFlow<Float> = settings.speed.stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
     val trimSilence: StateFlow<Boolean> = settings.trimSilence.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val enhanceDialogue: StateFlow<Boolean> = settings.enhanceDialogue.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val activeDownloads: StateFlow<Map<Long, Float>> = downloads.activeProgress
+    val activeDownloads: StateFlow<Map<Long, Float>> get() = downloads.activeProgress
 
     val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

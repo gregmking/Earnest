@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -58,20 +60,17 @@ class SettingsViewModel @Inject constructor(
     fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
     fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }
 
-    private val _diskAudio = MutableStateFlow(0L)
-    /** Space taken by downloaded and transcript audio copies, in bytes. */
-    val keptAudio: StateFlow<Long> = combine(_diskAudio, repository.downloadedBytes()) { disk, tracked ->
-        maxOf(disk, tracked)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+    /** Goes up to measure again when nothing the database tracks has changed (clearing transcript copies alone). */
+    private val remeasure = MutableStateFlow(0)
+    /** Space taken by downloaded and transcript audio copies, in bytes, measured again whenever downloads change. */
+    val keptAudio: StateFlow<Long> = combine(remeasure, repository.downloadedBytes().distinctUntilChanged()) { _, _ -> audio.size() }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     fun clearKeptAudio() {
         viewModelScope.launch(Dispatchers.IO) {
             downloads.clearAll()
-            _diskAudio.value = 0L
+            remeasure.value++
         }
-    }
-
-    init {
-        viewModelScope.launch(Dispatchers.IO) { _diskAudio.value = audio.size() }
     }
 }
