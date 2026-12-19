@@ -49,6 +49,11 @@
     <string name="next_episode">Next episode</string>
     <string name="seek">Position</string>
     <string name="speed_value"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×</string>
+    <string name="playback_speed">Playback speed</string>
+    <string name="speed_summary"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×, for every show</string>
+    <string name="reset">Reset</string>
+    <string name="slower">Slower</string>
+    <string name="faster">Faster</string>
     <string name="trim_silence">Trim silence</string>
     <string name="trim_silence_summary">Skips long pauses in speech</string>
     <string name="keep_playing">Keep playing</string>
@@ -172,6 +177,17 @@
     <string name="opml_export_failed">Couldn\'t save the file.</string>
     <string name="opml_importing">Following your shows…</string>
     <string name="check_new_episodes">Check for new episodes</string>
+    <string name="last_checked">Every 4 hours · Last checked <xliff:g id="time" example="12 minutes ago">%1$s</xliff:g></string>
+    <string name="just_now">just now</string>
+    <string name="match_cover_brightness">Match cover brightness</string>
+    <string name="match_cover_brightness_summary">Now Playing turns dark for dark covers, light for light ones</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="podcast_search">Podcast search</string>
+    <string name="podcast_search_summary">Podcast Index · Only your search words are sent</string>
+    <string name="ask_before_links">Ask before opening links</string>
+    <string name="ask_before_links_summary">Links in show notes open in your browser</string>
+    <string name="open_link_title">Open this link?</string>
+    <string name="open_link">Open</string>
     <string name="check_new_episodes_summary">Every 4 hours, when you\'re online</string>
 
     <!-- Running time -->

@@ -27,6 +27,17 @@ class SettingsViewModel @Inject constructor(private val settings: SettingsReposi
     fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipBackSeconds(seconds) } }
     fun setSkipForwardSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipForwardSeconds(seconds) } }
 
+    val speed: StateFlow<Float> = settings.speed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1f)
+    fun setSpeed(speed: Float) { viewModelScope.launch { settings.setSpeed(speed) } }
+
+    val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun setMatchCoverBrightness(on: Boolean) { viewModelScope.launch { settings.setMatchCoverBrightness(on) } }
+
+    val askBeforeLinks: StateFlow<Boolean> = settings.askBeforeLinks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    fun setAskBeforeLinks(on: Boolean) { viewModelScope.launch { settings.setAskBeforeLinks(on) } }
+
+    val lastChecked: StateFlow<Long?> = settings.lastChecked.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val playedNearEnd: StateFlow<Boolean> = settings.playedNearEnd.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     fun setPlayedNearEnd(on: Boolean) { viewModelScope.launch { settings.setPlayedNearEnd(on) } }
 

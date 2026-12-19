@@ -59,6 +59,14 @@ fun publishDate(ms: Long): String {
     }
 }
 
+/** How long ago something happened: "just now", "12 minutes ago", "yesterday". */
+@Composable
+fun timeAgo(ms: Long): String {
+    val now = System.currentTimeMillis()
+    return if (now - ms < DateUtils.MINUTE_IN_MILLIS) stringResource(R.string.just_now)
+    else DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS).toString().lowercase()
+}
+
 /** Which part of a dated list an episode falls in. */
 enum class DateGroup { Today, Yesterday, ThisWeek, Earlier }
 

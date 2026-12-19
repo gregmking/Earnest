@@ -1,18 +1,24 @@
 package com.gregmking.earnest.feature.player
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -20,7 +26,9 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -30,7 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gregmking.earnest.R
@@ -41,21 +52,44 @@ import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.feature.episodes.ChapterRow
 import kotlin.math.roundToInt
 
-private val Presets = listOf(0.8f, 1f, 1.2f, 1.5f, 2f)
+private const val MIN_SPEED = 0.5f
+private const val MAX_SPEED = 3f
+private val Presets = listOf(0.8f, 1f, 1.2f, 1.5f, 1.8f, 2f)
 
-/** Playback speed: common speeds in a connected group, a slider for anything between, and Trim silence. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Playback speed, for every show: common speeds in a connected group, a slider with Slower and
+ * Faster for anything between, and Trim silence.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpeedSheet(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onTrimSilence: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        SpeedControls(speed, trimSilence, onSpeed, onTrimSilence)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SpeedControls(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onTrimSilence: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
     var shown by remember { mutableFloatStateOf(speed) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text(
-                stringResource(R.string.speed_value, formatSpeed(shown)),
-                style = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.align(Alignment.CenterHorizontally).semantics { heading() },
-            )
+    fun set(value: Float) {
+        shown = ((value * 20).roundToInt() / 20f).coerceIn(MIN_SPEED, MAX_SPEED)
+        onSpeed(shown)
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.playback_speed), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            TextButton(onClick = { haptics.press(); set(1f) }, enabled = shown != 1f) { Text(stringResource(R.string.reset)) }
+        }
+        Text(
+            stringResource(R.string.speed_value, formatSpeed(shown)),
+            style = MaterialTheme.typography.displayLarge,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StepButton(AppIcons.Remove, R.string.slower, enabled = shown > MIN_SPEED) { haptics.tick(); set(shown - 0.1f) }
+            val label = stringResource(R.string.playback_speed)
             Slider(
                 value = shown,
                 onValueChange = {
@@ -65,40 +99,52 @@ fun SpeedSheet(speed: Float, trimSilence: Boolean, onSpeed: (Float) -> Unit, onT
                     shown = stepped
                 },
                 onValueChangeFinished = { onSpeed(shown) },
-                valueRange = 0.5f..3f,
-                modifier = Modifier.padding(top = 16.dp),
+                valueRange = MIN_SPEED..MAX_SPEED,
+                modifier = Modifier.weight(1f).semantics { contentDescription = label },
             )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-                Presets.forEachIndexed { i, preset ->
-                    ToggleButton(
-                        checked = kotlin.math.abs(shown - preset) < 0.01f,
-                        onCheckedChange = { haptics.tick(); shown = preset; onSpeed(preset) },
-                        shapes = when (i) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            Presets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Text(formatSpeed(preset), maxLines = 1)
-                    }
+            StepButton(AppIcons.Add, R.string.faster, enabled = shown < MAX_SPEED) { haptics.tick(); set(shown + 0.1f) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            Presets.forEachIndexed { i, preset ->
+                ToggleButton(
+                    checked = kotlin.math.abs(shown - preset) < 0.01f,
+                    onCheckedChange = { haptics.tick(); set(preset) },
+                    shapes = when (i) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        Presets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(formatSpeed(preset), maxLines = 1)
                 }
             }
-            SegmentedListItem(
-                onClick = { haptics.toggle(!trimSilence); onTrimSilence(!trimSilence) },
-                shapes = ListItemDefaults.segmentedShapes(0, 1),
-                colors = segmentedColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-                leadingContent = { Icon(painterResource(AppIcons.TrimSilence), contentDescription = null) },
-                supportingContent = { Text(stringResource(R.string.trim_silence_summary)) },
-                trailingContent = { Switch(checked = trimSilence, onCheckedChange = null) },
-                modifier = Modifier.padding(top = 24.dp),
-            ) {
-                Text(stringResource(R.string.trim_silence), style = MaterialTheme.typography.titleMedium)
-            }
         }
+        SegmentedListItem(
+            onClick = { haptics.toggle(!trimSilence); onTrimSilence(!trimSilence) },
+            shapes = ListItemDefaults.segmentedShapes(0, 1),
+            colors = segmentedColors(MaterialTheme.colorScheme.surfaceContainerHigh),
+            leadingContent = { Icon(painterResource(AppIcons.TrimSilence), contentDescription = null) },
+            supportingContent = { Text(stringResource(R.string.trim_silence_summary)) },
+            trailingContent = { Switch(checked = trimSilence, onCheckedChange = null) },
+            modifier = Modifier.padding(top = 24.dp),
+        ) {
+            Text(stringResource(R.string.trim_silence), style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Slower or Faster, beside the slider. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StepButton(@DrawableRes icon: Int, @StringRes label: Int, enabled: Boolean, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(painterResource(icon), contentDescription = stringResource(label))
     }
 }
 
