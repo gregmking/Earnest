@@ -3,16 +3,17 @@ package com.gregmking.earnest.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.gregmking.earnest.core.design.ThemeMode
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * App settings. Every flow here emits only when its own value changes: the store's data changes
@@ -67,6 +68,18 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         store.edit { it[TRIM_SILENCE] = on }
     }
 
+    /** How far the skip buttons go, in seconds: one of [SKIP_SECONDS]. */
+    val skipBackSeconds: Flow<Int> = store.data.map { it[SKIP_BACK] ?: DEFAULT_SKIP_BACK }.distinctUntilChanged()
+    val skipForwardSeconds: Flow<Int> = store.data.map { it[SKIP_FORWARD] ?: DEFAULT_SKIP_FORWARD }.distinctUntilChanged()
+
+    suspend fun setSkipBackSeconds(seconds: Int) {
+        store.edit { it[SKIP_BACK] = seconds }
+    }
+
+    suspend fun setSkipForwardSeconds(seconds: Int) {
+        store.edit { it[SKIP_FORWARD] = seconds }
+    }
+
     /** When an episode ends, play the next one from New. */
     val keepPlaying: Flow<Boolean> = store.data.map { it[KEEP_PLAYING] ?: true }.distinctUntilChanged()
 
@@ -81,15 +94,22 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         store.edit { if (id == null) it.remove(LAST_EPISODE) else it[LAST_EPISODE] = id }
     }
 
-    private companion object {
-        val SPEED = floatPreferencesKey("speed")
-        val TRIM_SILENCE = booleanPreferencesKey("trim_silence")
-        val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
-        val LAST_EPISODE = longPreferencesKey("last_episode")
-        val THEME = stringPreferencesKey("theme")
-        val SHOWS_SORT = stringPreferencesKey("shows_sort")
-        val SHOWS_GRID = booleanPreferencesKey("shows_grid")
-        val WELCOMED = booleanPreferencesKey("welcomed")
+    companion object {
+        /** The choices for each skip button. */
+        val SKIP_SECONDS = listOf(5, 10, 15, 30, 45, 60)
+        const val DEFAULT_SKIP_BACK = 10
+        const val DEFAULT_SKIP_FORWARD = 30
+
+        private val SKIP_BACK = intPreferencesKey("skip_back_seconds")
+        private val SKIP_FORWARD = intPreferencesKey("skip_forward_seconds")
+        private val SPEED = floatPreferencesKey("speed")
+        private val TRIM_SILENCE = booleanPreferencesKey("trim_silence")
+        private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
+        private val LAST_EPISODE = longPreferencesKey("last_episode")
+        private val THEME = stringPreferencesKey("theme")
+        private val SHOWS_SORT = stringPreferencesKey("shows_sort")
+        private val SHOWS_GRID = booleanPreferencesKey("shows_grid")
+        private val WELCOMED = booleanPreferencesKey("welcomed")
     }
 }
 

@@ -46,8 +46,6 @@
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="playing">Playing</string>
-    <string name="skip_back">Skip back 10 seconds</string>
-    <string name="skip_forward">Skip forward 30 seconds</string>
     <string name="next_episode">Next episode</string>
     <string name="seek">Position</string>
     <string name="speed_value"><xliff:g id="speed" example="1.2">%1$s</xliff:g>×</string>
@@ -55,8 +53,8 @@
     <string name="trim_silence_summary">Skips long pauses in speech</string>
     <string name="keep_playing">Keep playing</string>
     <string name="keep_playing_summary">When an episode ends, play the next one from New</string>
-    <string name="skip_buttons">Skip buttons</string>
-    <string name="skip_buttons_summary">Back 10 seconds, forward 30 seconds</string>
+    <string name="skip_back_setting">Skip back</string>
+    <string name="skip_forward_setting">Skip forward</string>
     <string name="settings_playback">Playback</string>
     <string name="close_player">Close player</string>
     <string name="now_playing">Now playing</string>
@@ -148,6 +146,23 @@
     <string name="running_time_hours"><xliff:g id="hours" example="2">%1$d</xliff:g> hr</string>
     <string name="running_time_hours_minutes"><xliff:g id="hours" example="1">%1$d</xliff:g> hr <xliff:g id="minutes" example="32">%2$d</xliff:g> min</string>
 
+    <string name="volume">Volume</string>
+    <string name="output_this_phone">This phone</string>
+    <string name="output_headphones">Headphones</string>
+    <string name="output_bluetooth">Bluetooth</string>
+    <string name="output_speaker">Speaker</string>
+    <plurals name="seconds">
+        <item quantity="one"><xliff:g id="count" example="1">%1$d</xliff:g> second</item>
+        <item quantity="other"><xliff:g id="count" example="10">%1$d</xliff:g> seconds</item>
+    </plurals>
+    <plurals name="skip_back">
+        <item quantity="one">Skip back <xliff:g id="count" example="1">%1$d</xliff:g> second</item>
+        <item quantity="other">Skip back <xliff:g id="count" example="10">%1$d</xliff:g> seconds</item>
+    </plurals>
+    <plurals name="skip_forward">
+        <item quantity="one">Skip forward <xliff:g id="count" example="1">%1$d</xliff:g> second</item>
+        <item quantity="other">Skip forward <xliff:g id="count" example="30">%1$d</xliff:g> seconds</item>
+    </plurals>
     <plurals name="episode_count">
         <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> episode</item>
         <item quantity="other"><xliff:g id="count" example="142">%1$s</xliff:g> episodes</item>

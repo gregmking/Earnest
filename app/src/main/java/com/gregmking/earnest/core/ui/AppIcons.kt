@@ -43,8 +43,9 @@ object AppIcons {
     @DrawableRes val InboxFilled = R.drawable.ic_inbox_fill
     @DrawableRes val HistoryFilled = R.drawable.ic_history_fill
     @DrawableRes val Podcasts = R.drawable.ic_podcasts
-    @DrawableRes val Replay10 = R.drawable.ic_replay_10
-    @DrawableRes val Forward30 = R.drawable.ic_forward_30
+    @DrawableRes /** Arrows without their digits: use SkipIcon, which draws the seconds. */
+    val SkipBack = R.drawable.ic_skip_back
+    @DrawableRes val SkipForward = R.drawable.ic_skip_forward
     @DrawableRes val CheckCircle = R.drawable.ic_check_circle
     @DrawableRes val CheckCircleFilled = R.drawable.ic_check_circle_fill
     @DrawableRes val Chapters = R.drawable.ic_toc
