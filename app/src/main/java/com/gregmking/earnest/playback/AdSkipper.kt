@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /** An ad that was skipped on its own, for the app's "Skipped a 1:12 ad" with Undo. */
-data class SkippedAd(val episodeId: Long, val ad: AdBreak)
+data class SkippedAd(val episodeId: Long, val ad: AdBreak, val skippedMs: Long = 0)
 
 /** Ads skipped on their own, told to the app; and ads you undid a skip of, which then play. */
 @Singleton
@@ -79,9 +79,10 @@ class AdSkipper(
         if (skips.isAllowed(id, ad)) return
         val target = maxOf(now, ad.endMs - LAND_BEFORE_END_MS)
         if (target <= now) return
+        scope.launch { settings.recordAd(target - now) }
         player.seekTo(target)
         checkedAt = target
-        skips.told(SkippedAd(id, ad))
+        skips.told(SkippedAd(id, ad, target - now))
     }
 
     private fun watch(playing: Boolean) {

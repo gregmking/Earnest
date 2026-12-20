@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -174,7 +176,20 @@ fun NowPlayingScreen(
     val adsMode by vm.adsMode.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
-    val speed by vm.speed.collectAsStateWithLifecycle()
+    var videoSize by remember(player) { mutableStateOf(player.videoSize) }
+    var active by remember(player) { mutableStateOf(player.isPlaying) }
+    var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) { videoSize = size }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { active = isPlaying }
+            override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+                speed = playbackParameters.speed
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
     val trimSilence by vm.trimSilence.collectAsStateWithLifecycle()
     val enhanceDialogue by vm.enhanceDialogue.collectAsStateWithLifecycle()
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
@@ -200,6 +215,33 @@ fun NowPlayingScreen(
             loader.enqueue(ImageRequest.Builder(preloadContext).data(url).build())
         }
     }
+    val activity = androidx.activity.compose.LocalActivity.current as? com.gregmking.earnest.MainActivity
+    val watching = isVideo && !showTranscript && covers && sheet == null
+    val ratio = if (videoSize.height > 0) videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height else 16f / 9
+    LaunchedEffect(activity, watching, active, playPause.showPlay, ratio) {
+        activity?.updatePip(watching && active, !playPause.showPlay, ratio)
+    }
+    DisposableEffect(activity) {
+        onDispose { activity?.updatePip(false, false, 16f / 9) }
+    }
+    LaunchedEffect(activity?.floating, isVideo) {
+        // There is no video to display when the queue rolls into an audio episode.
+        if (activity?.floating == true && !isVideo) activity.moveTaskToBack(true)
+    }
+    if (activity?.floating == true && isVideo) {
+        androidx.media3.ui.compose.PlayerSurface(player = player, modifier = Modifier.fillMaxSize())
+        return
+    }
+    var warn by remember(episodeId) { mutableStateOf(false) }
+    if (warn) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { warn = false },
+        title = { Text(stringResource(R.string.metered_video)) },
+        text = { Text(stringResource(R.string.metered_detail)) },
+        confirmButton = { androidx.compose.material3.TextButton({ warn = false; vm.setVideoMode(true) }) {
+            Text(stringResource(R.string.watch_video))
+        } },
+        dismissButton = { androidx.compose.material3.TextButton({ warn = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     // Keep the screen awake while watching video on Now Playing.
     KeepScreenOn(isVideo && !showTranscript && !playPause.showPlay && covers)
     // Lock PlayerSheet's vertical drag while fullscreen video is open.
@@ -219,7 +261,9 @@ fun NowPlayingScreen(
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
+            // The keyboard must not remove the transcript and its focused search field in compact mode.
+            val playerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(playerInsets), contentAlignment = Alignment.TopCenter) {
                 // Landscape on a wide window: the cover on the left, everything else beside it.
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
                 // Little height (a phone on its side, a small phone): closer together, so it all fits.
@@ -248,7 +292,7 @@ fun NowPlayingScreen(
                                 Icon(painterResource(AppIcons.Bedtime), contentDescription = stringResource(R.string.sleep_timer))
                             }
                         }
-                        MoreMenu(episode, onOpenEpisode, onOpenShow)
+                        MoreMenu(episode, { player.currentPosition }, onOpenEpisode, onOpenShow)
                     }
                 }
                 // The cover rests a little smaller while paused, and springs back on play.
@@ -256,6 +300,7 @@ fun NowPlayingScreen(
                 val transcriptView: @Composable () -> Unit = {
                     TranscriptView(
                         state = transcript,
+                        episode = episode,
                         positionMs = { progress.currentPositionMs },
                         onSeek = { player.seekTo(it); if (!player.playWhenReady) player.play() },
                         onRetry = transcriptVm::retry,
@@ -301,7 +346,9 @@ fun NowPlayingScreen(
                                 isVideo = isVideo,
                                 onSelectVideo = { video ->
                                     showTranscript = false
-                                    vm.setVideoMode(video)
+                                    val network = preloadContext.getSystemService(android.net.ConnectivityManager::class.java)
+                                    if (video && network?.isActiveNetworkMetered == true) warn = true
+                                    else vm.setVideoMode(video)
                                 },
                                 modifier = Modifier.padding(bottom = 12.dp),
                             )
@@ -464,7 +511,7 @@ fun NowPlayingScreen(
                     fallbackArtUrl = artUrl,
                 )
             }
-            Sheet.Sleep -> SleepTimerSheet(timer, onSet = vm::setSleepTimer, onDismiss = { sheet = null })
+            Sheet.Sleep -> SleepTimerSheet(timer, hasChapters = chapters.isNotEmpty(), onSet = vm::setSleepTimer, onDismiss = { sheet = null })
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}
         }
@@ -499,7 +546,7 @@ private val SHORT_HEIGHT = 680.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MoreMenu(episode: EpisodeWithShow?, onOpenEpisode: (Long) -> Unit, onOpenShow: (Long) -> Unit) {
+private fun MoreMenu(episode: EpisodeWithShow?, position: () -> Long, onOpenEpisode: (Long) -> Unit, onOpenShow: (Long) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val actions = LocalPlayerActions.current
@@ -530,6 +577,7 @@ private fun MoreMenu(episode: EpisodeWithShow?, onOpenEpisode: (Long) -> Unit, o
                     listOf(
                         MenuAction(R.string.episode_details, AppIcons.Info) { onOpenEpisode(ep.id) },
                         MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(ep.showId) },
+                        MenuAction(R.string.share_time, AppIcons.Share) { context.startActivity(shareIntent(episode, position())) },
                         MenuAction(R.string.share, AppIcons.Share) { context.startActivity(shareIntent(episode)) },
                     ),
                 ),

@@ -99,8 +99,8 @@ class DownloadRepository @Inject constructor(
     suspend fun remove(episodeId: Long) = withContext(Dispatchers.IO) {
         cancel(episodeId)
         val ep = episodes.episodeNow(episodeId)
-        if (ep != null && episodes.countOtherDownloadsWithUrl(ep.audioUrl, ep.id) == 0) {
-            audio.delete(ep.audioUrl)
+        if (ep != null && episodes.countOtherDownloadsWithUrl(ep.playbackUrl, ep.id) == 0) {
+            audio.delete(ep.playbackUrl)
         }
         episodes.setDownloaded(episodeId, downloadedAt = null, downloadBytes = null, autoDownloaded = false)
     }
@@ -130,7 +130,7 @@ class DownloadRepository @Inject constructor(
         for ((showId, episode) in incoming) {
             val show = shows.showNow(showId) ?: continue
             val enabled = show.autoDownload ?: globalAuto
-            if (!enabled || show.autoDownloadPaused) continue
+            if (!show.followed || !enabled || show.autoDownloadPaused) continue
             val unplayedAuto = episodes.unplayedAutoDownloadedCount(showId)
             if (unplayedAuto >= AUTO_PAUSE_THRESHOLD) {
                 shows.setAutoDownloadPaused(showId, true)
@@ -143,7 +143,7 @@ class DownloadRepository @Inject constructor(
     /** Reconciles DB download flags with files actually present on disk. */
     suspend fun reconcile() = withContext(Dispatchers.IO) {
         for (ep in episodes.downloadedEpisodesNow()) {
-            if (audio.copyOf(ep.audioUrl) == null) {
+            if (audio.copyOf(ep.playbackUrl) == null) {
                 episodes.setDownloaded(ep.id, downloadedAt = null, downloadBytes = null, autoDownloaded = false)
             }
         }

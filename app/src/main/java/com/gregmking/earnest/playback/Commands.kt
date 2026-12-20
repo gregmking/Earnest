@@ -58,7 +58,7 @@ private fun mediaMimeType(rawMime: String?, url: String, video: Boolean): String
 fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
     val videoUrl = episode.videoUrl?.takeIf { it.isNotBlank() }
     val playVideo = video && videoUrl != null
-    val uri = if (playVideo) videoUrl else episode.audioUrl
+    val uri = if (playVideo) videoUrl else episode.playbackUrl
     val rawMime = if (playVideo) episode.videoType else episode.audioType
     return MediaItem.Builder()
         .setMediaId(episode.id.toString())

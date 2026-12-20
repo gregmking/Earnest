@@ -1,6 +1,8 @@
 package com.gregmking.earnest.feature.search
 
 import androidx.lifecycle.ViewModel
+import com.gregmking.earnest.data.network.LoginRequired
+import com.gregmking.earnest.data.network.FeedLogin
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.NotAFeedException
 import com.gregmking.earnest.data.PodcastRepository
@@ -18,9 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -61,7 +61,41 @@ class SearchViewModel @Inject constructor(
     private val index: PodcastIndex,
     private val repository: PodcastRepository,
 ) : ViewModel() {
-    private val query = MutableStateFlow("")
+    val trending = MutableStateFlow<List<SearchResult>>(emptyList())
+    val categories = MutableStateFlow<List<String>>(emptyList())
+    val category = MutableStateFlow<String?>(null)
+    val discovering = MutableStateFlow(false)
+    val configured get() = index.configured
+    private var browse: kotlinx.coroutines.Job? = null
+
+    fun discover(selected: String? = category.value) {
+        if (!configured) return
+        browse?.cancel()
+        category.value = selected
+        trending.value = emptyList()
+        discovering.value = true
+        browse = viewModelScope.launch {
+            launch {
+                try {
+                    trending.value = index.trending(selected)
+                } catch (_: java.io.IOException) {
+                } catch (_: IllegalArgumentException) {
+                } finally {
+                    if (selected == category.value) discovering.value = false
+                }
+            }
+            if (categories.value.isEmpty()) {
+                try {
+                    categories.value = index.categories()
+                } catch (_: java.io.IOException) {
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+        }
+    }
+
+    private data class Request(val text: String, val scope: SearchScope?)
+    private val request = MutableStateFlow(Request("", null))
     private val _scope = MutableStateFlow<SearchScope?>(null)
 
     /** The kind of result to show, or null for both. */
@@ -93,9 +127,9 @@ class SearchViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            // A pause in typing starts a search; choosing what to look through does so at once.
-            val typed = query.map { it.trim() }.distinctUntilChanged().debounce { if (it.isEmpty()) 0L else 400L }
-            combine(typed, _scope) { q, scope -> q to scope }.collectLatest { (q, scope) ->
+            // Debounce the pair. Resetting the filter must never submit the previous local-only
+            // query to the directory, even when clearing and closing search in the same frame.
+            request.debounce { if (it.text.isEmpty()) 0L else 400L }.collectLatest { (q, scope) ->
                 if (q.isEmpty()) { _state.value = SearchState.Idle; return@collectLatest }
                 if (scope == SearchScope.YourEpisodes) {
                     // Only this phone is searched, so nothing is sent.
@@ -107,10 +141,11 @@ class SearchViewModel @Inject constructor(
                     return@collectLatest
                 }
                 _state.value = SearchState.Loading
-                val feedUrl = q.takeIf(::looksLikeAddress)?.let(PodcastRepository::normalizeFeedUrl)
+                val address = looksLikeAddress(q)
+                val feedUrl = if (address) PodcastRepository.normalizeFeedUrl(q) else null
                 val episodes = repository.searchEpisodes(q)
                 _state.value = try {
-                    val shows = if (feedUrl != null && !index.configured) emptyList() else index.search(q)
+                    val shows = if (address) emptyList() else index.search(q)
                     SearchState.Results(q, shows, episodes, scope = null, feedUrl).also { found = it }
                         .let { if (scope == null) it else it.copy(episodes = emptyList(), scope = scope) }
                 } catch (e: CancellationException) {
@@ -125,28 +160,39 @@ class SearchViewModel @Inject constructor(
     }
 
     fun setQuery(text: String) {
-        query.value = text
-        // The next search starts with everything again.
-        if (text.isBlank()) _scope.value = null
+        val term = text.trim()
+        if (term.isEmpty()) _scope.value = null
+        // A pasted feed should work even after searching just the local library.
+        if (looksLikeAddress(term)) _scope.value = null
+        request.value = Request(term, _scope.value)
     }
 
-    fun setScope(scope: SearchScope?) { _scope.value = scope }
+    fun setScope(scope: SearchScope?) {
+        _scope.value = scope
+        request.update { it.copy(scope = scope) }
+    }
 
     /** Opens the show's page, reading its feed first if it's new to Earnest. */
-    fun open(feedUrl: String) = withBusy(feedUrl) {
-        events.send(SearchEvent.Open(repository.openShow(feedUrl)))
+    class Prompt(val request: LoginRequired, val url: String, val follow: Boolean)
+    val prompt = MutableStateFlow<Prompt?>(null)
+
+    fun open(feedUrl: String, login: FeedLogin? = null, follow: Boolean = false) = withBusy(feedUrl, follow) {
+        val id = repository.openShow(feedUrl, login)
+        if (follow) repository.follow(id) else events.send(SearchEvent.Open(id))
     }
 
-    fun setFollowed(feedUrl: String, follow: Boolean) = withBusy(feedUrl) {
+    fun setFollowed(feedUrl: String, follow: Boolean) = withBusy(feedUrl, follow) {
         if (follow) repository.follow(feedUrl) else repository.openShow(feedUrl).let { repository.unfollow(it) }
     }
 
-    private fun withBusy(feedUrl: String, block: suspend () -> Unit) {
+    private fun withBusy(feedUrl: String, follow: Boolean, block: suspend () -> Unit) {
         if (feedUrl in _busy.value) return
         _busy.update { it + feedUrl }
         viewModelScope.launch {
             try {
                 block()
+            } catch (e: LoginRequired) {
+                prompt.value = Prompt(e, feedUrl, follow)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -158,5 +204,10 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun looksLikeAddress(q: String) =
-        q.contains("://") || q.startsWith("feed:", ignoreCase = true) || Regex("^[\\w-]+(\\.[\\w-]+)+(/\\S*)?$").matches(q)
+        "://" in q || addressPrefix.containsMatchIn(q)
+
+    private companion object {
+        // Accept a bare host with a port, query or fragment as well as the conventional /feed.
+        val addressPrefix = Regex("""(?i)^(?:(?:feed|itpc|podcast|pcast):|[^\s/:@]+(?:\.[^\s/.:?#@]+)+(?::\d+)?(?:[/?#]|$))""")
+    }
 }

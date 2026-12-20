@@ -20,6 +20,16 @@ class SettingsSnapshotTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val store by lazy { PreferenceDataStoreFactory.create(scope = scope) { files.root.resolve("settings.preferences_pb") } }
 
+    @Test fun `listening totals and ranking stay out of backed up preferences`() = runBlocking {
+        val local = PreferenceDataStoreFactory.create(scope = scope) { files.root.resolve("local.preferences_pb") }
+        val settings = SettingsRepository(store, scope, local)
+        settings.recordListening("Second", 3000, 100)
+        settings.recordListening("First", 5000, 300)
+        settings.recordAd(12000)
+        assertEquals(SettingsRepository.Listening(8000, 400, 12000, listOf("First", "Second")), settings.listening.first())
+        assertEquals(true, store.data.first().asMap().isEmpty())
+    }
+
     @After fun tearDown() = scope.cancel()
 
     @Test fun `the snapshot holds what was saved, and follows changes`() = runBlocking {

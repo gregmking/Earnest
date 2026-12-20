@@ -21,6 +21,7 @@ import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.insertUpNext
 import com.gregmking.earnest.playback.playNext
 import com.gregmking.earnest.playback.removeUpNext
+import com.gregmking.earnest.playback.removePlayedFromQueue
 import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -80,12 +81,19 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Skips the ad playing now to its end. */
-    fun skipAd(ad: AdBreak) { player.value?.seekTo(ad.endMs) }
+    fun skipAd(ad: AdBreak) {
+        val current = player.value ?: return
+        val skipped = ad.endMs - current.currentPosition
+        current.seekTo(ad.endMs)
+        viewModelScope.launch { settings.recordAd(skipped) }
+    }
 
     /** Plays the skipped ad after all, from its start, and lets it play. */
     fun undoSkip(skip: SkippedAd) {
         adSkips.allow(skip.episodeId, skip.ad)
-        player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId }?.seekTo(skip.ad.startMs)
+        val current = player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId } ?: return
+        current.seekTo(skip.ad.startMs)
+        viewModelScope.launch { settings.undoAd(skip.skippedMs) }
     }
 
     fun notAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.notAnAd(episodeId, ad) } }
@@ -145,9 +153,18 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { repository.restoreSaved(before.id, before.savedAt) }
     }
 
-    fun download(episodeId: Long) = downloads.enqueue(episodeId)
+    fun download(episodeId: Long) {
+        viewModelScope.launch { downloads.enqueue(episodeId, wifiOnly = settings.downloadOnWifiOnly.first()) }
+    }
     fun cancelDownload(episodeId: Long) = downloads.cancel(episodeId)
     fun removeDownload(episodeId: Long) { viewModelScope.launch { downloads.remove(episodeId) } }
+
+    fun markBefore(showId: Long, before: Long) {
+        viewModelScope.launch {
+            val changed = repository.markBefore(showId, before)
+            player.value?.removePlayedFromQueue(changed)
+        }
+    }
 
     /** Marks an episode played or unplayed; [onDone] gets it as it was, for [undoPlayed]. */
     fun setPlayed(episodeId: Long, played: Boolean, onDone: (EpisodeEntity) -> Unit) {

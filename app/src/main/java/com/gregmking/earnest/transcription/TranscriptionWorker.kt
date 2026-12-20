@@ -53,7 +53,7 @@ class TranscriptionWorker @AssistedInject constructor(
             report(Stage.Model, 0f)
             models.ensure(model, onProgress = { report(Stage.Model, it) }, onUnpack = { report(Stage.Unpack, 0f) })
             report(Stage.Audio, 0f)
-            val file = audio.download(episode.audioUrl) { report(Stage.Audio, it) }
+            val file = audio.copyOf(episode.playbackUrl) ?: audio.download(episode.audioUrl) { report(Stage.Audio, it) }
             report(Stage.Transcribe, 0f)
             transcribe(file, model)
             Result.success()

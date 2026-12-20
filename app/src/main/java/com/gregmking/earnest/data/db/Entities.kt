@@ -36,6 +36,10 @@ data class ShowEntity(
     val autoDownload: Boolean? = null,
     /** Quietly paused after several consecutive auto-downloaded episodes went unplayed; resets on play. */
     @ColumnInfo(defaultValue = "0") val autoDownloadPaused: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val serial: Boolean = false,
+    val speedOverride: Float? = null,
+    @ColumnInfo(defaultValue = "0") val introSeconds: Int = 0,
+    @ColumnInfo(defaultValue = "0") val outroSeconds: Int = 0,
 ) {
     val categoryList: List<String> get() = categories.lines().filter { it.isNotBlank() }
 }
@@ -91,12 +95,15 @@ data class EpisodeEntity(
     val downloadedAt: Long? = null,
     /** Size on disk of the downloaded audio file, in bytes. */
     val downloadBytes: Long? = null,
+    /** Original cache key, even if the publisher rotates signed enclosure URLs. */
+    val downloadedUrl: String? = null,
     /** True if downloaded automatically (used for smart auto-pause on inactive shows). */
     @ColumnInfo(defaultValue = "0") val autoDownloaded: Boolean = false,
 ) {
     val hasVideo: Boolean get() = !videoUrl.isNullOrBlank()
     val isSaved: Boolean get() = savedAt != null
     val isDownloaded: Boolean get() = downloadedAt != null
+    val playbackUrl: String get() = downloadedUrl ?: audioUrl
 }
 
 /**

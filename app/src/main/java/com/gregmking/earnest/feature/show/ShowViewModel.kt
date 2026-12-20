@@ -1,6 +1,8 @@
 package com.gregmking.earnest.feature.show
 
 import androidx.lifecycle.ViewModel
+import com.gregmking.earnest.data.network.LoginRequired
+import com.gregmking.earnest.data.network.FeedLogin
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.EpisodeEntity
@@ -17,6 +19,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import com.gregmking.earnest.data.serialOrder
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -30,6 +36,7 @@ data class ShowState(
     /** The newest full episode, for the Latest button. */
     val latest: EpisodeEntity?,
     val cadence: Cadence?,
+    val seasons: List<Int> = emptyList(),
     /** Effective auto-download state for this show (per-show override or global default). */
     val autoDownloadEffective: Boolean = false,
 )
@@ -41,20 +48,39 @@ class ShowViewModel @AssistedInject constructor(
     private val settings: SettingsRepository,
     private val downloads: DownloadRepository,
 ) : ViewModel() {
-    private val oldestFirst = MutableStateFlow(false)
+    val search = MutableStateFlow("")
+    val season = MutableStateFlow<Int?>(null)
+    private val oldestFirst = MutableStateFlow<Boolean?>(null)
     private val hidePlayed = MutableStateFlow(false)
 
     /** Refreshing the feed: true while it runs; [refreshFailed] if it couldn't be read. */
     val refreshing = MutableStateFlow(false)
     val refreshFailed = MutableStateFlow(false)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val matches = search.flatMapLatest { input ->
+        val term = input.trim()
+        if (term.isBlank()) flowOf(term to emptySet())
+        else repository.matchingNotes(showId, term).map { term to it.toSet() }
+    }
+
     val state: StateFlow<ShowState?> = combine(
-        repository.show(showId), repository.episodeList(showId), oldestFirst, hidePlayed, settings.autoDownload,
-    ) { show, episodes, oldest, hide, globalAuto ->
-        val shown = episodes.filter { !hide || !it.played }
+        repository.show(showId), repository.episodeList(showId), combine(oldestFirst, matches, season, ::Triple),
+        hidePlayed, settings.autoDownload,
+    ) { show, episodes, filters, hide, globalAuto ->
+        val (order, match, seasonNumber) = filters
+        val (query, notes) = match
+        val archive = if (show?.serial == true) episodes.sortedWith(serialOrder).asReversed() else episodes
+        val oldest = order ?: (show?.serial == true)
+        val shown = archive.filter {
+            (!hide || !it.played) && (seasonNumber == null || it.season == seasonNumber) &&
+                (it.title.contains(query, true) || it.id in notes)
+        }
         ShowState(
             show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size,
-            latest = episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
+            seasons = episodes.mapNotNull { it.season }.distinct().sorted(),
+            latest = if (show?.serial == true) archive.lastOrNull { !it.played && it.type != "trailer" }
+                ?: archive.lastOrNull { it.type != "trailer" } ?: archive.lastOrNull() else episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
             cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),
             autoDownloadEffective = show?.autoDownload ?: globalAuto,
         )
@@ -68,14 +94,27 @@ class ShowViewModel @AssistedInject constructor(
         }
     }
 
-    fun refresh() {
+    fun setSpeed(speed: Float?) {
+        viewModelScope.launch { repository.setSpeed(showId, speed) }
+    }
+
+    fun setSkip(intro: Boolean, seconds: Int) {
+        viewModelScope.launch { repository.setSkip(showId, intro, seconds) }
+    }
+
+    val prompt = MutableStateFlow<LoginRequired?>(null)
+    fun refresh() = refresh(null)
+
+    fun refresh(login: FeedLogin?) {
         if (refreshing.value) return
         viewModelScope.launch {
             refreshing.value = true
             refreshFailed.value = false
             try {
                 // Episodes that arrive here would otherwise miss the background check's auto-download.
-                downloads.enqueueAutoDownloads(repository.refreshWithNewIds(showId))
+                downloads.enqueueAutoDownloads(repository.refreshWithNewIds(showId, login))
+            } catch (e: LoginRequired) {
+                prompt.value = e
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -94,7 +133,7 @@ class ShowViewModel @AssistedInject constructor(
         viewModelScope.launch { repository.setNotifyNew(showId, notify) }
     }
 
-    fun setAutoDownload(enabled: Boolean) {
+    fun setAutoDownload(enabled: Boolean?) {
         viewModelScope.launch { repository.setShowAutoDownload(showId, enabled) }
     }
 

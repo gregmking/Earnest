@@ -13,6 +13,9 @@ Everything Earnest keeps is stored in its own private app storage on your phone:
 - which episodes you've played, and where you stopped in each
 - episodes you've saved, and audio you've downloaded to listen offline
 - transcripts you've loaded or generated on your phone, along with optional cached episode audio and downloaded speech models
+- up to five recent search terms, which you can clear in Search
+- listening time by show and estimates of time saved by trimming silence and skipping ads
+- private feed credentials, encrypted using Android Keystore and excluded from backups
 - your settings
 
 Only your settings (such as the theme) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Uninstalling Earnest, or clearing its storage in Android's settings, deletes everything else.
@@ -21,13 +24,15 @@ Only your settings (such as the theme) are included in Android's own backup of y
 
 A podcast player has to use the internet. Earnest connects only to:
 
-- **The shows you follow.** Earnest downloads each show's public feed from its publisher to check for new episodes, and streams audio, video, chapters, publisher transcripts and artwork from wherever the publisher hosts them. Like any website, those servers see your phone's IP address, and some publishers count downloads. Earnest sends no identifier of its own.
-- **[Podcast Index](https://podcastindex.org), when you search.** Earnest sends what you type in the search bar to find shows. Podcast Index is a free, open podcast directory. It sees your search and your IP address, under its own terms at podcastindex.org.
+- **The shows you follow.** Earnest downloads each show's feed from its publisher to check for new episodes, and streams audio, video, chapters, publisher transcripts and artwork from wherever the publisher hosts them. Like any website, those servers see your phone's IP address, and some publishers count downloads. Earnest sends no identifier of its own. If you sign in to a private feed, Earnest answers HTTPS Basic authentication challenges from that server for the same authentication realm. The publisher sees the credentials you provide.
+- **[Podcast Index](https://podcastindex.org), when you search.** Opening Search requests trending shows and categories. Selecting a category requests shows in that category. Directory searches send your search terms. Direct feed URLs and searches within a show, your episodes or a transcript stay out of directory queries. Podcast Index is a free, open podcast directory. It sees your search and your IP address, under its own terms at podcastindex.org.
 - **[GitHub](https://github.com/k2-fsa/sherpa-onnx), if you transcribe on your phone.** The first time you transcribe an episode on your device, Earnest downloads an open-source Moonshine speech model from sherpa-onnx's GitHub releases (verified by SHA-256). Transcription itself runs entirely on your phone, and no audio or transcript text is sent anywhere.
 
 All of these connections are encrypted (HTTPS) whenever the publisher supports it.
 
 Earnest doesn't send the list of shows you follow, what you listen to, or anything that identifies you to the developer or anyone else.
+
+**Sharing and exporting.** Episode links, show links and OPML files can contain private access tokens provided by publishers. Check links and recipients before sharing. Shares can also include a playback time or transcript quotation if you choose. Saved Basic authentication credentials are excluded from OPML.
 
 **Android Auto**, if you use it, reads your shows, episodes and their artwork from Earnest to show them on your car's screen. That stays between the two apps on your phone as far as Earnest is concerned; Android Auto is Google's, under Google's privacy policy.
 

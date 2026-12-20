@@ -44,7 +44,7 @@ android {
             Properties().apply { file.inputStream().use(::load) }
         }
         fun credential(property: String, env: String): String =
-            (localProps?.getProperty(property) ?: providers.environmentVariable(env).orNull).orEmpty().trim()
+            (localProps?.getProperty(property) ?: localProps?.getProperty(env) ?: providers.environmentVariable(env).orNull).orEmpty().trim()
         buildConfigField("String", "PODCAST_INDEX_KEY", "\"${credential("podcastindex.key", "PODCASTINDEX_KEY")}\"")
         buildConfigField("String", "PODCAST_INDEX_SECRET", "\"${credential("podcastindex.secret", "PODCASTINDEX_SECRET")}\"")
     }

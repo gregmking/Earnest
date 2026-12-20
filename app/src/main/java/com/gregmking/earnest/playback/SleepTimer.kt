@@ -7,11 +7,13 @@ data class SleepTimer(
     /** Wall-clock time playback stops, or 0. */
     val endsAt: Long = 0,
     val endOfEpisode: Boolean = false,
+    val endOfChapter: Boolean = false,
 ) {
-    val on: Boolean get() = endsAt > 0 || endOfEpisode
+    val on: Boolean get() = endsAt > 0 || endOfEpisode || endOfChapter
 
     /** For the session's extras, which is how the app hears about it. */
     fun toBundle() = Bundle().apply {
+        putBoolean("chapter", endOfChapter)
         putLong(SLEEP_AT, endsAt)
         putBoolean(SLEEP_END_OF_EPISODE, endOfEpisode)
     }
@@ -22,12 +24,15 @@ data class SleepTimer(
 
         val OFF = SleepTimer()
 
-        fun from(extras: Bundle) = SleepTimer(extras.getLong(SLEEP_AT), extras.getBoolean(SLEEP_END_OF_EPISODE))
+        fun from(extras: Bundle) = SleepTimer(extras.getLong(SLEEP_AT), extras.getBoolean(SLEEP_END_OF_EPISODE), extras.getBoolean("chapter"))
     }
 }
 
 /** Arguments of [Commands.SET_SLEEP_TIMER]. */
 internal object SleepArgs {
+    const val END_OF_CHAPTER = -2
+    const val EXTEND_FIVE = -5
+    const val EXTEND_FIFTEEN = -15
     const val OFF = 0
     const val END_OF_EPISODE = -1
     private const val MINUTES = "minutes"

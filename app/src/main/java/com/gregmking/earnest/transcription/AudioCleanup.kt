@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -43,18 +44,31 @@ class AudioCleanup @Inject constructor(
         }
         scope.launch(Dispatchers.IO) {
             combine(episodes.playedAutoRemovableDownloads().distinctUntilChanged(), settings.removePlayedDownloads, ::Pair)
-                .collectLatest { (ids, remove) ->
-                    if (!remove || ids.isEmpty()) return@collectLatest
-                    // A grace period, so Undo on "Marked played" (which changes the list and cancels
-                    // this wait) doesn't come back to an episode whose download is already gone.
-                    delay(PLAYED_REMOVE_GRACE_MS)
-                    // Each removal changes the list, which would cancel this block part way through.
-                    withContext(NonCancellable) { ids.forEach { downloads.remove(it) } }
+                .collectLatest { (played, remove) ->
+                    if (!remove) return@collectLatest
+                    // Derive deadlines from persisted completion times so restarts and other
+                    // completions never restart an earlier episode’s grace period.
+                    for (entry in played) {
+                        val due = entry.playedAt + PLAYED_REMOVE_GRACE_MS
+                        while (true) {
+                            val remaining = due - System.currentTimeMillis()
+                            if (remaining <= 0) break
+                            delay(remaining.coerceAtMost(3_600_000L))
+                        }
+                        if (!settings.removePlayedDownloads.first()) return@collectLatest
+                        val ep = episodes.episodeNow(entry.id) ?: continue
+                        if (ep.played && !ep.isSaved && ep.lastPlayedAt == entry.playedAt &&
+                            (ep.downloadedAt ?: Long.MAX_VALUE) <= entry.playedAt
+                        ) {
+                            // Updating Room invalidates this collector. Finish only this removal.
+                            withContext(NonCancellable) { downloads.remove(entry.id) }
+                        }
+                    }
                 }
         }
     }
 
     private companion object {
-        const val PLAYED_REMOVE_GRACE_MS = 15_000L
+        const val PLAYED_REMOVE_GRACE_MS = 24 * 60 * 60 * 1000L
     }
 }

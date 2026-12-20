@@ -131,9 +131,9 @@ class EarnestWidget : AppWidgetProvider() {
         /** Android allows a new widget preview only a few times an hour; a recent episode is enough. */
         private const val PREVIEW_EVERY_MS = 6 * 60 * 60 * 1000L
 
-        private const val PLAY_PAUSE = "com.gregmking.earnest.widget.PLAY_PAUSE"
-        private const val BACK = "com.gregmking.earnest.widget.BACK"
-        private const val FORWARD = "com.gregmking.earnest.widget.FORWARD"
+        internal const val PLAY_PAUSE = "com.gregmking.earnest.widget.PLAY_PAUSE"
+        internal const val BACK = "com.gregmking.earnest.widget.BACK"
+        internal const val FORWARD = "com.gregmking.earnest.widget.FORWARD"
         private val ACTIONS = setOf(PLAY_PAUSE, BACK, FORWARD)
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -274,7 +274,7 @@ class EarnestWidget : AppWidgetProvider() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        private fun button(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
+        internal fun button(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getBroadcast(
             context, code, Intent(context, EarnestWidget::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }

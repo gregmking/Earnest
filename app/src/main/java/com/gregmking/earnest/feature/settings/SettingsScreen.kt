@@ -286,6 +286,22 @@ fun SettingsScreen(
             )
         }
 
+        group(R.string.listening)
+        item {
+            val stats by vm.listening.collectAsStateWithLifecycle(null)
+            stats?.let { summary ->
+                androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(stringResource(R.string.listened, com.gregmking.earnest.core.ui.clockTime(summary.time)),
+                            style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.time_saved, com.gregmking.earnest.core.ui.clockTime(summary.trimmed),
+                            com.gregmking.earnest.core.ui.clockTime(summary.ads)))
+                        if (summary.top.isNotEmpty()) Text(stringResource(R.string.top_shows, summary.top.joinToString(" · ")),
+                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
         group(R.string.settings_about)
         item { SettingRow(icon = AppIcons.Info, title = stringResource(R.string.version), subtitle = BuildConfig.VERSION_NAME, index = 0, count = 4, onClick = null) }
         item {

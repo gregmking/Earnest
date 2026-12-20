@@ -54,6 +54,20 @@ fun Player.insertUpNext(episodeId: Long, at: Int) {
 /** An episode by id alone: the service fills in the address and details. */
 private fun bareItem(episodeId: Long) = MediaItem.Builder().setMediaId(episodeId.toString()).build()
 
+/** Bulk marks should have the same effect as individual marks. Keep the loaded item and
+ * remove contiguous runs in reverse so indices stay valid and long serials use few commands. */
+internal fun Player.removePlayedFromQueue(ids: Set<Long>) {
+    if (ids.isEmpty() || mediaItemCount == 0) return
+    val first = currentMediaItemIndex + 1
+    var end = mediaItemCount
+    while (end > first) {
+        var start = end
+        while (start > first && getMediaItemAt(start - 1).episodeId in ids) start--
+        if (start < end) removeMediaItems(start, end)
+        end = start - 1
+    }
+}
+
 fun Player.clearUpNext() {
     if (currentMediaItemIndex + 1 < mediaItemCount) removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
 }

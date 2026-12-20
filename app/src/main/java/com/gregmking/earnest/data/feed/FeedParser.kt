@@ -60,6 +60,7 @@ object FeedParser {
         var fallbackImage: String? = null
         var link: String? = null
         var newFeedUrl: String? = null
+        var serial = false
         val categories = mutableListOf<String>()
         val episodes = mutableListOf<FeedEpisode>()
         val depth = p.depth
@@ -73,6 +74,7 @@ object FeedParser {
                 ns.isEmpty() && p.name == "description" -> description = text(p)
                 ns.isEmpty() && p.name == "link" -> link = text(p)
                 ns.isEmpty() && p.name == "image" -> rssImage = readRssImage(p)
+                ns == ITUNES && p.name == "type" -> serial = text(p).equals("serial", ignoreCase = true)
                 ns == ITUNES && p.name == "author" -> author = text(p)
                 ns == ITUNES && p.name == "summary" -> summary = text(p)
                 ns == ITUNES && p.name == "image" -> { itunesImage = p.attr("href") ?: itunesImage; skip(p) }
@@ -93,6 +95,7 @@ object FeedParser {
             imageUrl = (itunesImage ?: rssImage ?: fallbackImage).orBlankNull(),
             link = link.orBlankNull(),
             categories = categories,
+            serial = serial,
             newFeedUrl = newFeedUrl.orBlankNull(),
             episodes = episodes,
         )

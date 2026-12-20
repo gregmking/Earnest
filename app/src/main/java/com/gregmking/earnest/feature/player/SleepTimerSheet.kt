@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun sleepStatus(timer: SleepTimer): String? {
     if (!timer.on) return null
+    if (timer.endOfChapter) return stringResource(R.string.chapter_end)
     if (timer.endOfEpisode) return stringResource(R.string.sleep_after_this_episode)
     val now by produceState(System.currentTimeMillis(), timer.endsAt) {
         while (true) {
@@ -58,7 +59,7 @@ internal fun sleepStatus(timer: SleepTimer): String? {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SleepTimerSheet(timer: SleepTimer, onSet: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun SleepTimerSheet(timer: SleepTimer, hasChapters: Boolean = false, onSet: (Int) -> Unit, onDismiss: () -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -67,7 +68,8 @@ internal fun SleepTimerSheet(timer: SleepTimer, onSet: (Int) -> Unit, onDismiss:
         onSet(minutes)
         scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
     }
-    val options = listOf(
+    val options = listOfNotNull(
+        if (hasChapters || timer.endOfChapter) SleepArgs.END_OF_CHAPTER to stringResource(R.string.chapter_end) else null,
         15 to pluralStringResource(R.plurals.minutes, 15, 15),
         30 to pluralStringResource(R.plurals.minutes, 30, 30),
         45 to pluralStringResource(R.plurals.minutes, 45, 45),
@@ -91,8 +93,15 @@ internal fun SleepTimerSheet(timer: SleepTimer, onSet: (Int) -> Unit, onDismiss:
                 color = if (timer.on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
             )
+            if (timer.endsAt > 0L) {
+                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    for (extra in listOf(SleepArgs.EXTEND_FIVE, SleepArgs.EXTEND_FIFTEEN)) {
+                        androidx.compose.material3.AssistChip({ onSet(extra) }, { Text(stringResource(R.string.extend_timer, -extra)) })
+                    }
+                }
+            }
             options.forEachIndexed { i, (minutes, label) ->
-                val isSelected = minutes == SleepArgs.END_OF_EPISODE && timer.endOfEpisode
+                val isSelected = minutes == SleepArgs.END_OF_CHAPTER && timer.endOfChapter || minutes == SleepArgs.END_OF_EPISODE && timer.endOfEpisode
                 SheetRow(
                     label = label,
                     index = i,

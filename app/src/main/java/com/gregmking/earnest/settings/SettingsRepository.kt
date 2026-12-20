@@ -32,7 +32,38 @@ import kotlinx.coroutines.flow.stateIn
 class SettingsRepository @Inject constructor(
     private val store: DataStore<Preferences>,
     @param:ApplicationScope scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    @param:javax.inject.Named("local") private val local: DataStore<Preferences> = store,
 ) {
+
+    data class Listening(val time: Long, val trimmed: Long, val ads: Long, val top: List<String>)
+
+    private val timeKey = longPreferencesKey("listened")
+    private val trimKey = longPreferencesKey("trimmed")
+    private val adsKey = longPreferencesKey("ad_time")
+    val listening = local.data.map { prefs ->
+        val top = prefs.asMap().entries.filter { it.key.name.startsWith("listened:") }
+            .sortedByDescending { it.value as Long }.take(3).map { it.key.name.substringAfter(':') }
+        Listening(prefs[timeKey] ?: 0, prefs[trimKey] ?: 0, prefs[adsKey] ?: 0, top)
+    }.distinctUntilChanged()
+
+    suspend fun recordListening(show: String, elapsed: Long, trimmed: Long) {
+        local.edit {
+            it[timeKey] = (it[timeKey] ?: 0) + elapsed
+            it[trimKey] = (it[trimKey] ?: 0) + trimmed
+            if (show.isNotBlank()) {
+                val key = longPreferencesKey("listened:$show")
+                it[key] = (it[key] ?: 0) + elapsed
+            }
+        }
+    }
+
+    suspend fun undoAd(ms: Long) {
+        if (ms > 0) local.edit { it[adsKey] = ((it[adsKey] ?: 0) - ms).coerceAtLeast(0) }
+    }
+
+    suspend fun recordAd(ms: Long) {
+        if (ms > 0) local.edit { it[adsKey] = (it[adsKey] ?: 0) + ms }
+    }
 
     /**
      * Everything Settings shows, read once when the app starts and kept up to date, so the screen

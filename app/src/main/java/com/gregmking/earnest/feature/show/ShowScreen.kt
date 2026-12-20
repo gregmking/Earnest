@@ -1,5 +1,12 @@
 package com.gregmking.earnest.feature.show
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -104,6 +111,13 @@ fun ShowScreen(
     vm: ShowViewModel = hiltViewModel<ShowViewModel, ShowViewModel.Factory>(key = "show-$showId") { it.create(showId) },
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val prompt by vm.prompt.collectAsStateWithLifecycle()
+    prompt?.let { request ->
+        com.gregmking.earnest.feature.search.FeedLoginDialog(request, { vm.prompt.value = null }) {
+            vm.prompt.value = null
+            vm.refresh(it)
+        }
+    }
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val refreshFailed by vm.refreshFailed.collectAsStateWithLifecycle()
     val show = state?.show
@@ -113,6 +127,21 @@ fun ShowScreen(
     val titleInBar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
     val layoutDirection = LocalLayoutDirection.current
     val page = MaterialTheme.colorScheme.page
+    val playerActions = LocalPlayerActions.current
+    var mark by remember { mutableStateOf<Long?>(null) }
+    var preferences by remember { mutableStateOf(false) }
+    val search by vm.search.collectAsStateWithLifecycle()
+    val season by vm.season.collectAsStateWithLifecycle()
+    mark?.let { before ->
+        val all = before == Long.MAX_VALUE
+        AlertDialog(
+            onDismissRequest = { mark = null },
+            title = { Text(stringResource(if (all) R.string.mark_show else R.string.mark_older)) },
+            text = { Text(stringResource(if (all) R.string.confirm_show else R.string.confirm_older)) },
+            confirmButton = { TextButton({ playerActions.markBefore(showId, before); mark = null }) { Text(stringResource(R.string.mark_played)) } },
+            dismissButton = { TextButton({ mark = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     var menuOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -158,31 +187,71 @@ fun ShowScreen(
             },
             actions = {
                 if (show != null) {
+                    val notifyChange: (Boolean) -> Unit = { enable ->
+                        if (!enable) {
+                            haptics.toggle(false)
+                            vm.setNotifyNew(false)
+                            scope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                snackbar.showSnackbar(resources.getString(R.string.notifications_disabled, show.title), duration = SnackbarDuration.Short)
+                            }
+                        } else {
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                haptics.toggle(true)
+                                vm.setNotifyNew(true)
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar(resources.getString(R.string.notifications_enabled, show.title), duration = SnackbarDuration.Short)
+                                }
+                            } else {
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    }
+                    if (preferences) {
+                        ModalBottomSheet(onDismissRequest = { preferences = false },
+                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                            Column(
+                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(stringResource(R.string.show_prefs), style = MaterialTheme.typography.titleLarge)
+                                if (show.followed) {
+                                    FilterChip(show.notifyNew, { notifyChange(!show.notifyNew) }, { Text(stringResource(R.string.notifications_off)) })
+                                    val auto = state?.autoDownloadEffective == true && !show.autoDownloadPaused
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(auto, { vm.setAutoDownload(!auto) }, { Text(stringResource(R.string.auto_download)) })
+                                        if (show.autoDownload != null) {
+                                            TextButton({ vm.setAutoDownload(null) }) { Text(stringResource(R.string.use_default)) }
+                                        }
+                                    }
+                                }
+                                Text(stringResource(R.string.playback_speed))
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(null, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { speed ->
+                                        FilterChip(show.speedOverride == speed, {
+                                            vm.setSpeed(speed)
+                                        }, { Text(speed?.let { "$it×" } ?: stringResource(R.string.use_default)) })
+                                    }
+                                }
+                                for (intro in listOf(true, false)) {
+                                    Text(stringResource(if (intro) R.string.intro_length else R.string.outro_length))
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(0, 10, 15, 30, 45, 60, 90, 120).forEach { seconds ->
+                                            FilterChip((if (intro) show.introSeconds else show.outroSeconds) == seconds, {
+                                                vm.setSkip(intro, seconds)
+                                            }, { Text(seconds.toString()) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (show.followed) {
                         IconToggleButton(
                             checked = show.notifyNew,
-                            onCheckedChange = { enable ->
-                                if (!enable) {
-                                    haptics.toggle(false)
-                                    vm.setNotifyNew(false)
-                                    scope.launch {
-                                        snackbar.currentSnackbarData?.dismiss()
-                                        snackbar.showSnackbar(resources.getString(R.string.notifications_disabled, show.title), duration = SnackbarDuration.Short)
-                                    }
-                                } else {
-                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        haptics.toggle(true)
-                                        vm.setNotifyNew(true)
-                                        scope.launch {
-                                            snackbar.currentSnackbarData?.dismiss()
-                                            snackbar.showSnackbar(resources.getString(R.string.notifications_enabled, show.title), duration = SnackbarDuration.Short)
-                                        }
-                                    } else {
-                                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                }
-                            },
+                            onCheckedChange = notifyChange,
                             shapes = IconButtonDefaults.toggleableShapes(),
                         ) {
                             Icon(
@@ -205,6 +274,8 @@ fun ShowScreen(
                             onDismissRequest = { menuOpen = false },
                             groups = listOf(
                                 listOfNotNull(
+                                    MenuAction(R.string.show_prefs, AppIcons.Settings) { preferences = true },
+                                    MenuAction(R.string.mark_show, AppIcons.CheckCircle) { mark = Long.MAX_VALUE },
                                     MenuAction(R.string.refresh, AppIcons.Sync) { vm.refresh() },
                                     MenuAction(
                                         if (autoOn) R.string.show_auto_download_off else R.string.show_auto_download_on,
@@ -258,6 +329,21 @@ fun ShowScreen(
                     item(key = "episodes-header", contentType = "episodes-header") {
                         EpisodesHeader(current.oldestFirst, current.hidePlayed, vm::setOldestFirst, vm::setHidePlayed)
                     }
+                    item("archive-search") {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            OutlinedTextField(search, { vm.search.value = it }, Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.show_search)) }, singleLine = true)
+                            if (current.seasons.isNotEmpty() || season != null) {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(season == null, { vm.season.value = null }, { Text(stringResource(R.string.all_seasons)) })
+                                    current.seasons.forEach { n ->
+                                        FilterChip(season == n, { vm.season.value = n }, { Text(stringResource(R.string.season_label, n)) })
+                                    }
+                                }
+                            }
+                            if (current.episodes.isEmpty()) Text(stringResource(R.string.no_matches), Modifier.padding(12.dp))
+                        }
+                    }
                     itemsIndexed(current.episodes, key = { _, e -> e.id }, contentType = { _, _ -> "episode" }) { i, episode ->
                         EpisodeRow(
                             EpisodeWithShow(episode, current.show.title, current.show.imageUrl),
@@ -266,6 +352,7 @@ fun ShowScreen(
                             stack = stack,
                             onClick = { onOpenEpisode(episode.id) },
                             showsShow = false,
+                            onMarkOlder = { mark = episode.publishedAt },
                             showsArtwork = hasEpisodeArt,
                             modifier = Modifier.animateItem(),
                         )
@@ -313,7 +400,7 @@ private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Un
             val current = nowPlaying.isCurrent(episode.id)
             ConnectedButton(
                 icon = if (current && nowPlaying.playing) AppIcons.PauseFilled else AppIcons.PlayArrowFilled,
-                label = stringResource(R.string.latest),
+                label = stringResource(if (show.serial) R.string.serial_play else R.string.latest),
                 onClick = { if (current) actions.togglePause() else actions.play(episode.id, null) },
             )
         }

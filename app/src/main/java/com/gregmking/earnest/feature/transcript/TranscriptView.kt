@@ -4,7 +4,9 @@ import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.OutlinedTextField
+import com.gregmking.earnest.feature.episodes.shareIntent
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +69,8 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
 import com.gregmking.earnest.core.ui.clockTime
+import com.gregmking.earnest.core.ui.highlight
+import com.gregmking.earnest.core.ui.queryWords
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
@@ -95,6 +99,7 @@ fun TranscriptView(
     clearTop: Dp = 0.dp,
     /** Ad breaks: their lines are marked, so you can see what Skip ad would skip. */
     ads: List<AdBreak> = emptyList(),
+    episode: com.gregmking.earnest.data.db.EpisodeWithShow? = null,
 ) {
     when (state) {
         TranscriptState.Loading -> Centered(modifier) { Message(loading = true) }
@@ -110,9 +115,43 @@ fun TranscriptView(
             val t = state.transcript
             // Still being transcribed: how far along, above the lines so far rather than over them.
             state.running?.let { Progress(it, onStop, Modifier.padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
-            val clear = if (state.running == null) clearTop else 0.dp
-            if (t.transcript.timed) TimedLines(t.lines, t.transcript, positionMs, onSeek, clear, Modifier.weight(1f).fillMaxWidth(), ads)
-            else PlainLines(t.lines, t.transcript, clear, Modifier.weight(1f).fillMaxWidth())
+            val context = LocalContext.current
+            var query by remember(t.transcript.episodeId) { mutableStateOf("") }
+            var quote by remember(t.transcript.episodeId) { mutableStateOf<TranscriptLineEntity?>(null) }
+            val share: (TranscriptLineEntity) -> Unit = { quote = it }
+            quote?.let { line ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { quote = null },
+                    title = { Text(stringResource(R.string.share_quote)) },
+                    text = { Text(line.text, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    confirmButton = {
+                        TextButton(enabled = episode?.episode?.id == t.transcript.episodeId, onClick = {
+                            episode?.let { context.startActivity(shareIntent(it, line.startMs, line.text)) }
+                            quote = null
+                        }) { Text(stringResource(R.string.share)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            val clip = android.content.ClipData.newPlainText(null, line.text)
+                            context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                            quote = null
+                        }) { Text(stringResource(R.string.copy_quote)) }
+                    },
+                )
+            }
+            OutlinedTextField(query, { query = it },
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = if (state.running == null) clearTop else 0.dp),
+                singleLine = true, label = { Text(stringResource(R.string.transcript_search)) })
+            val lines = remember(query, t.lines) {
+                if (query.isBlank()) t.lines else t.lines.filter { it.text.contains(query.trim(), true) }
+            }
+            val words = remember(query) { queryWords(query) }
+            androidx.compose.runtime.key(query) {
+                if (lines.isEmpty()) Text(stringResource(R.string.no_matches), Modifier.padding(24.dp))
+                else if (t.transcript.timed) TimedLines(lines, t.transcript, positionMs.takeIf { query.isBlank() },
+                    onSeek, 0.dp, Modifier.weight(1f).fillMaxWidth(), ads, share, words)
+                else PlainLines(lines, t.transcript, 0.dp, Modifier.weight(1f).fillMaxWidth(), share, words)
+            }
         }
     }
 }
@@ -175,6 +214,8 @@ private fun TimedLines(
     clearTop: Dp,
     modifier: Modifier,
     ads: List<AdBreak>,
+    share: (TranscriptLineEntity) -> Unit,
+    words: List<String>,
 ) {
     val starts = remember(lines) { LongArray(lines.size) { lines[it].startMs ?: 0L } }
     fun activeAt(ms: Long?) = if (ms == null) -1 else activeIndex(starts, ms + LEAD_MS)
@@ -219,14 +260,15 @@ private fun TimedLines(
                             transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                         }
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { haptics.press(); line.startMs?.let(onSeek) }
+                        .combinedClickable(onLongClickLabel = stringResource(R.string.share_quote), onLongClick = { share(line) }) { haptics.press(); line.startMs?.let(onSeek) }
                         .padding(vertical = 8.dp),
                 ) {
                     val ad = adAt(ads, line)
                     if (ad != null && ad != lines.getOrNull(i - 1)?.let { adAt(ads, it) }) AdLabel(ad, alpha)
                     if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker, alpha)
                     val color = if (ad != null) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current
-                    Text(line.text, style = lineStyle(), color = color.copy(alpha = alpha))
+                    if (words.isNotEmpty()) line.startMs?.let { Text(clockTime(it), style = MaterialTheme.typography.labelMedium) }
+                    Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle(), color = color.copy(alpha = alpha))
                 }
             }
             item { Source(transcript, Modifier.padding(top = 24.dp)) }
@@ -235,7 +277,7 @@ private fun TimedLines(
 }
 
 @Composable
-private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier) {
+private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier, share: (TranscriptLineEntity) -> Unit, words: List<String>) {
     LazyColumn(
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = clearTop + 48.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -249,9 +291,9 @@ private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: Transcript
             )
         }
         itemsIndexed(lines, key = { _, l -> l.position }) { i, line ->
-            Column {
+            Column(Modifier.combinedClickable(onLongClick = { share(line) }, onClickLabel = stringResource(R.string.share_quote)) { share(line) }) {
                 if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker, 1f)
-                Text(line.text, style = lineStyle().copy(fontWeight = FontWeight.Medium))
+                Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle().copy(fontWeight = FontWeight.Medium))
             }
         }
         item { Source(transcript, Modifier.padding(top = 12.dp)) }

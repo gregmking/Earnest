@@ -7,6 +7,10 @@ import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.network.FeedAuth
+import com.gregmking.earnest.data.network.FeedLogin
+import com.gregmking.earnest.data.network.LoginRequired
+import com.gregmking.earnest.data.network.protectionSpace
 import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.data.feed.ChaptersJson
 import com.gregmking.earnest.data.feed.Feed
@@ -30,6 +34,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -60,8 +65,26 @@ class PodcastRepository @Inject constructor(
 
     fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
+    suspend fun markBefore(id: Long, before: Long): Set<Long> = db.withTransaction {
+        val changed = episodes.unplayedBefore(id, before).toSet()
+        if (changed.isNotEmpty()) episodes.markBefore(id, before, System.currentTimeMillis())
+        changed
+    }
+
+    suspend fun setSpeed(id: Long, speed: Float?) = shows.setSpeed(id, speed)
+
+    suspend fun setSkip(id: Long, intro: Boolean, seconds: Int) =
+        if (intro) shows.setIntro(id, seconds) else shows.setOutro(id, seconds)
+
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
+
+    fun matchingNotes(showId: Long, term: String) = episodes.matchingNotes(showId, term)
+
+    suspend fun archive(show: ShowEntity): List<EpisodeEntity> {
+        val list = episodeList(show.id).first()
+        return if (show.serial) list.sortedWith(serialOrder) else list
+    }
 
     /** A show's episodes for its page: as [episodes], but without their show notes (description is null). */
     fun episodeList(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShowList(showId)
@@ -83,20 +106,20 @@ class PodcastRepository @Inject constructor(
         val ids = if (!keepPlaying) {
             listOf(episodeId)
         } else {
-            val newIds = episodes.unplayedNewIds(newSince())
+            val start = episodes.episodeNow(episodeId)
+            val serial = start?.let { shows.showNow(it.showId) }?.takeIf { it.serial }
+            val newIds = if (serial != null) {
+                archive(serial)
+                    .filter { it.id == episodeId || (!it.played && it.type != "trailer") }.map { it.id }
+            } else episodes.unplayedNewIds(newSince())
             val at = newIds.indexOf(episodeId)
             listOf(episodeId) + if (at >= 0) newIds.drop(at + 1) else newIds.filter { it != episodeId }
         }
-        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
-        return ids.mapNotNull(byId::get)
+        return episodesNow(ids)
     }
 
     /** New's unplayed episodes, for Play all. */
-    suspend fun newQueue(): List<EpisodeWithShow> {
-        val ids = episodes.unplayedNewIds(newSince())
-        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
-        return ids.mapNotNull(byId::get)
-    }
+    suspend fun newQueue(): List<EpisodeWithShow> = episodesNow(episodes.unplayedNewIds(newSince()))
 
     suspend fun episodesNow(ids: List<Long>): List<EpisodeWithShow> {
         val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
@@ -196,10 +219,10 @@ class PodcastRepository @Inject constructor(
      * The show at [feedUrl], read from its feed the first time and stored (unfollowed) so its page
      * can show it. Returns its id. A show already known comes back at once.
      */
-    suspend fun openShow(feedUrl: String): Long {
+    suspend fun openShow(feedUrl: String, login: FeedLogin? = null): Long {
         val url = normalizeFeedUrl(feedUrl) ?: throw NotAFeedException()
         shows.byFeedUrl(url)?.let { return it.id }
-        val fetched = fetch(url, null, null) as? FetchResult.Fetched ?: throw NotAFeedException()
+        val fetched = fetch(url, null, null, login) as? FetchResult.Fetched ?: throw NotAFeedException()
         return db.withTransaction {
             // Opened twice at once: the first one stored it.
             shows.byFeedUrl(url)?.id ?: run {
@@ -268,9 +291,9 @@ class PodcastRepository @Inject constructor(
     suspend fun refresh(showId: Long): Int = refreshWithNewIds(showId).size
 
     /** Checks one show's feed for changes. Returns the IDs of newly arrived episodes. */
-    suspend fun refreshWithNewIds(showId: Long): List<Long> {
+    suspend fun refreshWithNewIds(showId: Long, login: FeedLogin? = null): List<Long> {
         val show = shows.showNow(showId) ?: return emptyList()
-        return when (val result = fetch(show.feedUrl, show.etag, show.lastModified)) {
+        return when (val result = fetch(show.feedUrl, show.etag.takeIf { login == null }, show.lastModified.takeIf { login == null }, login)) {
             FetchResult.NotModified -> {
                 // Only the time: a whole-row write of the show as read before the request would
                 // undo a follow or a setting changed while it was out.
@@ -290,6 +313,9 @@ class PodcastRepository @Inject constructor(
                         followed = current.followed,
                         followedAt = current.followedAt,
                         notifyNew = current.notifyNew,
+                        speedOverride = current.speedOverride,
+                        introSeconds = current.introSeconds,
+                        outroSeconds = current.outroSeconds,
                         autoDownload = current.autoDownload,
                         autoDownloadPaused = current.autoDownloadPaused,
                     ),
@@ -343,6 +369,7 @@ class PodcastRepository @Inject constructor(
                     positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
                     savedAt = old.savedAt, downloadedAt = old.downloadedAt,
                     downloadBytes = old.downloadBytes, autoDownloaded = old.autoDownloaded,
+                    downloadedUrl = old.playbackUrl.takeIf { old.isDownloaded },
                     // Once you've listened, the length is the player's own, which the feed's may not match.
                     durationMs = old.durationMs.takeIf { old.lastPlayedAt != null || old.positionMs > 0 } ?: fresh.durationMs,
                 )
@@ -352,7 +379,7 @@ class PodcastRepository @Inject constructor(
         val gone = (existing.keys - incoming.map { it.guid }.toSet())
             .mapNotNull { existing[it] }
             .filter { it.lastPlayedAt == null && !it.played && it.positionMs == 0L && it.savedAt == null && it.downloadedAt == null }
-        if (gone.isNotEmpty()) episodes.delete(gone.map { it.id })
+        gone.map { it.id }.chunked(900).forEach { episodes.delete(it) }
         if (changed.isNotEmpty()) episodes.update(changed)
         val ids = if (added.isNotEmpty()) episodes.insert(added) else emptyList()
 
@@ -378,8 +405,9 @@ class PodcastRepository @Inject constructor(
         class Fetched(val feed: Feed, val etag: String?, val lastModified: String?) : FetchResult
     }
 
-    private suspend fun fetch(url: String, etag: String?, lastModified: String?): FetchResult {
+    private suspend fun fetch(url: String, etag: String?, lastModified: String?, login: FeedLogin?): FetchResult {
         val request = Request.Builder().url(url)
+            .tag(FeedLogin::class.java, login)
             // The validators below already skip unchanged feeds; there's no need to keep a copy.
             .cacheControl(CacheControl.Builder().noStore().build())
             .apply {
@@ -388,6 +416,7 @@ class PodcastRepository @Inject constructor(
             }
             .build()
         return client.newCall(request).await().use { response ->
+            response.protectionSpace()?.let { throw LoginRequired(it, login != null) }
             if (response.code == 304) return@use FetchResult.NotModified
             if (!response.isSuccessful) throw IOException("Feed answered ${response.code}")
             val feed = withContext(Dispatchers.Default) {
@@ -400,6 +429,9 @@ class PodcastRepository @Inject constructor(
                     throw NotAFeedException(e)
                 }
             }
+            if (login != null && response.request.header("Authorization") == login.header) {
+                withContext(Dispatchers.IO) { (client.authenticator as? FeedAuth)?.save(login) }
+            }
             FetchResult.Fetched(feed, response.header("ETag"), response.header("Last-Modified"))
         }
     }
@@ -411,6 +443,7 @@ class PodcastRepository @Inject constructor(
         description = description,
         imageUrl = imageUrl,
         link = link,
+        serial = serial,
         categories = categories.joinToString("\n"),
         followed = false,
         followedAt = null,
@@ -452,11 +485,10 @@ class PodcastRepository @Inject constructor(
         fun normalizeFeedUrl(raw: String): String? {
             var s = raw.trim()
             if (s.isEmpty() || s.any { it.isWhitespace() }) return null
-            Regex("^(feed|pcast|itpc|podcast)://", RegexOption.IGNORE_CASE).find(s)?.let { s = "https://" + s.substring(it.range.last + 1) }
-            Regex("^feed:", RegexOption.IGNORE_CASE).find(s)?.let { s = s.substring(it.range.last + 1) }
+            s = s.replaceFirst(Regex("(?i)^(feed|pcast|itpc|podcast):(?://)?"), "")
             if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) s = "https://$s"
             val url = s.toHttpUrlOrNull() ?: return null
-            return url.takeIf { it.host.contains('.') }?.toString()
+            return url.takeIf { it.host.contains('.') && it.username.isEmpty() && it.password.isEmpty() }?.toString()
         }
     }
 }
@@ -472,3 +504,8 @@ data class RefreshSummary(
     /** Every feed failed: likely the connection, not the feeds. */
     val allFailed: Boolean get() = checked > 0 && failed == checked
 }
+
+/** Numbered serials can publish a whole season simultaneously. */
+internal val serialOrder = compareBy<EpisodeEntity>(
+    { it.season ?: Int.MAX_VALUE }, { it.number ?: Int.MAX_VALUE }, { it.publishedAt }, { it.id },
+)

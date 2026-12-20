@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -113,6 +114,7 @@ import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -127,6 +129,9 @@ fun AppShell(
     openNowPlaying: Int = 0,
     /** Opens search each time it goes up. */
     openSearch: Int = 0,
+    sharedFeed: String? = null,
+    document: android.net.Uri? = null,
+    consumed: () -> Unit = {},
     /** Opens an episode page from a new-episode notification. */
     openEpisode: Pair<Int, Long>? = null,
     welcome: WelcomeViewModel = hiltViewModel(),
@@ -217,6 +222,7 @@ fun AppShell(
                     }
                 }
             },
+            markBefore = playerVm::markBefore,
             setPlayed = { id, played ->
                 playerVm.setPlayed(id, played) { before ->
                     // The row may have just left the list, so there has to be a way back.
@@ -321,7 +327,10 @@ fun AppShell(
         playerOpen = false
         // Search opens from a tab's search bar.
         while (backStack.size > 1 && Tab.entries.none { it.route == backStack.last() }) backStack.removeAt(backStack.lastIndex)
+        welcome.done()
+        if (sharedFeed != null) searchField.setTextAndPlaceCursorAtEnd(sharedFeed)
         findShow()
+        consumed()
     }
     LaunchedEffect(openEpisode) {
         val id = openEpisode?.second ?: return@LaunchedEffect
@@ -331,7 +340,7 @@ fun AppShell(
 
     // Leaving search starts the next one afresh, unless it was to look at a result.
     LaunchedEffect(searchState) {
-        snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed && resultsUnder == 0) searchField.clearText() }
+        snapshotFlow { searchState.currentValue }.drop(1).collect { if (it == SearchBarValue.Collapsed && resultsUnder == 0) searchField.clearText() }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchState) {
@@ -501,7 +510,17 @@ fun AppShell(
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.
     val welcomed by welcome.welcomed.collectAsStateWithLifecycle()
-    val opml = rememberOpmlActions(onImported = welcome::done)
+    val imports: com.gregmking.earnest.feature.settings.OpmlViewModel = hiltViewModel()
+    val opml = rememberOpmlActions(onImported = welcome::done, vm = imports)
+    if (document != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = consumed,
+        title = { androidx.compose.material3.Text(stringResource(R.string.import_opml)) },
+        text = { androidx.compose.material3.Text(stringResource(R.string.confirm_import)) },
+        confirmButton = { androidx.compose.material3.TextButton({ imports.import(document); consumed() }) {
+            androidx.compose.material3.Text(stringResource(R.string.import_opml))
+        } },
+        dismissButton = { androidx.compose.material3.TextButton(consumed) { androidx.compose.material3.Text(stringResource(R.string.cancel)) } },
+    )
     AnimatedVisibility(visible = welcomed == false, enter = fadeIn(), exit = fadeOut(Motion.fade())) {
         BackHandler { welcome.done() }
         WelcomeScreen(

@@ -44,15 +44,36 @@ class PodcastIndex @Inject constructor(private val client: OkHttpClient) {
             .addQueryParameter("q", query)
             .addQueryParameter("max", "40")
             .build()
+        parse(request(url))
+    }
+
+    suspend fun trending(category: String?): List<SearchResult> = withContext(Dispatchers.IO) {
+        val url = "https://api.podcastindex.org/api/1.0/podcasts/trending".toHttpUrl().newBuilder()
+            .addQueryParameter("max", "20")
+            .apply { if (category != null) addQueryParameter("cat", category) }
+            .build()
+        parse(request(url))
+    }
+
+    @Serializable private class Categories(val feeds: List<Category> = emptyList())
+    @Serializable private class Category(val name: String = "")
+
+    suspend fun categories(): List<String> = withContext(Dispatchers.IO) {
+        val body = request("https://api.podcastindex.org/api/1.0/categories/list".toHttpUrl())
+        json.decodeFromString<Categories>(body).feeds.map { it.name }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+
+    private suspend fun request(url: okhttp3.HttpUrl): String {
+        if (!configured) throw SearchNotConfiguredException()
         val now = (System.currentTimeMillis() / 1000).toString()
         val request = Request.Builder().url(url)
             .header("X-Auth-Key", BuildConfig.PODCAST_INDEX_KEY)
             .header("X-Auth-Date", now)
             .header("Authorization", sha1(BuildConfig.PODCAST_INDEX_KEY + BuildConfig.PODCAST_INDEX_SECRET + now))
             .build()
-        client.newCall(request).await().use { response ->
+        return client.newCall(request).await().use { response ->
             if (!response.isSuccessful) throw IOException("Podcast Index answered ${response.code}")
-            parse(response.body.string())
+            response.body.string()
         }
     }
 
