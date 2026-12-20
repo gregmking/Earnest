@@ -1,5 +1,7 @@
 package com.gregmking.earnest.feature.player
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -91,12 +93,12 @@ internal fun SleepTimerSheet(timer: SleepTimer, hasChapters: Boolean = false, on
                 sleepStatus(timer) ?: stringResource(R.string.sleep_timer_summary),
                 style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 color = if (timer.on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 16.dp),
             )
             if (timer.endsAt > 0L) {
-                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                     for (extra in listOf(SleepArgs.EXTEND_FIVE, SleepArgs.EXTEND_FIFTEEN)) {
-                        androidx.compose.material3.AssistChip({ onSet(extra) }, { Text(stringResource(R.string.extend_timer, -extra)) })
+                        androidx.compose.material3.AssistChip({ haptics.tick(); onSet(extra) }, { Text(stringResource(R.string.extend_timer, -extra)) })
                     }
                 }
             }

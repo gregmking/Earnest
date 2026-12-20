@@ -21,6 +21,7 @@ android {
     }
 
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "com.gregmking.earnest"
         minSdk = 33
         targetSdk = 37
@@ -195,6 +196,11 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
 
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation("androidx.test:runner:1.7.0")
     testImplementation(libs.junit)
     // A plain-Java XML pull parser (the one Android itself ships), so feed parsing tests run on the JVM.
     testImplementation(libs.kxml2)

@@ -1,5 +1,9 @@
 package com.gregmking.earnest.navigation
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -459,7 +463,36 @@ fun AppShell(
                     entry<SavedRoute> { SavedScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<DownloadsRoute> { DownloadsScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
-                    entry<ShowRoute> { AskBeforeLinks(askBeforeLinks) { ShowScreen(it.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) }) } }
+                    entry<ShowRoute> { route ->
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val split = showAlongsideLibrary(maxWidth, maxHeight,
+                                currentWindowAdaptiveInfoV2().windowPosture.hingeList.any { it.isSeparating })
+                            Row(Modifier.fillMaxSize()) {
+                                if (split) {
+                                    Box(Modifier.width(360.dp)) {
+                                        ShowsTab(
+                                            padding,
+                                            onSettings = { push(SettingsRoute) },
+                                            onFindShow = ::findShow,
+                                            onOpenShow = { id ->
+                                                if (backStack.lastOrNull() == route && route.showId != id) {
+                                                    backStack[backStack.lastIndex] = ShowRoute(id)
+                                                }
+                                            },
+                                            onOpenSaved = { push(SavedRoute) },
+                                            onOpenDownloads = { push(DownloadsRoute) },
+                                        )
+                                    }
+                                    VerticalDivider()
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    AskBeforeLinks(askBeforeLinks) {
+                                        ShowScreen(route.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) })
+                                    }
+                                }
+                            }
+                        }
+                    }
                     entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }
                     entry<TranscriptRoute> { TranscriptScreen(it.episodeId, it.title, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
@@ -531,3 +564,7 @@ fun AppShell(
     }
     }
 }
+
+/** Available width excludes the navigation rail. Keep the detail pane usable when resized. */
+internal fun showAlongsideLibrary(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, separating: Boolean) =
+    width >= 736.dp && height >= 480.dp && !separating

@@ -62,7 +62,7 @@ internal enum class WidgetSize(val layout: Int, val minWidth: Float, val minHeig
     Compact(R.layout.widget_compact, 230f, 56f),
 
     /** Cover beside the controls: the size it starts at. */
-    Standard(R.layout.widget_standard, 250f, 132f),
+    Standard(R.layout.widget_standard, 288f, 132f),
 
     /** Cover above the controls. */
     Tall(R.layout.widget_tall, 210f, 210f),
@@ -238,7 +238,11 @@ class EarnestWidget : AppWidgetProvider() {
             setOnClickPendingIntent(android.R.id.background, openApp(context, nowPlaying = state.title != null))
             setOnClickPendingIntent(R.id.widget_play_pause, button(context, PLAY_PAUSE, 1))
             if (!square) skip(context, R.id.widget_forward, FORWARD, 2, R.plurals.skip_forward, state.skipForward, state, look)
-            if (size.layout == R.layout.widget_compact) setViewVisibility(R.id.widget_forward, if (size == WidgetSize.Narrow) View.GONE else View.VISIBLE)
+            if (size.layout == R.layout.widget_compact) {
+                val visibility = if (size == WidgetSize.Narrow) View.GONE else View.VISIBLE
+                setViewVisibility(R.id.widget_forward, visibility)
+                setViewVisibility(R.id.widget_art_frame, visibility)
+            }
             if (size == WidgetSize.Standard || size == WidgetSize.Tall) skip(context, R.id.widget_back, BACK, 3, R.plurals.skip_back, state.skipBack, state, look)
         }
 

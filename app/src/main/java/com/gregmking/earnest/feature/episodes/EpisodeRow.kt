@@ -1,5 +1,8 @@
 package com.gregmking.earnest.feature.episodes
 
+import com.gregmking.earnest.core.ui.icon
+import com.gregmking.earnest.core.ui.label
+import com.gregmking.earnest.data.downloads.DownloadStatus
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +63,7 @@ import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SwipeAction
 import com.gregmking.earnest.core.ui.highlight
 import com.gregmking.earnest.core.ui.publishDate
-import com.gregmking.earnest.core.ui.rememberProgressOf
+import com.gregmking.earnest.core.ui.rememberTaskOf
 import com.gregmking.earnest.core.ui.rememberStackRowShape
 import com.gregmking.earnest.core.ui.runningTime
 import com.gregmking.earnest.data.db.EpisodeEntity
@@ -96,8 +99,8 @@ fun EpisodeRow(
     val nowPlaying = LocalNowPlaying.current
     val downloads = LocalDownloads.current
     val actions = LocalPlayerActions.current
-    val downloadProgress = downloads.rememberProgressOf(episode.id)
-    val downloading = downloadProgress != null
+    val task = downloads.rememberTaskOf(episode.id)
+    val downloading = task != null && task.status != DownloadStatus.Failed
     val haptics = rememberHaptics()
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
@@ -182,7 +185,11 @@ fun EpisodeRow(
                                 // Large text needs the room for how much is left.
                                 if (!(current && nowPlaying.playing) && LocalDensity.current.fontScale < 1.5f) EpisodeProgress(episode, Modifier.width(44.dp))
                             }
-                            if (downloading) {
+                            if (task != null && task.status != DownloadStatus.Running) {
+                                Icon(painterResource(task.status.icon), stringResource(task.status.label),
+                                    tint = if (task.status == DownloadStatus.Failed) c.error else c.primary, modifier = Modifier.size(16.dp))
+                            } else if (task != null) {
+                                val downloadProgress = task.progress
                                 val downloadingLabel = stringResource(R.string.downloading)
                                 val indicator = Modifier.size(16.dp).semantics { contentDescription = downloadingLabel }
                                 if (downloadProgress > 0f) {
@@ -246,6 +253,7 @@ fun EpisodeRow(
                                             if (episode.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark,
                                         ) { haptics.toggle(!episode.isSaved); actions.setSaved(episode.id, !episode.isSaved) },
                                         when {
+                                            task?.status == DownloadStatus.Failed -> MenuAction(R.string.retry_download, AppIcons.Sync) { actions.download(episode.id) }
                                             downloading -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(episode.id) }
                                             episode.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(episode.id) }
                                             else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(episode.id) }

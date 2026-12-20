@@ -294,10 +294,12 @@ fun SettingsScreen(
                     Column(Modifier.padding(20.dp)) {
                         Text(stringResource(R.string.listened, com.gregmking.earnest.core.ui.clockTime(summary.time)),
                             style = MaterialTheme.typography.titleLarge)
-                        Text(stringResource(R.string.time_saved, com.gregmking.earnest.core.ui.clockTime(summary.trimmed),
-                            com.gregmking.earnest.core.ui.clockTime(summary.ads)))
-                        if (summary.top.isNotEmpty()) Text(stringResource(R.string.top_shows, summary.top.joinToString(" · ")),
-                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.stats_trim, com.gregmking.earnest.core.ui.clockTime(summary.trimmed)))
+                        Text(stringResource(R.string.stats_ads, com.gregmking.earnest.core.ui.clockTime(summary.ads)))
+                        if (summary.top.isNotEmpty()) {
+                            Text(stringResource(R.string.stats_top), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                            summary.top.forEach { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium) }
+                        }
                     }
                 }
             }

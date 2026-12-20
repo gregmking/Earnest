@@ -1,5 +1,8 @@
 package com.gregmking.earnest.feature.episode
 
+import com.gregmking.earnest.core.ui.icon
+import com.gregmking.earnest.core.ui.label
+import com.gregmking.earnest.data.downloads.DownloadStatus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -197,7 +200,8 @@ fun EpisodeScreen(
                 val e = item
                 if (e != null) {
                     val ep = e.episode
-                    val downloadProgress = downloads.progressOf(ep.id)
+                    val task = downloads.taskOf(ep.id)
+                    val downloadProgress = task?.progress
                     IconToggleButton(
                         checked = ep.isSaved,
                         onCheckedChange = { haptics.toggle(it); actions.setSaved(ep.id, it) },
@@ -210,6 +214,17 @@ fun EpisodeScreen(
                         )
                     }
                     when {
+                        task != null && task.status != DownloadStatus.Running -> {
+                            val retry = task.status == DownloadStatus.Failed
+                            IconButton(onClick = {
+                                haptics.press()
+                                if (retry) actions.download(ep.id) else actions.cancelDownload(ep.id)
+                            }, shapes = IconButtonDefaults.shapes()) {
+                                val action = stringResource(if (retry) R.string.retry_download else R.string.cancel_download)
+                                Icon(painterResource(task.status.icon), "${stringResource(task.status.label)}. $action",
+                                    tint = if (retry) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         downloadProgress != null -> IconButton(
                             onClick = { actions.cancelDownload(ep.id) },
                             shapes = IconButtonDefaults.shapes(),

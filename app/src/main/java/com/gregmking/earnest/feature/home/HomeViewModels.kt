@@ -104,7 +104,7 @@ class ShowsViewModel @Inject constructor(
     private val libraryCounts = combine(
         repository.savedCount(),
         repository.downloadedCount(),
-        downloads.activeProgress.map { it.size },
+        downloads.tasks.map { it.size },
     ) { saved, downloaded, active -> Triple(saved, downloaded, active) }
         .distinctUntilChanged() // Room re-reports these on every episode change, such as a saved position.
 

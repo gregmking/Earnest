@@ -1,5 +1,9 @@
 package com.gregmking.earnest.core.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -48,6 +52,20 @@ class ConnectedButton(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ConnectedButtons(primary: ConnectedButton, secondary: ConnectedButton?, modifier: Modifier = Modifier) {
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        val feedback = rememberHaptics()
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button({ primary.feedback(feedback); primary.onClick() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text(primary.label)
+            }
+            if (secondary != null) {
+                FilledTonalButton({ secondary.feedback(feedback); secondary.onClick() }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(secondary.label)
+                }
+            }
+        }
+        return
+    }
     val pressed = RoundedCornerShape(16.dp)
     val haptics = rememberHaptics()
     val firstSource = remember { MutableInteractionSource() }

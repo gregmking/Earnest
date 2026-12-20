@@ -44,6 +44,17 @@ class EarnestWidgetTest {
 
     private fun View.text(id: Int) = findViewById<TextView>(id).text.toString()
 
+    @Test fun `visible controls are at least 48 dp even at minimum widget size`() {
+        for (size in WidgetSize.entries) {
+            val root = draw(size, state, look())
+            for (id in listOf(R.id.widget_play_pause, R.id.widget_back, R.id.widget_forward)) {
+                val button = root.findViewById<View>(id) ?: continue
+                if (button.visibility != View.VISIBLE) continue
+                org.junit.Assert.assertTrue("${size.name} $id ${button.width} x ${button.height}", button.width >= 96 && button.height >= 96)
+            }
+        }
+    }
+
     @Test fun `every size shows the episode and its controls`() {
         for (size in WidgetSize.entries) {
             val view = draw(size, state, look())
