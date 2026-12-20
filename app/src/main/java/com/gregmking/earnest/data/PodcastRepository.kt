@@ -62,6 +62,9 @@ class PodcastRepository @Inject constructor(
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
+
+    /** A show's episodes for its page: as [episodes], but without their show notes (description is null). */
+    fun episodeList(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShowList(showId)
     fun episode(id: Long): Flow<EpisodeEntity?> = episodes.episode(id)
     fun chapters(episodeId: Long) = chapters.forEpisode(episodeId)
     fun history(): Flow<List<EpisodeWithShow>> = episodes.history()
@@ -269,25 +272,29 @@ class PodcastRepository @Inject constructor(
         val show = shows.showNow(showId) ?: return emptyList()
         return when (val result = fetch(show.feedUrl, show.etag, show.lastModified)) {
             FetchResult.NotModified -> {
-                shows.update(show.copy(refreshedAt = System.currentTimeMillis()))
+                // Only the time: a whole-row write of the show as read before the request would
+                // undo a follow or a setting changed while it was out.
+                shows.setRefreshedAt(show.id, System.currentTimeMillis())
                 emptyList()
             }
             is FetchResult.Fetched -> db.withTransaction {
+                // Read again: the user's choices may have changed while the feed downloaded.
+                val current = shows.showNow(showId) ?: return@withTransaction emptyList()
                 // A feed that says it has moved is followed to its new address, unless that's a show already here.
                 val moved = result.feed.newFeedUrl?.let(::normalizeFeedUrl)
-                    ?.takeIf { it != show.feedUrl && shows.byFeedUrl(it) == null }
-                val updated = result.feed.toShow(moved ?: show.feedUrl, result.etag, result.lastModified)
+                    ?.takeIf { it != current.feedUrl && shows.byFeedUrl(it) == null }
+                val updated = result.feed.toShow(moved ?: current.feedUrl, result.etag, result.lastModified)
                 shows.update(
                     updated.copy(
-                        id = show.id,
-                        followed = show.followed,
-                        followedAt = show.followedAt,
-                        notifyNew = show.notifyNew,
-                        autoDownload = show.autoDownload,
-                        autoDownloadPaused = show.autoDownloadPaused,
+                        id = current.id,
+                        followed = current.followed,
+                        followedAt = current.followedAt,
+                        notifyNew = current.notifyNew,
+                        autoDownload = current.autoDownload,
+                        autoDownloadPaused = current.autoDownloadPaused,
                     ),
                 )
-                merge(show.id, result.feed.episodes, markNew = show.followed)
+                merge(current.id, result.feed.episodes, markNew = current.followed)
             }
         }
     }
@@ -350,11 +357,18 @@ class PodcastRepository @Inject constructor(
         val ids = if (added.isNotEmpty()) episodes.insert(added) else emptyList()
 
         // Chapters written into the feed. A chapters file (chaptersUrl) is read when the episode is opened.
-        val idByGuid = existing.mapValues { it.value.id } + added.zip(ids).associate { (e, id) -> e.guid to id }
-        for (item in incoming) {
-            if (item.chapters.isEmpty()) continue
-            val id = idByGuid[item.guid]?.takeIf { it > 0 } ?: continue
-            chapters.replace(id, item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) })
+        // Only episodes whose chapters differ from what's stored are written, so a feed read
+        // doesn't rewrite every chapter of the back catalogue (and redraw what shows them).
+        val withChapters = incoming.filter { it.chapters.isNotEmpty() }
+        if (withChapters.isNotEmpty()) {
+            val idByGuid = existing.mapValues { it.value.id } + added.zip(ids).associate { (e, id) -> e.guid to id }
+            val stored = if (firstRead) emptyMap() else chapters.forShowNow(showId).groupBy { it.episodeId }
+            for (item in withChapters) {
+                val id = idByGuid[item.guid]?.takeIf { it > 0 } ?: continue
+                val wanted = item.chapters.distinctBy { it.startMs }.map { ChapterEntity(id, it.startMs, it.title, it.url, it.imageUrl, toc = it.toc) }
+                if (stored[id]?.sortedBy { it.startMs } == wanted.sortedBy { it.startMs }) continue
+                chapters.replace(id, wanted)
+            }
         }
         return added.zip(ids).mapNotNull { (e, id) -> id.takeIf { e.isNew && it > 0 } }
     }

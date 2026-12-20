@@ -36,8 +36,15 @@ class EpisodeAudio @Inject constructor(
 
     /** Where the copy of [audioUrl] is kept, whether or not it's there. Named by the address, so the player can find it. */
     fun file(audioUrl: String): File {
-        val hash = MessageDigest.getInstance("SHA-256").digest(audioUrl.toByteArray()).joinToString("") { "%02x".format(it) }
-        return File(root, hash.take(32))
+        // Looked up every time the player opens audio (each seek), so no String.format per byte.
+        val digest = MessageDigest.getInstance("SHA-256").digest(audioUrl.toByteArray())
+        val name = CharArray(32)
+        for (i in 0 until 16) {
+            val b = digest[i].toInt() and 0xff
+            name[2 * i] = HEX[b ushr 4]
+            name[2 * i + 1] = HEX[b and 0x0f]
+        }
+        return File(root, String(name))
     }
 
     /** The copy of [audioUrl], if it's been fully downloaded. */
@@ -97,3 +104,5 @@ class EpisodeAudio @Inject constructor(
         root.deleteRecursively()
     }
 }
+
+private val HEX = "0123456789abcdef".toCharArray()

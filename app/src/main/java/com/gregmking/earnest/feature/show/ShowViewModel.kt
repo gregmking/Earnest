@@ -49,7 +49,7 @@ class ShowViewModel @AssistedInject constructor(
     val refreshFailed = MutableStateFlow(false)
 
     val state: StateFlow<ShowState?> = combine(
-        repository.show(showId), repository.episodes(showId), oldestFirst, hidePlayed, settings.autoDownload,
+        repository.show(showId), repository.episodeList(showId), oldestFirst, hidePlayed, settings.autoDownload,
     ) { show, episodes, oldest, hide, globalAuto ->
         val shown = episodes.filter { !hide || !it.played }
         ShowState(
