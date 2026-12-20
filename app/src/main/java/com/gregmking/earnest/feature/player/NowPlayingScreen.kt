@@ -457,6 +457,7 @@ fun NowPlayingScreen(
                 ChaptersSheet(
                     chapters = chapters,
                     positionMs = progress.currentPositionMs,
+                    durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
                     playing = player.playWhenReady,
                     onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
                     onDismiss = { sheet = null },
