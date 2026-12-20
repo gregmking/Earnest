@@ -158,11 +158,22 @@ fun TranscriptView(
                 if (query.isBlank()) t.lines else t.lines.filter { it.text.contains(query.trim(), true) }
             }
             val words = remember(query) { queryWords(query) }
-            androidx.compose.runtime.key(t.transcript.episodeId, query) {
+            // Keep the reading position separate from the result list. A new query starts
+            // at the first match without creating a saved-state bucket per keystroke.
+            val reading = rememberSaveable(t.transcript.episodeId, saver = LazyListState.Saver) {
+                val initial = if (t.transcript.timed && positionMs != null) {
+                    val starts = LongArray(t.lines.size) { t.lines[it].startMs ?: 0L }
+                    activeIndex(starts, positionMs() + LEAD_MS).coerceAtLeast(0)
+                } else 0
+                LazyListState(firstVisibleItemIndex = initial)
+            }
+            val results = rememberSaveable(t.transcript.episodeId, query, saver = LazyListState.Saver) { LazyListState() }
+            val list = if (query.isBlank()) reading else results
+            androidx.compose.runtime.key(t.transcript.episodeId, query.isBlank()) {
                 if (lines.isEmpty()) Text(stringResource(R.string.no_matches), Modifier.padding(24.dp))
-                else if (t.transcript.timed) TimedLines(lines, t.transcript, positionMs.takeIf { query.isBlank() },
+                else if (t.transcript.timed) TimedLines(list, lines, t.transcript, positionMs.takeIf { query.isBlank() },
                     onSeek, 0.dp, Modifier.weight(1f).fillMaxWidth(), ads, share, words)
-                else PlainLines(lines, t.transcript, 0.dp, Modifier.weight(1f).fillMaxWidth(), share, words)
+                else PlainLines(list, lines, t.transcript, 0.dp, Modifier.weight(1f).fillMaxWidth(), share, words)
             }
         }
     }
@@ -219,6 +230,7 @@ private fun Progress(status: TranscriptionStatus.Running, onStop: () -> Unit, mo
 
 @Composable
 private fun TimedLines(
+    list: LazyListState,
     lines: List<TranscriptLineEntity>,
     transcript: TranscriptEntity,
     positionMs: (() -> Long)?,
@@ -231,13 +243,14 @@ private fun TimedLines(
 ) {
     val starts = remember(lines) { LongArray(lines.size) { lines[it].startMs ?: 0L } }
     fun activeAt(ms: Long?) = if (ms == null) -1 else activeIndex(starts, ms + LEAD_MS)
-    // Opens already on the current line, rather than scrolling down from the top.
-    val list = rememberSaveable(transcript.episodeId, saver = LazyListState.Saver) { LazyListState(firstVisibleItemIndex = activeAt(positionMs?.invoke()).coerceAtLeast(0)) }
     val haptics = rememberHaptics()
     val active by remember(starts, positionMs) { derivedStateOf { activeAt(positionMs?.invoke()) } }
     val dragged by list.interactionSource.collectIsDraggedAsState()
     val scope = rememberCoroutineScope()
     var touchedAt by rememberSaveable { mutableLongStateOf(0L) }
+    val away by remember(list, active) {
+        derivedStateOf { active >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == active } }
+    }
     var placed by remember(transcript.episodeId) { mutableStateOf(false) }
     LaunchedEffect(dragged) {
         if (dragged) touchedAt = Long.MAX_VALUE
@@ -294,7 +307,7 @@ private fun TimedLines(
             }
             item { Source(transcript, Modifier.padding(top = 24.dp)) }
         }
-        if (active >= 0 && touchedAt != 0L && !dragged) {
+        if (active >= 0 && (away || touchedAt != 0L) && !dragged) {
             FilledTonalButton(
                 onClick = {
                     haptics.tick()
@@ -308,8 +321,9 @@ private fun TimedLines(
 }
 
 @Composable
-private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier, share: (TranscriptLineEntity) -> Unit, words: List<String>) {
+private fun PlainLines(list: LazyListState, lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier, share: (TranscriptLineEntity) -> Unit, words: List<String>) {
     LazyColumn(
+        state = list,
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = clearTop + 48.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize().fadingEdges(clearTop),

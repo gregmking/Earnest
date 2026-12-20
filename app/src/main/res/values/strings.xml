@@ -329,7 +329,7 @@
     <string name="clear_downloads_message">Downloaded audio files will be deleted from this device. You can still stream or re-download them anytime.</string>
     <string name="downloads_empty_title">No downloads</string>
     <string name="downloads_empty_message">Download episodes to listen without a connection.</string>
-    <string name="downloading_count"><xliff:g id="count" example="2">%1$s</xliff:g> pending or failed</string>
+    <string name="downloading_count"><xliff:g id="count" example="2">%1$s</xliff:g> downloading</string>
 
     <string name="settings_downloads">Downloads</string>
     <string name="auto_download">Auto-download new episodes</string>
@@ -408,4 +408,7 @@
     <string name="no_trends">No shows in this category yet</string>
     <string name="seconds_value">%1$d seconds</string>
     <string name="retry_download">Retry download</string>
+    <string name="sleep_stops_at">Stops at %1$s</string>
+    <string name="failed_count">%1$s failed</string>
+    <string name="queued_count">%1$s queued</string>
 </resources>

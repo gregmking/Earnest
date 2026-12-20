@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.show
 
+import androidx.compose.ui.platform.LocalFocusManager
 import com.gregmking.earnest.core.ui.openSafely
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -138,6 +139,7 @@ fun ShowScreen(
     val playerActions = LocalPlayerActions.current
     var mark by remember { mutableStateOf<Long?>(null) }
     var preferences by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     val search by vm.search.collectAsStateWithLifecycle()
     val season by vm.season.collectAsStateWithLifecycle()
     mark?.let { before ->
@@ -308,7 +310,7 @@ fun ShowScreen(
                             OutlinedTextField(search, { vm.search.value = it }, Modifier.fillMaxWidth(),
                                 label = { Text(stringResource(R.string.show_search)) }, singleLine = true,
                                 trailingIcon = if (search.isEmpty()) null else ({
-                                    IconButton({ vm.search.value = "" }) { Icon(painterResource(AppIcons.Close), stringResource(R.string.clear)) }
+                                    IconButton({ vm.search.value = ""; focus.clearFocus() }) { Icon(painterResource(AppIcons.Close), stringResource(R.string.clear)) }
                                 }))
                             if (current.seasons.isNotEmpty() || season != null) {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -323,6 +325,7 @@ fun ShowScreen(
                                 if (search.isNotEmpty() || season != null || current.hidePlayed) {
                                     TextButton({
                                         haptics.tick()
+                                        focus.clearFocus()
                                         vm.search.value = ""
                                         vm.season.value = null
                                         if (current.hidePlayed) vm.setHidePlayed(false)

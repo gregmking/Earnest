@@ -175,7 +175,10 @@ class DownloadsViewModel @Inject constructor(
         repository.downloadedEpisodes(),
         repository.downloadedBytes(),
     ) { active, downloaded, bytes ->
-        DownloadsState(active = active, downloaded = downloaded, totalBytes = bytes)
+        // The worker writes Room before WorkManager reports completion. Avoid
+        // showing the same episode in both sections while those signals catch up.
+        val complete = downloaded.mapTo(hashSetOf()) { it.episode.id }
+        DownloadsState(active = active.filterNot { it.item.episode.id in complete }, downloaded = downloaded, totalBytes = bytes)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun retry(episodeId: Long) { viewModelScope.launch { downloads.retry(episodeId) } }

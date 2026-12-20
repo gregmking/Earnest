@@ -35,7 +35,7 @@ internal fun Discover(vm: SearchViewModel, recent: SharedPreferences, onQuery: (
     val categoryFailure by vm.categoryError.collectAsStateWithLifecycle()
     val busy by vm.discovering.collectAsStateWithLifecycle()
     var history by remember { mutableStateOf(recent.getString("queries", null).orEmpty().lines().filter(String::isNotBlank)) }
-    LaunchedEffect(vm) { if (trending.isEmpty() && !busy) vm.discover() }
+    LaunchedEffect(vm) { vm.ensureDiscovery() }
     Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (history.isNotEmpty()) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -52,8 +52,9 @@ internal fun Discover(vm: SearchViewModel, recent: SharedPreferences, onQuery: (
         }
         Text(selected ?: stringResource(R.string.trending), Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val carousel = rememberLazyListState()
-        LaunchedEffect(selected) { carousel.scrollToItem(0) }
+        // A fresh list for each category also resets an off-screen carousel, where
+        // scrollToItem would otherwise have to wait for the next layout.
+        val carousel = key(selected) { rememberLazyListState() }
         val titleHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
             MaterialTheme.typography.labelLarge.lineHeight.toDp() * 2
         }

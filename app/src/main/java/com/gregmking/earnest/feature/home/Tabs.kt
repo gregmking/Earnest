@@ -1,5 +1,7 @@
 package com.gregmking.earnest.feature.home
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.FlowRow
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -139,8 +141,9 @@ fun ShowsTab(
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     RefreshProblems(vm)
     val s = state
-    val hasLibraryItems = s != null && (s.savedCount > 0 || s.downloadedCount > 0 || s.downloadingCount > 0)
+    val hasLibraryItems = s != null && (s.savedCount > 0 || s.downloadedCount > 0 || s.downloadingCount + s.failedCount + s.queuedCount > 0)
     BoxWithConstraints {
+        val stackCards = maxWidth < 380.dp || LocalDensity.current.fontScale > 1.2f
         // Artwork about 150 dp wide, at least two across.
         val columns = ((maxWidth - 24.dp) / 150.dp).toInt().coerceAtLeast(2)
         TabScaffold(
@@ -163,8 +166,10 @@ fun ShowsTab(
         ) {
             if (s == null) return@TabScaffold
             item(key = "library-cards", contentType = "library-cards") {
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    maxItemsInEachRow = if (stackCards) 1 else 2,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     LibraryCard(
@@ -178,11 +183,13 @@ fun ShowsTab(
                         icon = AppIcons.DownloadDone,
                         title = stringResource(R.string.downloads),
                         subtitle = when {
+                            s.failedCount > 0 -> stringResource(R.string.failed_count, formatNumber(s.failedCount))
                             s.downloadingCount > 0 -> stringResource(R.string.downloading_count, formatNumber(s.downloadingCount))
+                            s.queuedCount > 0 -> stringResource(R.string.queued_count, formatNumber(s.queuedCount))
                             s.downloadedCount > 0 -> count(R.plurals.episode_count, s.downloadedCount)
                             else -> null
                         },
-                        highlightSubtitle = s.downloadingCount > 0,
+                        highlightSubtitle = s.downloadingCount + s.failedCount + s.queuedCount > 0,
                         onClick = onOpenDownloads,
                         modifier = Modifier.weight(1f),
                     )
@@ -233,7 +240,7 @@ private fun LibraryCard(
                 modifier = Modifier.size(22.dp),
             )
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
                     Text(
                         subtitle,

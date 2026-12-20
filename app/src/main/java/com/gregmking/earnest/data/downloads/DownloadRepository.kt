@@ -1,5 +1,10 @@
 package com.gregmking.earnest.data.downloads
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -8,7 +13,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -44,6 +48,7 @@ internal fun downloadStatus(state: WorkInfo.State, required: NetworkType, networ
         WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED -> null
         WorkInfo.State.FAILED -> DownloadStatus.Failed
         WorkInfo.State.RUNNING -> DownloadStatus.Running
+        WorkInfo.State.BLOCKED -> DownloadStatus.Queued
         else -> when {
             network == Connection.Offline -> DownloadStatus.WaitingForNetwork
             network == Connection.Metered && required == NetworkType.UNMETERED -> DownloadStatus.WaitingForUnmetered
@@ -102,12 +107,37 @@ class DownloadRepository @Inject constructor(
         }
     }.distinctUntilChanged()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val tasks: StateFlow<Map<Long, DownloadTask>> by lazy {
-        combine(workManager.getWorkInfosByTagFlow(TAG_DOWNLOAD), connectivity, dismissed) { infos, network, ignored ->
+        val work = workManager.getWorkInfosByTagFlow(TAG_DOWNLOAD)
+            .onEach { infos ->
+                if (dismissed.value.isNotEmpty()) {
+                    // WorkManager prunes finished requests. Do not retain UUIDs forever.
+                    val failures = infos.filter { it.state == WorkInfo.State.FAILED }.mapTo(hashSetOf()) { it.id.toString() }
+                    changeDismissals { it.intersect(failures) }
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+        val pending = work.map { infos ->
+            infos.mapNotNull { info ->
+                if (info.state.isFinished && info.state != WorkInfo.State.FAILED) null else episodeIdOf(info.tags)
+            }.distinct().sorted()
+        }.distinctUntilChanged().flatMapLatest { ids ->
+            // Completed and removed episodes can still have WorkManager records.
+            if (ids.isEmpty()) flowOf(emptySet())
+            else combine(ids.chunked(900).map(episodes::pendingDownloads)) { batches ->
+                batches.flatMapTo(hashSetOf()) { it }
+            }.distinctUntilChanged()
+        }
+        val network = work.map { infos -> infos.any { it.state == WorkInfo.State.ENQUEUED } }
+            .distinctUntilChanged()
+            .flatMapLatest { waiting -> if (waiting) connectivity else flowOf(Connection.Unknown) }
+        combine(work, pending, network, dismissed) { infos, eligible, connection, ignored ->
             val result = mutableMapOf<Long, DownloadTask>()
             for (info in infos) {
                 val id = episodeIdOf(info.tags) ?: continue
-                val status = downloadStatus(info.state, info.constraints.requiredNetworkType, network) ?: continue
+                if (id !in eligible) continue
+                val status = downloadStatus(info.state, info.constraints.requiredNetworkType, connection) ?: continue
                 if (status == DownloadStatus.Failed && (info.id.toString() in ignored || id in result)) continue
                 result[id] = DownloadTask(info.id.toString(), status, info.progress.getFloat(KEY_PROGRESS, 0f))
             }
@@ -115,10 +145,12 @@ class DownloadRepository @Inject constructor(
         }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     }
 
-    private fun dismissFailures(ids: Set<String>) {
-        if (ids.isEmpty()) return
-        dismissed.update { it + ids }
-        hidden.edit().putStringSet("ids", dismissed.value).apply()
+    @Synchronized
+    private fun changeDismissals(change: (Set<String>) -> Set<String>) {
+        val next = change(dismissed.value)
+        if (next == dismissed.value) return
+        dismissed.value = next
+        hidden.edit().putStringSet("ids", next).apply()
     }
 
     suspend fun retry(id: Long) = enqueue(id, wifiOnly = settings.downloadOnWifiOnly.first())
@@ -155,7 +187,7 @@ class DownloadRepository @Inject constructor(
     /** Cancels a queued or in-progress download. */
     fun cancel(episodeId: Long) {
         val task = tasks.value[episodeId]
-        if (task?.status == DownloadStatus.Failed) dismissFailures(setOf(task.id))
+        if (task?.status == DownloadStatus.Failed) changeDismissals { it + task.id }
         else workManager.cancelUniqueWork(workName(episodeId))
     }
 
@@ -171,7 +203,7 @@ class DownloadRepository @Inject constructor(
 
     /** Cancels active downloads and deletes every downloaded audio copy. */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
-        dismissFailures(tasks.value.values.filter { it.status == DownloadStatus.Failed }.map { it.id }.toSet())
+        changeDismissals { ids -> ids + tasks.value.values.filter { it.status == DownloadStatus.Failed }.map { it.id } }
         workManager.cancelAllWorkByTag(TAG_DOWNLOAD)
         audio.clear()
         episodes.clearAllDownloads()

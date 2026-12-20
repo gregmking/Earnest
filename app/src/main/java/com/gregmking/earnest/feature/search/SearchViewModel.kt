@@ -88,9 +88,16 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    private var discoveryStarted = false
+
+    fun ensureDiscovery() {
+        if (!discoveryStarted) discover()
+    }
+
     fun discover(selected: String? = category.value) {
         if (!configured) return
         if (categories.value.isEmpty() && !categoryError.value) loadCategories()
+        discoveryStarted = true
         browse?.cancel()
         category.value = selected
         discovering.value = true

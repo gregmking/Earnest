@@ -22,6 +22,7 @@ class DownloadStatusTest {
 
     @Test fun `work state takes priority over progress and connectivity`() {
         fun status(state: WorkInfo.State) = downloadStatus(state, NetworkType.UNMETERED, Connection.Offline)
+        assertEquals(DownloadStatus.Queued, status(WorkInfo.State.BLOCKED))
         assertEquals(DownloadStatus.Running, status(WorkInfo.State.RUNNING))
         assertEquals(DownloadStatus.Failed, status(WorkInfo.State.FAILED))
         assertNull(status(WorkInfo.State.CANCELLED))

@@ -1,5 +1,8 @@
 package com.gregmking.earnest
 
+import com.gregmking.earnest.feature.player.SleepTimerSheet
+import com.gregmking.earnest.playback.SleepTimer
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.AccessibilityManager
 import com.gregmking.earnest.feature.player.rememberControlTimeout
@@ -163,6 +166,38 @@ class ExpressiveUiTest {
         fields[1].assertIsFocused().performTextInput("synthetic")
         fields[1].performImeAction()
         rule.runOnIdle { assertTrue(submitted) }
+    }
+
+    @Test fun timerAnnouncementChangesOnlyWhenDeadlineMoves() {
+        var deadline by mutableLongStateOf(System.currentTimeMillis() + 600000L)
+        rule.setContent { EarnestTheme { SleepTimerSheet(SleepTimer(endsAt = deadline), true, {}, {}) } }
+        fun announcement() = rule.onNode(hasContentDescription("Stops at", substring = true))
+            .fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        val initial = announcement()
+        rule.mainClock.advanceTimeBy(2000)
+        assertEquals(initial, announcement())
+        rule.runOnIdle { deadline += 300000L }
+        assertNotEquals(initial, announcement())
+    }
+
+    @Test fun clearingSearchReturnsToReadingPosition() {
+        val lines = List(60) { i -> TranscriptLineEntity(1, i, i * 5000L, null, null, "Section $i") }
+        val state = TranscriptState.Ready(StoredTranscript(TranscriptEntity(1, "show", true, createdAt = 0), lines))
+        rule.setContent {
+            EarnestTheme {
+                Surface(Modifier.fillMaxSize().systemBarsPadding()) {
+                    TranscriptView(state, { 0L }, {}, {}, {}, {})
+                }
+            }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        rule.onNodeWithText("Section 30").assertIsDisplayed()
+        rule.onNode(hasSetTextAction()).performTextInput("Section 55")
+        rule.onNode(hasText("Section 55") and !hasSetTextAction()).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Clear").performClick()
+        rule.onNodeWithText("Section 30").assertIsDisplayed()
+        rule.onNodeWithText("Current line").performClick()
+        rule.onNodeWithText("Section 0").assertIsDisplayed()
     }
 
     @Test fun transcriptSearchClearAndQuote() {

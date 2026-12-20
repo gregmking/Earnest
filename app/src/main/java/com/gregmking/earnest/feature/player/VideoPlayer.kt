@@ -6,7 +6,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -169,6 +169,7 @@ fun InlineVideoFrame(
     val videoState = rememberVideoState(player)
     var showOverlay by remember { mutableStateOf(true) }
     val haptics = rememberHaptics()
+    LaunchedEffect(videoState.playing) { if (!videoState.playing) showOverlay = true }
     val controls = rememberControlTimeout(OVERLAY_TIMEOUT_MS, showOverlay && videoState.playing) {
         showOverlay = false
     }
@@ -257,7 +258,8 @@ fun FullscreenVideoOverlay(
     var showControls by remember { mutableStateOf(true) }
     var scrubbing by remember { mutableStateOf(false) }
 
-    val controls = rememberControlTimeout(FULLSCREEN_OVERLAY_TIMEOUT_MS, showControls && !playPause.showPlay && !scrubbing) {
+    LaunchedEffect(playPause.showPlay) { if (playPause.showPlay) showControls = true }
+    val controls = rememberControlTimeout(FULLSCREEN_OVERLAY_TIMEOUT_MS, showControls && videoState.playing && !scrubbing) {
         showControls = false
     }
     Box(
@@ -524,10 +526,14 @@ internal fun rememberControlTimeout(defaultMs: Long, enabled: Boolean, hide: () 
     }
     return Modifier.pointerInput(Unit) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             touching = true
             try {
-                waitForUpOrCancellation()
+                // Children may consume a press or drag. Keep the overlay alive until
+                // every pointer lifts, even when a control handles the gesture.
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
             } finally {
                 touching = false
                 interaction++

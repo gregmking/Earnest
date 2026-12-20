@@ -21,6 +21,7 @@ import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.CheckSwitch
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.data.db.ShowEntity
+import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -33,12 +34,13 @@ internal fun ShowPreferences(
     val default = stringResource(R.string.use_default)
     val speeds = listOf(null, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
     val lengths = listOf(0, 10, 15, 30, 45, 60, 90, 120)
+    val formatter = NumberFormat.getNumberInstance(LocalConfiguration.current.locales[0])
     val options = listOf(null, true, false)
     val on = stringResource(R.string.show_on)
     val off = stringResource(R.string.show_off)
     val choices = listOf(
         listOf(stringResource(R.string.default_value, if (globalAuto) on else off), on, off),
-        speeds.map { if (it == null) default else NumberFormat.getNumberInstance().format(it) + "×" },
+        speeds.map { if (it == null) default else stringResource(R.string.speed_value, formatter.format(it)) },
         lengths.map { if (it == 0) off else stringResource(R.string.seconds_value, it) },
     )
     val labels = listOf(R.string.auto_download, R.string.playback_speed, R.string.skip_intro, R.string.skip_outro)

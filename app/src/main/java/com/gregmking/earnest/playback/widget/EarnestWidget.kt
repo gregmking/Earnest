@@ -61,6 +61,9 @@ internal enum class WidgetSize(val layout: Int, val minWidth: Float, val minHeig
     /** One row, like the mini player. */
     Compact(R.layout.widget_compact, 230f, 56f),
 
+    /** Keep both skip controls at the original breakpoint by reducing just the art. */
+    Medium(R.layout.widget_standard, 250f, 132f),
+
     /** Cover beside the controls: the size it starts at. */
     Standard(R.layout.widget_standard, 288f, 132f),
 
@@ -201,6 +204,12 @@ class EarnestWidget : AppWidgetProvider() {
 
         internal fun layout(context: Context, size: WidgetSize, state: WidgetState, look: Look?) = RemoteViews(context.packageName, size.layout).apply {
             val square = size == WidgetSize.Square
+            if (size.layout == R.layout.widget_standard) {
+                // RemoteViews can be reapplied to the same host view after a resize.
+                val artSize = if (size == WidgetSize.Medium) 52f else 88f
+                setViewLayoutWidth(R.id.widget_art_frame, artSize, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                setViewLayoutHeight(R.id.widget_art_frame, artSize, android.util.TypedValue.COMPLEX_UNIT_DIP)
+            }
             setTextViewText(R.id.widget_title, state.title ?: context.getString(R.string.app_name))
             setTextViewText(R.id.widget_subtitle, if (state.title == null) context.getString(R.string.widget_empty) else state.show.orEmpty())
             setImageViewResource(R.id.widget_play_pause, if (state.playing) R.drawable.ic_pause_fill else R.drawable.ic_play_arrow_fill)
@@ -243,7 +252,7 @@ class EarnestWidget : AppWidgetProvider() {
                 setViewVisibility(R.id.widget_forward, visibility)
                 setViewVisibility(R.id.widget_art_frame, visibility)
             }
-            if (size == WidgetSize.Standard || size == WidgetSize.Tall) skip(context, R.id.widget_back, BACK, 3, R.plurals.skip_back, state.skipBack, state, look)
+            if (size.layout == R.layout.widget_standard || size == WidgetSize.Tall) skip(context, R.id.widget_back, BACK, 3, R.plurals.skip_back, state.skipBack, state, look)
         }
 
         private fun RemoteViews.skip(context: Context, id: Int, action: String, code: Int, label: Int, seconds: Int, state: WidgetState, look: Look?) {
