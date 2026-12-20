@@ -80,7 +80,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Skips the ad playing now to its end. */
-    fun skipAd(ad: AdBreak) { player.value?.seekTo(ad.endMs) }
+    fun skipAd(ad: AdBreak) {
+        val current = player.value ?: return
+        val skipped = ad.endMs - current.currentPosition
+        current.seekTo(ad.endMs)
+        viewModelScope.launch { settings.recordAd(skipped) }
+    }
 
     /** Plays the skipped ad after all, from its start, and lets it play. */
     fun undoSkip(skip: SkippedAd) {
@@ -145,7 +150,9 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { repository.restoreSaved(before.id, before.savedAt) }
     }
 
-    fun download(episodeId: Long) = downloads.enqueue(episodeId)
+    fun download(episodeId: Long) {
+        viewModelScope.launch { downloads.enqueue(episodeId, wifiOnly = settings.downloadOnWifiOnly.first()) }
+    }
     fun cancelDownload(episodeId: Long) = downloads.cancel(episodeId)
     fun removeDownload(episodeId: Long) { viewModelScope.launch { downloads.remove(episodeId) } }
 

@@ -36,6 +36,10 @@ data class ShowEntity(
     val autoDownload: Boolean? = null,
     /** Quietly paused after several consecutive auto-downloaded episodes went unplayed; resets on play. */
     @ColumnInfo(defaultValue = "0") val autoDownloadPaused: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val serial: Boolean = false,
+    val speedOverride: Float? = null,
+    @ColumnInfo(defaultValue = "0") val introSeconds: Int = 0,
+    @ColumnInfo(defaultValue = "0") val outroSeconds: Int = 0,
 ) {
     val categoryList: List<String> get() = categories.lines().filter { it.isNotBlank() }
 }

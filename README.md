@@ -24,6 +24,9 @@ Earnest follows the podcasts you choose and streams their new episodes directly 
 ## Features
 
 - **Your shows, your way** — Search [Podcast Index](https://podcastindex.org) or paste any RSS feed URL, follow shows to get their latest episodes in one New list, and bring subscriptions over or take them with you via OPML import and export.
+- **Discover and organize** — Browse trending podcasts and categories in Search, revisit recent searches, search a show’s archive and filter by season. Serial shows start with the first unplayed episode. The show menu includes playback speed, intro and outro skips, and Mark all played. An episode’s menu on that page can mark older episodes played.
+- **Open in Earnest** — Share a feed URL, open a podcast link or import an OPML attachment. Private HTTPS feeds can ask you to sign in. Check private links for access tokens before sharing them.
+- **While listening** — Leave a playing video in picture-in-picture, extend a countdown by five or fifteen minutes, or stop at the end of a chapter. Search a transcript and hold a line to share a quote. The player menu can share the current time. Settings shows listening totals and top shows on this device.
 - **Downloads, saved episodes & alerts** — Download episodes to listen offline, auto-download new ones from the shows you choose (on Wi-Fi only if you like, pausing for shows you've stopped listening to), save episodes to come back to, and get an optional notification when a show you pick publishes.
 - **Audio & video podcasts** — Switch seamlessly between audio and video right on Now Playing for shows that publish video over RSS (including adaptive HLS streams), with a fullscreen player and background audio playback.
 - **Episode & chapter artwork** — Show artwork on show pages, per-episode artwork across lists, and chapter artwork that transitions smoothly on Now Playing, alongside Podcasting 2.0, Podlove, embedded ID3 and show-notes chapters.
@@ -42,7 +45,7 @@ Requires **Android 13 or newer**.
 
 Earnest has no accounts, ads, analytics or crash reporting. Your subscriptions, listening history, playback positions, transcripts and settings stay on your phone and are never sent to the developer.
 
-Earnest goes online only to check your followed shows' RSS feeds, stream episodes and artwork directly from each show's publisher, search [Podcast Index](https://podcastindex.org) when you look for a show, and download an optional on-device speech model the first time you transcribe an episode. See the full [privacy policy](PRIVACY.md) for details.
+Earnest goes online only to check your followed shows' RSS feeds, stream episodes and artwork directly from each show's publisher, browse and search [Podcast Index](https://podcastindex.org) when you look for a show, and download an optional on-device speech model the first time you transcribe an episode. See the full [privacy policy](PRIVACY.md) for details.
 
 | Permission | Why it's needed |
 |---|---|

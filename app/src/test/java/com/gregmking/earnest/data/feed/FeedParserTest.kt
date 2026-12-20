@@ -10,6 +10,11 @@ import java.time.ZonedDateTime
 class FeedParserTest {
     private fun parse(xml: String) = FeedParser.parse(xml.byteInputStream(), KXmlParser(), "UTF-8")
 
+    @Test fun `serial is a channel attribute and episodic is the default`() {
+        assertEquals(false, parse(feed).serial)
+        assertEquals(true, parse(feed.replace("<channel>", "<channel><itunes:type>serial</itunes:type>")).serial)
+    }
+
     private val feed = """
         <?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0"

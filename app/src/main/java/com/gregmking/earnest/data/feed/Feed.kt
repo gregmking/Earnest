@@ -11,6 +11,7 @@ data class Feed(
     /** Where the publisher says the feed has moved (itunes:new-feed-url), if anywhere. */
     val newFeedUrl: String?,
     val episodes: List<FeedEpisode>,
+    val serial: Boolean = false,
 )
 
 data class FeedEpisode(

@@ -30,6 +30,12 @@ object AppModule {
     @Provides @Singleton @ApplicationScope
     fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    @Provides @Singleton @javax.inject.Named("local")
+    fun local(@ApplicationContext context: Context): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+        ) { context.noBackupFilesDir.resolve("listening.preferences_pb") }
+
     /** The user's choices, which Android backs up (see data_extraction_rules.xml). */
     @Provides @Singleton
     fun dataStore(@ApplicationContext context: Context): DataStore<Preferences> =

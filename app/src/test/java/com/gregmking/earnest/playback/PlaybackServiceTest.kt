@@ -108,6 +108,30 @@ class PlaybackServiceTest {
 
     private fun queue(player: Player = browser) = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }
 
+    @Test fun `quick extensions preserve the existing deadline`() {
+        send(Commands.SET_SLEEP_TIMER, SleepArgs.bundle(15))
+        until("timer") { SleepTimer.from(browser.sessionExtras).on }
+        val end = SleepTimer.from(browser.sessionExtras).endsAt
+        send(Commands.SET_SLEEP_TIMER, SleepArgs.bundle(SleepArgs.EXTEND_FIVE))
+        send(Commands.SET_SLEEP_TIMER, SleepArgs.bundle(SleepArgs.EXTEND_FIFTEEN))
+        until("extended timer") { SleepTimer.from(browser.sessionExtras).endsAt == end + 20 * 60_000L }
+        send(Commands.SET_SLEEP_TIMER, SleepArgs.bundle(SleepArgs.OFF))
+        until("cancelled timer") { !SleepTimer.from(browser.sessionExtras).on }
+    }
+
+    @Test fun `intro and speed overrides respect explicit seek and global speed`() {
+        runBlocking {
+            val show = repository.episodeNow(ids.first())!!.showId
+            repository.preferences(show, 1.5f, 30, 0)
+        }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids.first(), null))
+        until("show speed") { browser.playbackParameters.speed == 1.5f }
+        assertEquals(30000L, browser.currentPosition)
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids.first(), 0L))
+        until("explicit start") { browser.currentPosition == 0L }
+        assertEquals(1f, runBlocking { settings.speed.first() })
+    }
+
     @Test fun `an episode plays from where you left it, with New after it`() {
         send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
         until("the queue") { queue() == listOf(ids[1], ids[2]) }

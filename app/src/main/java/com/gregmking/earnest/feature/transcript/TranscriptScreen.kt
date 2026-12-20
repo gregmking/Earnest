@@ -84,7 +84,9 @@ fun TranscriptScreen(
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.page),
         )
+        val item by androidx.compose.runtime.remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
         TranscriptView(
+            episode = item,
             state = state,
             positionMs = if (current) ({ position }) else null,
             onSeek = { ms -> actions.play(episodeId, ms) },

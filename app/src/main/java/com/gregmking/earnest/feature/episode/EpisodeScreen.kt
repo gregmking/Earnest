@@ -282,6 +282,10 @@ fun EpisodeScreen(
                                 },
                             ),
                             listOfNotNull(
+                                MenuAction(R.string.share_time, AppIcons.Share) {
+                                    val at = actions.positionOf(episodeId) ?: e.episode.positionMs
+                                    context.startActivity(shareIntent(e, at))
+                                }.takeIf { nowPlaying.isCurrent(episodeId) || e.episode.positionMs > 0L },
                                 MenuAction(R.string.go_to_show, AppIcons.Podcasts) { onOpenShow(e.episode.showId) },
                                 e.episode.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } },
                             ),

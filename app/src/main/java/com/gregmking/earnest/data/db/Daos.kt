@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
+    @Query("UPDATE shows SET speedOverride = :speed, introSeconds = :intro, outroSeconds = :outro WHERE id = :id")
+    suspend fun preferences(id: Long, speed: Float?, intro: Int, outro: Int)
+
     /**
      * The shows you follow. New episodes are counted from [since], as the New tab lists them.
      * One pass over each show's episodes for all four numbers: this runs again on every change
@@ -91,6 +94,13 @@ interface ShowDao {
 
 @Dao
 interface EpisodeDao {
+    @Query("SELECT id FROM episodes WHERE showId = :showId AND instr(lower(description), lower(:term)) > 0")
+    fun matchingNotes(showId: Long, term: String): Flow<List<Long>>
+
+
+    @Query("UPDATE episodes SET played = 1, positionMs = 0, lastPlayedAt = :now WHERE showId = :showId AND played = 0 AND publishedAt < :before")
+    suspend fun markBefore(showId: Long, before: Long, now: Long)
+
     @Query("SELECT * FROM episodes WHERE showId = :showId ORDER BY publishedAt DESC, id DESC")
     fun forShow(showId: Long): Flow<List<EpisodeEntity>>
 
@@ -251,7 +261,7 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadedAt = NULL, downloadBytes = NULL, autoDownloaded = 0 WHERE downloadedAt IS NOT NULL")
     suspend fun clearAllDownloads()
 
-    @Query("SELECT COUNT(*) FROM episodes WHERE showId = :showId AND downloadedAt IS NOT NULL AND autoDownloaded = 1 AND played = 0 AND positionMs = 0")
+    @Query("SELECT COUNT(*) FROM (SELECT played, positionMs FROM episodes WHERE showId = :showId AND downloadedAt IS NOT NULL AND autoDownloaded = 1 ORDER BY downloadedAt DESC, id DESC LIMIT 5) WHERE played = 0 AND positionMs = 0")
     suspend fun unplayedAutoDownloadedCount(showId: Long): Int
 
     @Query("SELECT COUNT(*) FROM episodes WHERE audioUrl = :audioUrl AND downloadedAt IS NOT NULL AND id != :excludeId")

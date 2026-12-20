@@ -27,6 +27,7 @@ object NetworkModule {
     /** One client for feeds, search and artwork, sharing connections and an HTTP cache. */
     @Provides @Singleton
     fun okHttp(@ApplicationContext context: Context): OkHttpClient = OkHttpClient.Builder()
+        .authenticator(FeedAuth(context))
         .cache(Cache(context.cacheDir.resolve("http"), 50L * 1024 * 1024))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

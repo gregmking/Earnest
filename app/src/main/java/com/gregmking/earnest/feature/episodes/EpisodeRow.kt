@@ -86,6 +86,7 @@ fun EpisodeRow(
     showsShow: Boolean = true,
     /** Whether to show each episode's artwork thumbnail (defaults to [showsShow]). */
     showsArtwork: Boolean = showsShow,
+    onMarkOlder: (() -> Unit)? = null,
     /** False under a heading that already gives the day. */
     showsDate: Boolean = true,
     /** Words to pick out in the title, in search. */
@@ -251,6 +252,7 @@ fun EpisodeRow(
                                         },
                                     ),
                                     listOfNotNull(
+                                        onMarkOlder?.let { MenuAction(R.string.mark_older, AppIcons.CheckCircle, onClick = it) },
                                         MenuAction(R.string.go_to_show, AppIcons.Podcasts) { actions.openShow(episode.showId) }.takeIf { showsShow },
                                         MenuAction(R.string.share, AppIcons.Share) { context.startActivity(shareIntent(item)) },
                                     ),

@@ -23,7 +23,7 @@ import javax.inject.Singleton
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
-    version = 6,
+    version = 7,
     autoMigrations = [AutoMigration(from = 1, to = 2)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications
 )
 abstract class EarnestDatabase : RoomDatabase() {
@@ -91,13 +91,23 @@ internal val AddDownloadsSavedNotifications = object : Migration(5, 6) {
     }
 }
 
+internal val ShowPreferences = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE shows ADD COLUMN serial INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE shows ADD COLUMN speedOverride REAL")
+        db.execSQL("ALTER TABLE shows ADD COLUMN introSeconds INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE shows ADD COLUMN outroSeconds INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE shows SET etag = NULL, lastModified = NULL")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): EarnestDatabase =
         Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db")
-            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications)
+            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences)
             .build()
 
     @Provides fun shows(db: EarnestDatabase) = db.shows()

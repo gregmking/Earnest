@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -130,8 +131,23 @@ fun PodcastSearchBar(onSettings: () -> Unit) {
 @Composable
 fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit, vm: SearchViewModel = hiltViewModel()) {
     val search = LocalPodcastSearch.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val recent = remember { context.getSharedPreferences("recent_queries", android.content.Context.MODE_PRIVATE) }
+    fun record() {
+        val text = search.field.text.toString().trim()
+        if (text.isBlank() || text.contains('/') || text.contains(':') || text.contains('.') || text.contains('@')) return
+        val previous = recent.getString("queries", null).orEmpty().lines()
+        recent.edit().putString("queries", (listOf(text.take(120)) + previous).distinct().take(5).joinToString("\n")).apply()
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val followed by vm.followed.collectAsStateWithLifecycle()
+    val prompt by vm.prompt.collectAsStateWithLifecycle()
+    prompt?.let { pending ->
+        FeedLoginDialog(pending.request, { vm.prompt.value = null }) {
+            vm.prompt.value = null
+            vm.open(pending.url, it, pending.follow)
+        }
+    }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -158,6 +174,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
             when (event) {
                 is SearchEvent.Open -> {
                     keyboard?.hide()
+                    record()
                     onOpenShow(event.showId)
                     search.state.animateToCollapsed()
                 }
@@ -170,7 +187,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         ExpandedFullScreenSearchBar(
             state = search.state,
-            inputField = { SearchField(search) },
+            inputField = { SearchField(search, ::record) },
             // Results scroll behind the system navigation, as on the other pages.
             windowInsets = { SearchBarDefaults.fullScreenWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
         ) {
@@ -198,13 +215,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     problem?.let { message -> item(key = "problem") { Notice(stringResource(message), Modifier.animateItem()) } }
                     when (val s = state) {
                         SearchState.Idle -> item(key = "intro") {
-                            Text(
-                                stringResource(R.string.search_intro),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
-                            )
+                            Discover(vm, recent, onQuery = search.field::setTextAndPlaceCursorAtEnd)
                         }
                         SearchState.Loading -> item(key = "loading") {
                             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
@@ -228,7 +239,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                             } else if (s.scope == SearchScope.YourEpisodes && s.episodes.isEmpty()) item(key = "none") {
                                 Notice(stringResource(R.string.search_no_episodes, s.query))
                             }
-                            yourEpisodes(s.episodes, words, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); onOpenEpisode(id); search.state.animateToCollapsed() } })
+                            yourEpisodes(s.episodes, words, stack, onOpenEpisode = { id -> scope.launch { keyboard?.hide(); record(); onOpenEpisode(id); search.state.animateToCollapsed() } })
                         }
                         is SearchState.Failed -> {
                             s.feedUrl?.let { url -> addByUrl(url, url in busy) { vm.open(url) } }
@@ -344,14 +355,14 @@ private fun Notice(text: String, modifier: Modifier = Modifier) {
 /** The query field, in both the bar and the view: back arrow and clear button while expanded. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SearchField(search: PodcastSearch) {
+private fun SearchField(search: PodcastSearch, record: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val expanded = search.state.currentValue == SearchBarValue.Expanded
     SearchBarDefaults.InputField(
         textFieldState = search.field,
         searchBarState = search.state,
-        onSearch = { keyboard?.hide() },
+        onSearch = { record(); keyboard?.hide() },
         placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = {
             if (expanded) {

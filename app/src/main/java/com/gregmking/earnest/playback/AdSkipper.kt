@@ -79,6 +79,7 @@ class AdSkipper(
         if (skips.isAllowed(id, ad)) return
         val target = maxOf(now, ad.endMs - LAND_BEFORE_END_MS)
         if (target <= now) return
+        scope.launch { settings.recordAd(target - now) }
         player.seekTo(target)
         checkedAt = target
         skips.told(SkippedAd(id, ad))

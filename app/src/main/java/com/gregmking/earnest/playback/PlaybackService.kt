@@ -107,6 +107,29 @@ class PlaybackService : MediaLibraryService() {
     private var playedNearEnd = true
     private var trimSilence = false
 
+    private var showWatch: Job? = null
+    private var showSpeed: Float? = null
+    private var defaultSpeed = 1f
+    private var outroMs = 0L
+    private var listeningSince = 0L
+    private var listeningPosition = 0L
+    private var listeningShow = ""
+
+    private fun recordListening(continuePlaying: Boolean, discontinuity: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val position = player.currentPosition
+        if (listeningSince != 0L && now > listeningSince) {
+            val elapsed = now - listeningSince
+            val extra = position - listeningPosition - (elapsed * player.playbackParameters.speed).toLong()
+            val trimmed = if (!discontinuity && player.skipSilenceEnabled && extra > 100) extra else 0L
+            val show = listeningShow
+            appScope.launch { settings.recordListening(show, elapsed, trimmed) }
+        }
+        listeningSince = if (continuePlaying) now else 0L
+        listeningPosition = position
+        listeningShow = player.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+    }
+
     private var sleepTimer = SleepTimer.OFF
     private var sleeping: Job? = null
     private var ticking: Job? = null
@@ -165,7 +188,12 @@ class PlaybackService : MediaLibraryService() {
             .setMediaButtonPreferences(skipButtons(SettingsRepository.DEFAULT_SKIP_BACK, SettingsRepository.DEFAULT_SKIP_FORWARD))
             .build()
 
-        scope.launch { settings.speed.collect { if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it) } }
+        scope.launch {
+            settings.speed.collect {
+                defaultSpeed = it
+                if (showSpeed == null && player.playbackParameters.speed != it) player.setPlaybackSpeed(it)
+            }
+        }
         scope.launch {
             settings.trimSilence.collect {
                 trimSilence = it
@@ -196,6 +224,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
+        recordListening(false)
         // The last save goes to the app's scope: this service's is cancelled below.
         val id = currentId
         val position = player.currentPosition
@@ -283,6 +312,10 @@ class PlaybackService : MediaLibraryService() {
         val start = startMs ?: here ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
         // In progress again, so it's in the right lists and your place in it is kept.
         if (first.episode.played) repository.startAgain(first.episode.id, start)
+        if (startMs == null && start == 0L) {
+            val intro = (repository.show(first.episode.showId).first()?.introSeconds ?: 0) * 1000L
+            if (intro < (first.episode.durationMs ?: Long.MAX_VALUE)) return intro
+        }
         return start
     }
 
@@ -353,6 +386,21 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun begin(id: Long, fromQueue: Boolean) {
         val saved = repository.episodeNow(id) ?: return
         if (currentId != id) return
+        showWatch?.cancel()
+        showWatch = scope.launch {
+            repository.show(saved.showId).collect { show ->
+                if (currentId != id) return@collect
+                showSpeed = show?.speedOverride
+                outroMs = (show?.outroSeconds ?: 0) * 1000L
+                val speed = showSpeed ?: defaultSpeed
+                if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+            }
+        }
+        if (fromQueue && player.currentPosition == 0L && saved.positionMs == 0L) {
+            val intro = (repository.show(saved.showId).first()?.introSeconds ?: 0) * 1000L
+            if (currentId != id) return
+            if (intro in 1 until (saved.durationMs ?: Long.MAX_VALUE)) player.seekTo(intro)
+        }
         // Automatically fetch any publisher-provided chapters and transcript so ad detection works immediately.
         scope.launch { repository.loadChapters(saved) }
         if (saved.transcriptUrl != null) scope.launch { transcripts.ensureShowTranscript(saved) }
@@ -392,7 +440,14 @@ class PlaybackService : MediaLibraryService() {
                 delay(1_000)
                 lastPositionMs = player.currentPosition
                 lastDurationMs = player.duration
-                if (++n % 10 == 0) saveCurrent()
+                if (++n % 10 == 0) {
+                    saveCurrent()
+                    recordListening(true)
+                }
+                if (outroMs in 1 until lastDurationMs && lastPositionMs >= lastDurationMs - outroMs) {
+                    outroMs = 0
+                    player.seekTo(lastDurationMs)
+                }
             }
         }
     }
@@ -401,11 +456,29 @@ class PlaybackService : MediaLibraryService() {
     private fun setSleepTimer(minutes: Int) {
         sleeping?.cancel()
         sleeping = null
-        player.pauseAtEndOfMediaItems = minutes == SleepArgs.END_OF_EPISODE
+        player.pauseAtEndOfMediaItems = minutes == SleepArgs.END_OF_EPISODE || minutes == SleepArgs.END_OF_CHAPTER
         sleepTimer = when {
+            minutes == SleepArgs.END_OF_CHAPTER -> SleepTimer(endOfChapter = true)
+            minutes == SleepArgs.EXTEND_FIVE || minutes == SleepArgs.EXTEND_FIFTEEN ->
+                SleepTimer(endsAt = maxOf(sleepTimer.endsAt, System.currentTimeMillis()) - minutes * 60_000L)
             minutes == SleepArgs.END_OF_EPISODE -> SleepTimer(endOfEpisode = true)
             minutes > 0 -> SleepTimer(endsAt = System.currentTimeMillis() + minutes * 60_000L)
             else -> SleepTimer.OFF
+        }
+        if (sleepTimer.endOfChapter) sleeping = scope.launch {
+            val id = currentId ?: return@launch
+            val at = player.currentPosition
+            // The last chapter uses the same pause-at-end path as End of episode.
+            val end = repository.chapters(id).first().firstOrNull { it.toc && it.startMs > at }?.startMs ?: return@launch
+            while (id == currentId) {
+                val left = end - player.currentPosition
+                if (left <= 0) {
+                    player.pause()
+                    setSleepTimer(SleepArgs.OFF)
+                    break
+                }
+                delay((left / player.playbackParameters.speed).toLong().coerceIn(30, 500))
+            }
         }
         if (sleepTimer.endsAt > 0) sleeping = scope.launch {
             // Checks the clock rather than trusting one long delay, which stops while the phone sleeps.
@@ -475,7 +548,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepTimer.endOfEpisode) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && (sleepTimer.endOfEpisode || sleepTimer.endOfChapter)) {
                 // The timer stopped it at the end of the episode: the next one waits, paused.
                 setSleepTimer(SleepArgs.OFF)
                 finishCurrent { if (player.hasNextMediaItem()) player.seekToNextMediaItem() else unload() }
@@ -489,6 +562,13 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val previous = currentId
+            if (previous != mediaItem?.episodeId) {
+                showWatch?.cancel()
+                outroMs = 0
+                showSpeed = null
+                if (sleepTimer.endOfChapter) setSleepTimer(SleepArgs.OFF)
+                recordListening(player.isPlaying, discontinuity = true)
+            }
             if (previous != null && previous != mediaItem?.episodeId) {
                 // Played to its end, or skipped from: finished, or saved where it was.
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -539,7 +619,12 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason != Player.DISCONTINUITY_REASON_SILENCE_SKIP) recordListening(player.isPlaying, discontinuity = true)
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            recordListening(isPlaying)
             if (!isPlaying) {
                 lastPositionMs = player.currentPosition
                 lastDurationMs = player.duration
@@ -550,7 +635,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             // Speed set from the system controls or the app is kept for next time.
-            scope.launch { settings.setSpeed(playbackParameters.speed) }
+            recordListening(player.isPlaying, discontinuity = true)
+            if (showSpeed == null) scope.launch { settings.setSpeed(playbackParameters.speed) }
         }
 
         override fun onPlayerError(error: PlaybackException) {

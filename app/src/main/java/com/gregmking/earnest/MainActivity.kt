@@ -1,6 +1,12 @@
 package com.gregmking.earnest
 
 import android.app.SearchManager
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.graphics.drawable.Icon
+import android.net.Uri
+import com.gregmking.earnest.playback.widget.EarnestWidget
+import com.gregmking.earnest.data.PodcastRepository
 import android.content.Intent
 import android.os.Bundle
 import android.provider.MediaStore
@@ -40,6 +46,37 @@ class MainActivity : ComponentActivity() {
     /** Episode opened directly from a new-episode notification (seq, episodeId). */
     private var openEpisode by mutableStateOf<Pair<Int, Long>?>(null)
 
+    private var feed by mutableStateOf<String?>(null)
+    private var document by mutableStateOf<Uri?>(null)
+    var floating by mutableStateOf(false)
+        private set
+
+    fun updatePip(watching: Boolean, playing: Boolean, ratio: Float) {
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        fun action(icon: Int, label: Int, command: String, code: Int) =
+            RemoteAction(Icon.createWithResource(this, icon), getString(label), getString(label),
+                EarnestWidget.button(this, command, code))
+        val commands = listOf(
+            action(R.drawable.ic_skip_back, R.string.skip_back_setting, EarnestWidget.BACK, 2),
+            action(if (playing) R.drawable.ic_pause_fill else R.drawable.ic_play_arrow_fill,
+                if (playing) R.string.pause else R.string.play, EarnestWidget.PLAY_PAUSE, 1),
+            action(R.drawable.ic_skip_forward, R.string.skip_forward_setting, EarnestWidget.FORWARD, 3),
+        )
+        setPictureInPictureParams(PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational((ratio.coerceIn(0.42f, 2.38f) * 1000).toInt(), 1000))
+            .setActions(commands).setAutoEnterEnabled(watching && playing).build())
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating = isInPictureInPictureMode
+    }
+
+    override fun onStop() {
+        if (floating) playback.setVideoMode(false)
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -63,6 +100,9 @@ class MainActivity : ComponentActivity() {
                     AppShell(
                         openNowPlaying = openNowPlaying,
                         openSearch = openSearch,
+                        sharedFeed = feed,
+                        document = document,
+                        consumed = { feed = null; document = null },
                         openEpisode = openEpisode,
                     )
                 }
@@ -79,6 +119,16 @@ class MainActivity : ComponentActivity() {
     /** Consumes the intent, so recreating the activity (rotation) doesn't ask again. */
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
+            Intent.ACTION_SEND, Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                if (uri?.scheme == "content") {
+                    document = uri
+                } else {
+                    val text = uri?.toString() ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    feed = sharedFeedUrl(text)
+                    openSearch++
+                }
+            }
             ACTION_OPEN_NOW_PLAYING -> openNowPlaying++
             ACTION_PLAY_NEW -> {
                 AppShortcuts.reportUsed(this, AppShortcuts.ID_PLAY_NEW)
@@ -100,7 +150,7 @@ class MainActivity : ComponentActivity() {
             }
             else -> return
         }
-        setIntent(Intent(intent).setAction(Intent.ACTION_MAIN))
+        setIntent(Intent(Intent.ACTION_MAIN))
     }
 
     companion object {
@@ -113,4 +163,9 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_EPISODE = "com.gregmking.earnest.OPEN_EPISODE"
         const val EXTRA_EPISODE_ID = "episode_id"
     }
+}
+
+internal fun sharedFeedUrl(text: String): String? {
+    val link = Regex("""(?i)(?:https?://|(?:feed|itpc|pcast|podcast):)\S+""").find(text)?.value ?: return null
+    return PodcastRepository.normalizeFeedUrl(link.replace(Regex("(?i)^(feed|itpc|pcast|podcast)://(?=https?://)"), ""))
 }

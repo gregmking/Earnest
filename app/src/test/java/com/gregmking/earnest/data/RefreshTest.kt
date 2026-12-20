@@ -68,6 +68,23 @@ class RefreshTest {
         assertEquals(0, db.chapters().count(episode))
     }
 
+    @Test fun `archive updates preserve show preferences and marking older leaves the selected episode alone`() = runBlocking {
+        val id = follow()
+        repository.preferences(id, 1.25f, 30, 45)
+        repository.refresh(id)
+        val show = db.shows().showNow(id)!!
+        assertEquals(1.25f, show.speedOverride)
+        assertEquals(30, show.introSeconds)
+        assertEquals(45, show.outroSeconds)
+        val (newest, oldest) = repository.episodes(id).first()
+        db.shows().update(show.copy(serial = true))
+        assertEquals(listOf(oldest.id, newest.id), repository.playQueue(oldest.id, true).map { it.episode.id })
+        repository.markBefore(id, newest.publishedAt)
+        assertEquals(listOf(false, true), repository.episodes(id).first().map { it.played })
+        repository.markBefore(id, Long.MAX_VALUE)
+        assertEquals(emptyList<Long>(), repository.newEpisodes().first().map { it.episode.id })
+    }
+
     private suspend fun follow(): Long = repository.follow("https://example.com/feed")
 
     private suspend fun titles(show: Long) = repository.episodes(show).first().map { it.title }

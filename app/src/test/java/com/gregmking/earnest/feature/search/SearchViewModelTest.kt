@@ -56,6 +56,14 @@ class SearchViewModelTest {
         vm = SearchViewModel(PodcastIndex(client), PodcastRepository(db, client))
     }
 
+    @Test fun `feed tokens never go to directory search`() {
+        val url = "https://feeds.example.com/private?token=abc"
+        vm.setQuery(url)
+        val found = await { it is SearchState.Results } as SearchState.Results
+        assertEquals(url, found.feedUrl)
+        assertTrue(asked.isEmpty())
+    }
+
     @After fun tearDown() = db.close()
 
     private fun await(check: (SearchState) -> Boolean): SearchState {

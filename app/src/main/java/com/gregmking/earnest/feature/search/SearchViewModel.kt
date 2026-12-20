@@ -1,6 +1,8 @@
 package com.gregmking.earnest.feature.search
 
 import androidx.lifecycle.ViewModel
+import com.gregmking.earnest.data.network.LoginRequired
+import com.gregmking.earnest.data.network.FeedLogin
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.NotAFeedException
 import com.gregmking.earnest.data.PodcastRepository
@@ -61,6 +63,39 @@ class SearchViewModel @Inject constructor(
     private val index: PodcastIndex,
     private val repository: PodcastRepository,
 ) : ViewModel() {
+    val trending = MutableStateFlow<List<SearchResult>>(emptyList())
+    val categories = MutableStateFlow<List<String>>(emptyList())
+    val category = MutableStateFlow<String?>(null)
+    val discovering = MutableStateFlow(false)
+    val configured get() = index.configured
+    private var browse: kotlinx.coroutines.Job? = null
+
+    fun discover(selected: String? = category.value) {
+        if (!configured) return
+        browse?.cancel()
+        category.value = selected
+        trending.value = emptyList()
+        discovering.value = true
+        browse = viewModelScope.launch {
+            launch {
+                try {
+                    trending.value = index.trending(selected)
+                } catch (_: java.io.IOException) {
+                } catch (_: IllegalArgumentException) {
+                } finally {
+                    if (selected == category.value) discovering.value = false
+                }
+            }
+            if (categories.value.isEmpty()) {
+                try {
+                    categories.value = index.categories()
+                } catch (_: java.io.IOException) {
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+        }
+    }
+
     private val query = MutableStateFlow("")
     private val _scope = MutableStateFlow<SearchScope?>(null)
 
@@ -110,7 +145,7 @@ class SearchViewModel @Inject constructor(
                 val feedUrl = q.takeIf(::looksLikeAddress)?.let(PodcastRepository::normalizeFeedUrl)
                 val episodes = repository.searchEpisodes(q)
                 _state.value = try {
-                    val shows = if (feedUrl != null && !index.configured) emptyList() else index.search(q)
+                    val shows = if (feedUrl != null || q.contains("://")) emptyList() else index.search(q)
                     SearchState.Results(q, shows, episodes, scope = null, feedUrl).also { found = it }
                         .let { if (scope == null) it else it.copy(episodes = emptyList(), scope = scope) }
                 } catch (e: CancellationException) {
@@ -133,20 +168,26 @@ class SearchViewModel @Inject constructor(
     fun setScope(scope: SearchScope?) { _scope.value = scope }
 
     /** Opens the show's page, reading its feed first if it's new to Earnest. */
-    fun open(feedUrl: String) = withBusy(feedUrl) {
-        events.send(SearchEvent.Open(repository.openShow(feedUrl)))
+    class Prompt(val request: LoginRequired, val url: String, val follow: Boolean)
+    val prompt = MutableStateFlow<Prompt?>(null)
+
+    fun open(feedUrl: String, login: FeedLogin? = null, follow: Boolean = false) = withBusy(feedUrl, follow) {
+        val id = repository.openShow(feedUrl, login)
+        if (follow) repository.follow(id) else events.send(SearchEvent.Open(id))
     }
 
-    fun setFollowed(feedUrl: String, follow: Boolean) = withBusy(feedUrl) {
+    fun setFollowed(feedUrl: String, follow: Boolean) = withBusy(feedUrl, follow) {
         if (follow) repository.follow(feedUrl) else repository.openShow(feedUrl).let { repository.unfollow(it) }
     }
 
-    private fun withBusy(feedUrl: String, block: suspend () -> Unit) {
+    private fun withBusy(feedUrl: String, follow: Boolean, block: suspend () -> Unit) {
         if (feedUrl in _busy.value) return
         _busy.update { it + feedUrl }
         viewModelScope.launch {
             try {
                 block()
+            } catch (e: LoginRequired) {
+                prompt.value = Prompt(e, feedUrl, follow)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

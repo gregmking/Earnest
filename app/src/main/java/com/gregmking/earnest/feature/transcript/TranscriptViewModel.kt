@@ -108,6 +108,8 @@ class TranscriptViewModel @Inject constructor(
         load(id)
     }
 
+    fun episode(id: Long) = podcasts.episodeWithShow(id)
+
     fun retry() { episodeId.value?.let(::load) }
 
     /** Transcribes the episode on the phone, in the background. */
