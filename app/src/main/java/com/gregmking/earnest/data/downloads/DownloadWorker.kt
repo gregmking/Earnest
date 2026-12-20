@@ -6,6 +6,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.gregmking.earnest.data.db.EpisodeDao
+import com.gregmking.earnest.data.db.ShowDao
+import com.gregmking.earnest.settings.SettingsRepository
+import kotlinx.coroutines.flow.first
 import com.gregmking.earnest.transcription.EpisodeAudio
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -22,6 +25,8 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val episodes: EpisodeDao,
+    private val shows: ShowDao,
+    private val settings: SettingsRepository,
     private val audio: EpisodeAudio,
 ) : CoroutineWorker(context, params) {
 
@@ -31,7 +36,19 @@ class DownloadWorker @AssistedInject constructor(
         val auto = inputData.getBoolean(KEY_AUTO, false)
 
         val episode = episodes.episodeNow(episodeId) ?: return Result.failure()
-        if (episode.isDownloaded && audio.copyOf(episode.audioUrl) != null) return Result.success()
+        if (episode.isDownloaded && audio.copyOf(episode.playbackUrl) != null) return Result.success()
+
+        // A Wi-Fi constraint may keep this job pending long after the refresh that queued it.
+        if (auto) {
+            val show = shows.showNow(episode.showId) ?: return Result.success()
+            if (episode.played || !show.followed || show.autoDownloadPaused ||
+                !(show.autoDownload ?: settings.autoDownload.first())
+            ) return Result.success()
+            if (episodes.unplayedAutoDownloadedCount(show.id) >= DownloadRepository.AUTO_PAUSE_THRESHOLD) {
+                shows.setAutoDownloadPaused(show.id, true)
+                return Result.success()
+            }
+        }
 
         return try {
             val file = coroutineScope {
@@ -45,6 +62,7 @@ class DownloadWorker @AssistedInject constructor(
                 downloadedAt = System.currentTimeMillis(),
                 downloadBytes = file.length(),
                 autoDownloaded = auto,
+                url = episode.audioUrl,
             )
             Result.success()
         } catch (e: CancellationException) {

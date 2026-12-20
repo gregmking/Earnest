@@ -23,8 +23,8 @@ import javax.inject.Singleton
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
     ],
-    version = 7,
-    autoMigrations = [AutoMigration(from = 1, to = 2)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications
+    version = 8,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 7, to = 8)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao

@@ -200,7 +200,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     ),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (state != SearchState.Idle) item(key = "scope") {
+                    if (state != SearchState.Idle && (state as? SearchState.Results)?.feedUrl == null) item(key = "scope") {
                         Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((option, label) in listOf(SearchScope.Podcasts to R.string.search_podcasts, SearchScope.YourEpisodes to R.string.search_scope_episodes)) {
                                 FilterChip(

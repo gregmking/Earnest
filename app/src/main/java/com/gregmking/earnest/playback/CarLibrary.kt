@@ -44,7 +44,11 @@ class CarLibrary @Inject constructor(
         TAB_SHOWS -> repository.followedShows().first().sortedByDescending { it.latestAt ?: 0 }.map {
             folder("$SHOW${it.show.id}", it.show.title, it.show.author, CarArtProvider.show(context, it.show.id).takeIf { _ -> it.show.imageUrl != null })
         }
-        else -> showId(parentId)?.let { id -> repository.episodesNow(repository.episodes(id).first().take(MOST).map { it.id }).map(::episode) }.orEmpty()
+        else -> showId(parentId)?.let { id ->
+            repository.show(id).first()?.let { show ->
+                repository.episodesNow(repository.archive(show).take(MOST).map { it.id }).map(::episode)
+            }
+        }.orEmpty()
     }
 
     /** The folder or episode behind an id. */
@@ -81,8 +85,9 @@ class CarLibrary @Inject constructor(
                 // "the latest episode of Field Notes"
                 ?: shows.filter { spokenKey(it.show.title).let { name -> name.isNotEmpty() && words.endsWith(" $name") } }.maxByOrNull { it.show.title.length }
                 ?: continue
-            val episodes = repository.episodes(show.show.id).first()
-            (episodes.firstOrNull { !it.played } ?: episodes.firstOrNull())?.let { return it.id }
+            val episodes = repository.archive(show.show)
+            (episodes.firstOrNull { !it.played && (!show.show.serial || it.type != "trailer") }
+                ?: episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull())?.let { return it.id }
         }
         return said.firstNotNullOfOrNull { words -> repository.searchEpisodes(words).firstOrNull()?.episode?.id }
     }

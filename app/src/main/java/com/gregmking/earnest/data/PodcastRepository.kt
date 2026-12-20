@@ -65,15 +65,26 @@ class PodcastRepository @Inject constructor(
 
     fun followedShows(): Flow<List<ShowSummary>> = shows.followed(newSince())
     fun followedFeedUrls(): Flow<List<String>> = shows.followedFeedUrls()
-    suspend fun markBefore(id: Long, before: Long) = episodes.markBefore(id, before, System.currentTimeMillis())
+    suspend fun markBefore(id: Long, before: Long): Set<Long> = db.withTransaction {
+        val changed = episodes.unplayedBefore(id, before).toSet()
+        if (changed.isNotEmpty()) episodes.markBefore(id, before, System.currentTimeMillis())
+        changed
+    }
 
-    suspend fun preferences(id: Long, speed: Float?, intro: Int, outro: Int) =
-        shows.preferences(id, speed, intro, outro)
+    suspend fun setSpeed(id: Long, speed: Float?) = shows.setSpeed(id, speed)
+
+    suspend fun setSkip(id: Long, intro: Boolean, seconds: Int) =
+        if (intro) shows.setIntro(id, seconds) else shows.setOutro(id, seconds)
 
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
 
     fun matchingNotes(showId: Long, term: String) = episodes.matchingNotes(showId, term)
+
+    suspend fun archive(show: ShowEntity): List<EpisodeEntity> {
+        val list = episodeList(show.id).first()
+        return if (show.serial) list.sortedWith(serialOrder) else list
+    }
 
     /** A show's episodes for its page: as [episodes], but without their show notes (description is null). */
     fun episodeList(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShowList(showId)
@@ -96,23 +107,19 @@ class PodcastRepository @Inject constructor(
             listOf(episodeId)
         } else {
             val start = episodes.episodeNow(episodeId)
-            val newIds = if (start != null && shows.showNow(start.showId)?.serial == true) {
-                episodes.forShowList(start.showId).first().sortedWith(serialOrder)
+            val serial = start?.let { shows.showNow(it.showId) }?.takeIf { it.serial }
+            val newIds = if (serial != null) {
+                archive(serial)
                     .filter { it.id == episodeId || (!it.played && it.type != "trailer") }.map { it.id }
             } else episodes.unplayedNewIds(newSince())
             val at = newIds.indexOf(episodeId)
             listOf(episodeId) + if (at >= 0) newIds.drop(at + 1) else newIds.filter { it != episodeId }
         }
-        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
-        return ids.mapNotNull(byId::get)
+        return episodesNow(ids)
     }
 
     /** New's unplayed episodes, for Play all. */
-    suspend fun newQueue(): List<EpisodeWithShow> {
-        val ids = episodes.unplayedNewIds(newSince())
-        val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
-        return ids.mapNotNull(byId::get)
-    }
+    suspend fun newQueue(): List<EpisodeWithShow> = episodesNow(episodes.unplayedNewIds(newSince()))
 
     suspend fun episodesNow(ids: List<Long>): List<EpisodeWithShow> {
         val byId = episodes.withShowNow(ids).associateBy { it.episode.id }
@@ -362,6 +369,7 @@ class PodcastRepository @Inject constructor(
                     positionMs = old.positionMs, lastPlayedAt = old.lastPlayedAt,
                     savedAt = old.savedAt, downloadedAt = old.downloadedAt,
                     downloadBytes = old.downloadBytes, autoDownloaded = old.autoDownloaded,
+                    downloadedUrl = old.playbackUrl.takeIf { old.isDownloaded },
                     // Once you've listened, the length is the player's own, which the feed's may not match.
                     durationMs = old.durationMs.takeIf { old.lastPlayedAt != null || old.positionMs > 0 } ?: fresh.durationMs,
                 )
@@ -371,7 +379,7 @@ class PodcastRepository @Inject constructor(
         val gone = (existing.keys - incoming.map { it.guid }.toSet())
             .mapNotNull { existing[it] }
             .filter { it.lastPlayedAt == null && !it.played && it.positionMs == 0L && it.savedAt == null && it.downloadedAt == null }
-        if (gone.isNotEmpty()) episodes.delete(gone.map { it.id })
+        gone.map { it.id }.chunked(900).forEach { episodes.delete(it) }
         if (changed.isNotEmpty()) episodes.update(changed)
         val ids = if (added.isNotEmpty()) episodes.insert(added) else emptyList()
 
@@ -477,8 +485,7 @@ class PodcastRepository @Inject constructor(
         fun normalizeFeedUrl(raw: String): String? {
             var s = raw.trim()
             if (s.isEmpty() || s.any { it.isWhitespace() }) return null
-            Regex("^(feed|pcast|itpc|podcast)://", RegexOption.IGNORE_CASE).find(s)?.let { s = "https://" + s.substring(it.range.last + 1) }
-            Regex("^feed:", RegexOption.IGNORE_CASE).find(s)?.let { s = s.substring(it.range.last + 1) }
+            s = s.replaceFirst(Regex("(?i)^(feed|pcast|itpc|podcast):(?://)?"), "")
             if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) s = "https://$s"
             val url = s.toHttpUrlOrNull() ?: return null
             return url.takeIf { it.host.contains('.') && it.username.isEmpty() && it.password.isEmpty() }?.toString()

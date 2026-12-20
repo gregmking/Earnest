@@ -31,6 +31,7 @@ class PlayerActions(
     val cancelDownload: (episodeId: Long) -> Unit = {},
     /** Deletes an episode's downloaded audio copy. */
     val removeDownload: (episodeId: Long) -> Unit = {},
+    val markBefore: (showId: Long, before: Long) -> Unit = { _, _ -> },
 )
 
 val LocalPlayerActions = staticCompositionLocalOf { PlayerActions({ _, _ -> }, {}, {}, {}, {}, {}, { _, _ -> }, {}) }

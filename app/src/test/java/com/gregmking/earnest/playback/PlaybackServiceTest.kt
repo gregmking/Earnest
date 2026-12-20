@@ -122,7 +122,8 @@ class PlaybackServiceTest {
     @Test fun `intro and speed overrides respect explicit seek and global speed`() {
         runBlocking {
             val show = repository.episodeNow(ids.first())!!.showId
-            repository.preferences(show, 1.5f, 30, 0)
+            repository.setSpeed(show, 1.5f)
+            repository.setSkip(show, true, 30)
         }
         send(Commands.PLAY_EPISODE, Args.playEpisode(ids.first(), null))
         until("show speed") { browser.playbackParameters.speed == 1.5f }
@@ -167,6 +168,15 @@ class PlaybackServiceTest {
     private fun ask(words: String) = browser.setMediaItem(
         MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(words).build()).build(),
     )
+
+    @Test fun `asking for a serial starts with the first unplayed episode and continues in order`() {
+        runBlocking {
+            val show = db.shows().showNow(repository.episodeNow(ids.first())!!.showId)!!
+            db.shows().update(show.copy(serial = true))
+        }
+        ask("The Field Notes")
+        until("serial queue") { queue() == listOf(ids[2], ids[0]) }
+    }
 
     @Test fun `asking for a show plays its newest unplayed episode`() {
         runBlocking { repository.finish(ids[0]) }

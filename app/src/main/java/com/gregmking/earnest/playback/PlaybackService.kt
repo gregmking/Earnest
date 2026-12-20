@@ -130,6 +130,7 @@ class PlaybackService : MediaLibraryService() {
         listeningShow = player.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty()
     }
 
+    private val activelyPlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
     private var sleepTimer = SleepTimer.OFF
     private var sleeping: Job? = null
     private var ticking: Job? = null
@@ -180,7 +181,10 @@ class PlaybackService : MediaLibraryService() {
         val sessionPlayer = object : ForwardingPlayer(player) {
             override fun seekForward() {
                 val ad = adSkipper.adAt(player.currentPosition)
-                if (ad != null) player.seekTo(ad.endMs) else super.seekForward()
+                if (ad == null) return super.seekForward()
+                val skipped = ad.endMs - player.currentPosition
+                player.seekTo(ad.endMs)
+                appScope.launch { settings.recordAd(skipped) }
             }
         }
         session = MediaLibrarySession.Builder(this, sessionPlayer, Callback())
@@ -339,10 +343,11 @@ class PlaybackService : MediaLibraryService() {
         val index = player.currentMediaItemIndex
         if (index !in 0 until player.mediaItemCount) return
         val current = player.getMediaItemAt(index)
+        if (current.episodeId != id) return
         if (current.mediaMetadata.isVideo == video) return
         applyVideoTrackState(video)
         val updated = episode.toMediaItem(video = video)
-        if (episode.episode.audioUrl == episode.episode.videoUrl) {
+        if (episode.episode.playbackUrl == episode.episode.videoUrl) {
             player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(updated.mediaMetadata).build())
         } else {
             val position = player.currentPosition.coerceAtLeast(0L)
@@ -388,18 +393,27 @@ class PlaybackService : MediaLibraryService() {
         if (currentId != id) return
         showWatch?.cancel()
         showWatch = scope.launch {
-            repository.show(saved.showId).collect { show ->
-                if (currentId != id) return@collect
-                showSpeed = show?.speedOverride
-                outroMs = (show?.outroSeconds ?: 0) * 1000L
-                val speed = showSpeed ?: defaultSpeed
-                if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
-            }
+            // Room invalidates this flow even when a different show refreshes. Do not undo
+            // a manual speed adjustment or re-arm an already skipped outro on those emissions.
+            var initial = true
+            repository.show(saved.showId)
+                .map { it?.speedOverride to (it?.outroSeconds ?: 0) }
+                .distinctUntilChanged()
+                .collect { (override, outro) ->
+                    if (currentId != id) return@collect
+                    if (initial || showSpeed != override) {
+                        showSpeed = override
+                        val speed = override ?: defaultSpeed
+                        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+                    }
+                    outroMs = outro * 1000L
+                    initial = false
+                }
         }
-        if (fromQueue && player.currentPosition == 0L && saved.positionMs == 0L) {
+        if (fromQueue && saved.positionMs == 0L) {
             val intro = (repository.show(saved.showId).first()?.introSeconds ?: 0) * 1000L
             if (currentId != id) return
-            if (intro in 1 until (saved.durationMs ?: Long.MAX_VALUE)) player.seekTo(intro)
+            if (intro in 1 until (saved.durationMs ?: Long.MAX_VALUE) && player.currentPosition < intro) player.seekTo(intro)
         }
         // Automatically fetch any publisher-provided chapters and transcript so ad detection works immediately.
         scope.launch { repository.loadChapters(saved) }
@@ -471,6 +485,9 @@ class PlaybackService : MediaLibraryService() {
             // The last chapter uses the same pause-at-end path as End of episode.
             val end = repository.chapters(id).first().firstOrNull { it.toc && it.startMs > at }?.startMs ?: return@launch
             while (id == currentId) {
+                // A paused or buffering player should not wake twice a second overnight.
+                activelyPlaying.first { it }
+                if (currentId != id) return@launch
                 val left = end - player.currentPosition
                 if (left <= 0) {
                     player.pause()
@@ -582,7 +599,8 @@ class PlaybackService : MediaLibraryService() {
             saveLength()
             lastPositionMs = player.currentPosition
             lastDurationMs = player.duration
-            scope.launch { settings.setLastEpisodeId(currentId) }
+            val loaded = currentId
+            scope.launch { settings.setLastEpisodeId(loaded) }
             session?.notifyChildrenChanged(CarLibrary.TAB_PROGRESS, Int.MAX_VALUE, null)
             // Set with a place of its own when it was chosen; otherwise the queue got here by itself.
             val fromQueue = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
@@ -624,6 +642,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            activelyPlaying.value = isPlaying
             recordListening(isPlaying)
             if (!isPlaying) {
                 lastPositionMs = player.currentPosition

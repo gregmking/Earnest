@@ -39,6 +39,15 @@ class UpNextTest {
     private fun item(id: Long) = MediaItem.Builder().setMediaId("$id").setUri("https://example.com/$id.mp3").build()
     private fun queue() = player.upNext().map { it.episodeId }
 
+    @Test fun `bulk marking removes runs without disturbing the loaded episode or unrelated entries`() {
+        player.addToUpNext(5)
+        player.addToUpNext(6)
+        player.addToUpNext(7)
+        player.removePlayedFromQueue(setOf(1L, 2L, 3L, 4L, 6L))
+        assertEquals(2L, player.currentMediaItem?.episodeId)
+        assertEquals(listOf(5L, 7L), queue())
+    }
+
     @Test fun `only what comes after the current episode is up next`() = assertEquals(listOf(3L, 4L), queue())
 
     @Test fun `Play next adds an episode, or moves one already coming up`() {

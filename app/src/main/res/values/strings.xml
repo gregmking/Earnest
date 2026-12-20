@@ -337,7 +337,7 @@
     <string name="download_wifi_only">Download on Wi-Fi only</string>
     <string name="download_wifi_only_summary">Wait for an unmetered connection for all episode downloads</string>
     <string name="remove_played_downloads">Remove played downloads</string>
-    <string name="remove_played_downloads_summary">Delete an episode\'s download once it\'s played. Saved episodes are kept.</string>
+    <string name="remove_played_downloads_summary">Remove downloads 24 hours after playing. Saved episodes are kept.</string>
     <string name="show_auto_download_on">Auto-download new episodes</string>
     <string name="show_auto_download_off">Stop auto-downloading</string>
     <string name="show_auto_download_paused">Auto-download paused after unplayed episodes</string>
@@ -385,4 +385,5 @@
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="sign_in">Sign in</string>
+    <string name="copy_quote">Copy quote</string>
 </resources>

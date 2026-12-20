@@ -120,7 +120,7 @@ class DownloadsAndSavedTest {
         repo.finish(epSaved)
 
         val removable = db.episodes().playedAutoRemovableDownloads().first()
-        assertEquals(listOf(epNormal), removable)
+        assertEquals(listOf(epNormal), removable.map { it.id })
     }
 
     @Test fun `a played episode downloaded again is kept until it's played again`() = runBlocking {
@@ -129,7 +129,7 @@ class DownloadsAndSavedTest {
         repo.finish(epId)
         db.episodes().setDownloaded(epId, System.currentTimeMillis() + 1_000, 5000L, autoDownloaded = false)
 
-        assertEquals(emptyList<Long>(), db.episodes().playedAutoRemovableDownloads().first())
+        assertTrue(db.episodes().playedAutoRemovableDownloads().first().isEmpty())
     }
 
     @Test fun `transcript copies are kept for audio another episode has downloaded`() = runBlocking {

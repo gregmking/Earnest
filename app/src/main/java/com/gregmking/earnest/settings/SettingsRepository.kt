@@ -57,6 +57,10 @@ class SettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun undoAd(ms: Long) {
+        if (ms > 0) local.edit { it[adsKey] = ((it[adsKey] ?: 0) - ms).coerceAtLeast(0) }
+    }
+
     suspend fun recordAd(ms: Long) {
         if (ms > 0) local.edit { it[adsKey] = (it[adsKey] ?: 0) + ms }
     }

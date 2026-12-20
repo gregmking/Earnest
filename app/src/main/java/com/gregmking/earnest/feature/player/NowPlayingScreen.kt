@@ -176,9 +176,13 @@ fun NowPlayingScreen(
     val adsMode by vm.adsMode.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
+    var videoSize by remember(player) { mutableStateOf(player.videoSize) }
+    var active by remember(player) { mutableStateOf(player.isPlaying) }
     var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) { videoSize = size }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { active = isPlaying }
             override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
                 speed = playbackParameters.speed
             }
@@ -212,14 +216,17 @@ fun NowPlayingScreen(
         }
     }
     val activity = androidx.activity.compose.LocalActivity.current as? com.gregmking.earnest.MainActivity
-    val watching = isVideo && !showTranscript && covers
-    val size = player.videoSize
-    val ratio = if (size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else 16f / 9
-    LaunchedEffect(watching, playPause.showPlay, ratio) {
-        activity?.updatePip(watching, !playPause.showPlay, ratio)
+    val watching = isVideo && !showTranscript && covers && sheet == null
+    val ratio = if (videoSize.height > 0) videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height else 16f / 9
+    LaunchedEffect(activity, watching, active, playPause.showPlay, ratio) {
+        activity?.updatePip(watching && active, !playPause.showPlay, ratio)
     }
     DisposableEffect(activity) {
         onDispose { activity?.updatePip(false, false, 16f / 9) }
+    }
+    LaunchedEffect(activity?.floating, isVideo) {
+        // There is no video to display when the queue rolls into an audio episode.
+        if (activity?.floating == true && !isVideo) activity.moveTaskToBack(true)
     }
     if (activity?.floating == true && isVideo) {
         androidx.media3.ui.compose.PlayerSurface(player = player, modifier = Modifier.fillMaxSize())

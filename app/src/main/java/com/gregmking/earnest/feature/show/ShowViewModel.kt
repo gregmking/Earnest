@@ -80,7 +80,7 @@ class ShowViewModel @AssistedInject constructor(
             show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size,
             seasons = episodes.mapNotNull { it.season }.distinct().sorted(),
             latest = if (show?.serial == true) archive.lastOrNull { !it.played && it.type != "trailer" }
-                ?: archive.lastOrNull() else episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
+                ?: archive.lastOrNull { it.type != "trailer" } ?: archive.lastOrNull() else episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
             cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),
             autoDownloadEffective = show?.autoDownload ?: globalAuto,
         )
@@ -94,12 +94,12 @@ class ShowViewModel @AssistedInject constructor(
         }
     }
 
-    fun markBefore(before: Long) {
-        viewModelScope.launch { repository.markBefore(showId, before) }
+    fun setSpeed(speed: Float?) {
+        viewModelScope.launch { repository.setSpeed(showId, speed) }
     }
 
-    fun preferences(speed: Float?, intro: Int, outro: Int) {
-        viewModelScope.launch { repository.preferences(showId, speed, intro, outro) }
+    fun setSkip(intro: Boolean, seconds: Int) {
+        viewModelScope.launch { repository.setSkip(showId, intro, seconds) }
     }
 
     val prompt = MutableStateFlow<LoginRequired?>(null)
@@ -133,7 +133,7 @@ class ShowViewModel @AssistedInject constructor(
         viewModelScope.launch { repository.setNotifyNew(showId, notify) }
     }
 
-    fun setAutoDownload(enabled: Boolean) {
+    fun setAutoDownload(enabled: Boolean?) {
         viewModelScope.launch { repository.setShowAutoDownload(showId, enabled) }
     }
 

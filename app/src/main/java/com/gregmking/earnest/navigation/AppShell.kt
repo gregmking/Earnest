@@ -222,6 +222,7 @@ fun AppShell(
                     }
                 }
             },
+            markBefore = playerVm::markBefore,
             setPlayed = { id, played ->
                 playerVm.setPlayed(id, played) { before ->
                     // The row may have just left the list, so there has to be a way back.

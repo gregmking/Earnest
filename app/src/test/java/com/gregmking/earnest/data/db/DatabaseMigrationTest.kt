@@ -26,9 +26,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36], application = Application::class)
 class DatabaseMigrationTest {
 
-    @Test fun `migrates v3 to v7, preserving episodes and clearing cached JSON chapters`() = runBlocking {
+    @Test fun `migrates v3 to v8, preserving episodes and clearing cached JSON chapters`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v3-v7-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v3-v8-test.db").apply { delete() }
         try {
             createSchemaDatabase(dbFile, version = 3)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
@@ -72,9 +72,9 @@ class DatabaseMigrationTest {
         }
     }
 
-    @Test fun `migrates v4 to v7, adding chaptersChecked and v6 columns`() = runBlocking {
+    @Test fun `migrates v4 to v8, adding chaptersChecked and v6 columns`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v4-v7-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v4-v8-test.db").apply { delete() }
         try {
             createSchemaDatabase(dbFile, version = 4)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
@@ -97,9 +97,9 @@ class DatabaseMigrationTest {
         }
     }
 
-    @Test fun `migrates v5 to v7, preserving data and adding downloads, saved, and notifications`() = runBlocking {
+    @Test fun `migrates v5 to v8, preserving data and adding downloads, saved, and notifications`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dbFile = File(context.cacheDir, "migration-v5-v7-test.db").apply { delete() }
+        val dbFile = File(context.cacheDir, "migration-v5-v8-test.db").apply { delete() }
         try {
             createSchemaDatabase(dbFile, version = 5)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)

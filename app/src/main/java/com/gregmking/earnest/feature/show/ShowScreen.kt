@@ -127,6 +127,7 @@ fun ShowScreen(
     val titleInBar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
     val layoutDirection = LocalLayoutDirection.current
     val page = MaterialTheme.colorScheme.page
+    val playerActions = LocalPlayerActions.current
     var mark by remember { mutableStateOf<Long?>(null) }
     var preferences by remember { mutableStateOf(false) }
     val search by vm.search.collectAsStateWithLifecycle()
@@ -137,7 +138,7 @@ fun ShowScreen(
             onDismissRequest = { mark = null },
             title = { Text(stringResource(if (all) R.string.mark_show else R.string.mark_older)) },
             text = { Text(stringResource(if (all) R.string.confirm_show else R.string.confirm_older)) },
-            confirmButton = { TextButton({ vm.markBefore(before); mark = null }) { Text(stringResource(R.string.mark_played)) } },
+            confirmButton = { TextButton({ playerActions.markBefore(showId, before); mark = null }) { Text(stringResource(R.string.mark_played)) } },
             dismissButton = { TextButton({ mark = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -209,7 +210,8 @@ fun ShowScreen(
                         }
                     }
                     if (preferences) {
-                        ModalBottomSheet(onDismissRequest = { preferences = false }) {
+                        ModalBottomSheet(onDismissRequest = { preferences = false },
+                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                             Column(
                                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -218,13 +220,18 @@ fun ShowScreen(
                                 if (show.followed) {
                                     FilterChip(show.notifyNew, { notifyChange(!show.notifyNew) }, { Text(stringResource(R.string.notifications_off)) })
                                     val auto = state?.autoDownloadEffective == true && !show.autoDownloadPaused
-                                    FilterChip(auto, { vm.setAutoDownload(!auto) }, { Text(stringResource(R.string.auto_download)) })
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(auto, { vm.setAutoDownload(!auto) }, { Text(stringResource(R.string.auto_download)) })
+                                        if (show.autoDownload != null) {
+                                            TextButton({ vm.setAutoDownload(null) }) { Text(stringResource(R.string.use_default)) }
+                                        }
+                                    }
                                 }
                                 Text(stringResource(R.string.playback_speed))
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(null, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { speed ->
                                         FilterChip(show.speedOverride == speed, {
-                                            vm.preferences(speed, show.introSeconds, show.outroSeconds)
+                                            vm.setSpeed(speed)
                                         }, { Text(speed?.let { "$it×" } ?: stringResource(R.string.use_default)) })
                                     }
                                 }
@@ -233,8 +240,7 @@ fun ShowScreen(
                                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf(0, 10, 15, 30, 45, 60, 90, 120).forEach { seconds ->
                                             FilterChip((if (intro) show.introSeconds else show.outroSeconds) == seconds, {
-                                                vm.preferences(show.speedOverride, if (intro) seconds else show.introSeconds,
-                                                    if (intro) show.outroSeconds else seconds)
+                                                vm.setSkip(intro, seconds)
                                             }, { Text(seconds.toString()) })
                                         }
                                     }

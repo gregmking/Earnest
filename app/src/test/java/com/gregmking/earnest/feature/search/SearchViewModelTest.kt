@@ -64,6 +64,23 @@ class SearchViewModelTest {
         assertTrue(asked.isEmpty())
     }
 
+    @Test fun `bare token URLs work with a port and a local search filter`() {
+        vm.setScope(SearchScope.YourEpisodes)
+        vm.setQuery("feeds.example.org:8443?token=abc")
+        val result = await { it is SearchState.Results } as SearchState.Results
+        assertEquals("https://feeds.example.org:8443/?token=abc", result.feedUrl)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun `clearing a local search never dispatches the old term to the directory`() {
+        vm.setScope(SearchScope.YourEpisodes)
+        vm.setQuery("history")
+        await { it is SearchState.Results }
+        vm.setQuery("")
+        await { it == SearchState.Idle }
+        assertTrue(asked.isEmpty())
+    }
+
     @After fun tearDown() = db.close()
 
     private fun await(check: (SearchState) -> Boolean): SearchState {

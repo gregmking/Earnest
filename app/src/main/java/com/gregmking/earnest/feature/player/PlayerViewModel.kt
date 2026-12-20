@@ -21,6 +21,7 @@ import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.insertUpNext
 import com.gregmking.earnest.playback.playNext
 import com.gregmking.earnest.playback.removeUpNext
+import com.gregmking.earnest.playback.removePlayedFromQueue
 import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -90,7 +91,9 @@ class PlayerViewModel @Inject constructor(
     /** Plays the skipped ad after all, from its start, and lets it play. */
     fun undoSkip(skip: SkippedAd) {
         adSkips.allow(skip.episodeId, skip.ad)
-        player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId }?.seekTo(skip.ad.startMs)
+        val current = player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId } ?: return
+        current.seekTo(skip.ad.startMs)
+        viewModelScope.launch { settings.undoAd(skip.skippedMs) }
     }
 
     fun notAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.notAnAd(episodeId, ad) } }
@@ -155,6 +158,13 @@ class PlayerViewModel @Inject constructor(
     }
     fun cancelDownload(episodeId: Long) = downloads.cancel(episodeId)
     fun removeDownload(episodeId: Long) { viewModelScope.launch { downloads.remove(episodeId) } }
+
+    fun markBefore(showId: Long, before: Long) {
+        viewModelScope.launch {
+            val changed = repository.markBefore(showId, before)
+            player.value?.removePlayedFromQueue(changed)
+        }
+    }
 
     /** Marks an episode played or unplayed; [onDone] gets it as it was, for [undoPlayed]. */
     fun setPlayed(episodeId: Long, played: Boolean, onDone: (EpisodeEntity) -> Unit) {

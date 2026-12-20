@@ -16,6 +16,8 @@ class IncomingTest {
         assertEquals("https://shows.example.org/rss", sharedFeedUrl("feed:https://shows.example.org/rss"))
         assertNull(sharedFeedUrl("https://user:pass@shows.example.org/rss"))
         assertNull(sharedFeedUrl("content://file"))
+        assertEquals("https://example.org/f", sharedFeedUrl("podcast://https://example.org/f"))
+        assertEquals("https://example.org/f", sharedFeedUrl("pcast:example.org/f"))
     }
 
     @Test fun `only HTTPS Basic challenges can ask for a password`() {

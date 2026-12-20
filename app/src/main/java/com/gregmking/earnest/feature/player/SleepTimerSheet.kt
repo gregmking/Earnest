@@ -69,7 +69,7 @@ internal fun SleepTimerSheet(timer: SleepTimer, hasChapters: Boolean = false, on
         scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
     }
     val options = listOfNotNull(
-        if (hasChapters) SleepArgs.END_OF_CHAPTER to stringResource(R.string.chapter_end) else null,
+        if (hasChapters || timer.endOfChapter) SleepArgs.END_OF_CHAPTER to stringResource(R.string.chapter_end) else null,
         15 to pluralStringResource(R.plurals.minutes, 15, 15),
         30 to pluralStringResource(R.plurals.minutes, 30, 30),
         45 to pluralStringResource(R.plurals.minutes, 45, 45),

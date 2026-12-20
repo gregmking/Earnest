@@ -121,10 +121,12 @@ class MainActivity : ComponentActivity() {
         when (intent?.action) {
             Intent.ACTION_SEND, Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
                 if (uri?.scheme == "content") {
                     document = uri
                 } else {
-                    val text = uri?.toString() ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    val text = uri?.toString() ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                        ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
                     feed = sharedFeedUrl(text)
                     openSearch++
                 }
@@ -167,5 +169,5 @@ class MainActivity : ComponentActivity() {
 
 internal fun sharedFeedUrl(text: String): String? {
     val link = Regex("""(?i)(?:https?://|(?:feed|itpc|pcast|podcast):)\S+""").find(text)?.value ?: return null
-    return PodcastRepository.normalizeFeedUrl(link.replace(Regex("(?i)^(feed|itpc|pcast|podcast)://(?=https?://)"), ""))
+    return PodcastRepository.normalizeFeedUrl(link)
 }

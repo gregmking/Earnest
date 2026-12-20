@@ -117,8 +117,27 @@ fun TranscriptView(
             state.running?.let { Progress(it, onStop, Modifier.padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
             val context = LocalContext.current
             var query by remember(t.transcript.episodeId) { mutableStateOf("") }
-            val share: (TranscriptLineEntity) -> Unit = { line ->
-                episode?.let { context.startActivity(shareIntent(it, line.startMs, line.text)) }
+            var quote by remember(t.transcript.episodeId) { mutableStateOf<TranscriptLineEntity?>(null) }
+            val share: (TranscriptLineEntity) -> Unit = { quote = it }
+            quote?.let { line ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { quote = null },
+                    title = { Text(stringResource(R.string.share_quote)) },
+                    text = { Text(line.text, maxLines = 8, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    confirmButton = {
+                        TextButton(enabled = episode?.episode?.id == t.transcript.episodeId, onClick = {
+                            episode?.let { context.startActivity(shareIntent(it, line.startMs, line.text)) }
+                            quote = null
+                        }) { Text(stringResource(R.string.share)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            val clip = android.content.ClipData.newPlainText(null, line.text)
+                            context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                            quote = null
+                        }) { Text(stringResource(R.string.copy_quote)) }
+                    },
+                )
             }
             OutlinedTextField(query, { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = if (state.running == null) clearTop else 0.dp),

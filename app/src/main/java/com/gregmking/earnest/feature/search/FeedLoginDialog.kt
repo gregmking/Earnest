@@ -20,6 +20,9 @@ internal fun FeedLoginDialog(request: LoginRequired, dismiss: () -> Unit, submit
     var password by remember(request) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+        ),
         title = { Text(stringResource(R.string.private_feed)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
