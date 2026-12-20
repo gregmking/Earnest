@@ -10,15 +10,21 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
-    /** The shows you follow. New episodes are counted from [since], as the New tab lists them. */
+    /**
+     * The shows you follow. New episodes are counted from [since], as the New tab lists them.
+     * One pass over each show's episodes for all four numbers: this runs again on every change
+     * to episodes, which includes a saved position every few seconds while something plays.
+     */
     @Query(
         """
         SELECT s.*,
-            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.isNew = 1 AND e.played = 0 AND e.publishedAt >= :since) AS newCount,
-            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id AND e.positionMs > 0 AND e.played = 0) AS inProgressCount,
-            (SELECT COUNT(*) FROM episodes e WHERE e.showId = s.id) AS episodeCount,
-            (SELECT MAX(e.publishedAt) FROM episodes e WHERE e.showId = s.id) AS latestAt
-        FROM shows s WHERE s.followed = 1
+            COALESCE(SUM(e.isNew = 1 AND e.played = 0 AND e.publishedAt >= :since), 0) AS newCount,
+            COALESCE(SUM(e.positionMs > 0 AND e.played = 0), 0) AS inProgressCount,
+            COUNT(e.id) AS episodeCount,
+            MAX(e.publishedAt) AS latestAt
+        FROM shows s LEFT JOIN episodes e ON e.showId = s.id
+        WHERE s.followed = 1
+        GROUP BY s.id
         """,
     )
     fun followed(since: Long): Flow<List<ShowSummary>>
@@ -40,6 +46,10 @@ interface ShowDao {
 
     @Insert
     suspend fun insert(show: ShowEntity): Long
+
+    /** A feed that hadn't changed: only when it was checked moves on, nothing else about the show. */
+    @Query("UPDATE shows SET refreshedAt = :now WHERE id = :id")
+    suspend fun setRefreshedAt(id: Long, now: Long)
 
     @Update
     suspend fun update(show: ShowEntity)
@@ -83,6 +93,24 @@ interface ShowDao {
 interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE showId = :showId ORDER BY publishedAt DESC, id DESC")
     fun forShow(showId: Long): Flow<List<EpisodeEntity>>
+
+    /**
+     * [forShow] without the show notes, which a show's episode list never shows: they're most of
+     * the data, a whole back catalogue's worth, read again on every change to episodes (a saved
+     * position every few seconds while something plays) and kept while the page is open.
+     * Lists every column but description; one added to [EpisodeEntity] belongs here too.
+     */
+    @Query(
+        """
+        SELECT
+        id, showId, guid, title, NULL AS description, publishedAt, durationMs, audioUrl, audioType,
+        audioBytes, imageUrl, link, season, number, type, chaptersUrl, transcriptUrl, transcriptType,
+        videoUrl, videoType, isNew, played, positionMs, lastPlayedAt, savedAt, downloadedAt,
+        downloadBytes, autoDownloaded
+        FROM episodes WHERE showId = :showId ORDER BY publishedAt DESC, id DESC
+        """,
+    )
+    fun forShowList(showId: Long): Flow<List<EpisodeEntity>>
 
     @Query("SELECT * FROM episodes WHERE showId = :showId")
     suspend fun forShowNow(showId: Long): List<EpisodeEntity>
@@ -177,12 +205,14 @@ interface EpisodeDao {
 
     /**
      * Played episodes' audio addresses, for letting go of copies kept for transcripts. Leaves out
-     * any address an episode still has downloaded (the same audio can be in two shows).
+     * any address an episode still has downloaded (the same audio can be in two shows). The
+     * downloaded addresses are listed once, not looked up again for every played episode: this
+     * runs for the whole time the app is alive, again on every change to episodes.
      */
     @Query(
         """
-        SELECT DISTINCT e.audioUrl FROM episodes e WHERE e.played = 1 AND e.downloadedAt IS NULL
-            AND NOT EXISTS (SELECT 1 FROM episodes d WHERE d.downloadedAt IS NOT NULL AND d.audioUrl = e.audioUrl)
+        SELECT DISTINCT audioUrl FROM episodes WHERE played = 1 AND downloadedAt IS NULL
+            AND audioUrl NOT IN (SELECT audioUrl FROM episodes WHERE downloadedAt IS NOT NULL)
         """,
     )
     fun playedTransientAudioUrls(): Flow<List<String>>
@@ -241,6 +271,10 @@ interface EpisodeDao {
 interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE episodeId = :episodeId ORDER BY startMs")
     fun forEpisode(episodeId: Long): Flow<List<ChapterEntity>>
+
+    /** Every chapter stored for a show's episodes, so a feed read can leave the unchanged ones alone. */
+    @Query("SELECT c.* FROM chapters c JOIN episodes e ON e.id = c.episodeId WHERE e.showId = :showId")
+    suspend fun forShowNow(showId: Long): List<ChapterEntity>
 
     @Query("SELECT COUNT(*) FROM chapters WHERE episodeId = :episodeId")
     suspend fun count(episodeId: Long): Int

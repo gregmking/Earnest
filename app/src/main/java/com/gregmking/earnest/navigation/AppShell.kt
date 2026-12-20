@@ -135,8 +135,9 @@ fun AppShell(
     LaunchedEffect(playerVm) { playerVm.connect() }
     val player by playerVm.player.collectAsStateWithLifecycle()
     val nowPlaying = rememberNowPlaying(player)
-    val activeDownloads by playerVm.activeDownloads.collectAsStateWithLifecycle()
-    val downloadState = remember(activeDownloads) { DownloadState(activeDownloads) }
+    // Read only by the rows and buttons that show it, so a new percent doesn't recompose the shell.
+    val activeDownloads = playerVm.activeDownloads.collectAsStateWithLifecycle()
+    val downloadState = remember(activeDownloads) { DownloadState { activeDownloads.value } }
     val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
     val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
     val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())

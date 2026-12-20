@@ -8,6 +8,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,7 +20,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 
 /** The corner radius artwork uses at [size]: rounder for bigger art, as in Refrain. */
 fun artCorner(size: Dp): Dp = when {
@@ -43,14 +48,7 @@ fun Artwork(
         if (url == null) {
             ArtPlaceholder(size)
         } else {
-            SubcomposeAsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                loading = { FallbackArtwork(fallbackUrl, url, size) },
-                error = { FallbackArtwork(fallbackUrl, url, size) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            ArtImage(url) { FallbackArtwork(fallbackUrl, url, size) }
         }
     }
 }
@@ -58,14 +56,7 @@ fun Artwork(
 @Composable
 private fun FallbackArtwork(fallbackUrl: String?, primaryUrl: String, size: Dp) {
     if (fallbackUrl != null && fallbackUrl != primaryUrl) {
-        SubcomposeAsyncImage(
-            model = fallbackUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            loading = { ArtPlaceholder(size) },
-            error = { ArtPlaceholder(size) },
-            modifier = Modifier.fillMaxSize(),
-        )
+        ArtImage(fallbackUrl) { ArtPlaceholder(size) }
     } else {
         ArtPlaceholder(size)
     }
@@ -78,16 +69,27 @@ fun FillArtwork(url: String?, shape: Shape, modifier: Modifier = Modifier) {
         if (url == null) {
             ArtPlaceholder(48.dp)
         } else {
-            SubcomposeAsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                loading = { ArtPlaceholder(48.dp) },
-                error = { ArtPlaceholder(48.dp) },
-                modifier = Modifier.fillMaxSize(),
-            )
+            ArtImage(url) { ArtPlaceholder(48.dp) }
         }
     }
+}
+
+/**
+ * The picture at [url], with [standIn] shown beneath it until it has loaded (and in its place if
+ * it can't be). A plain AsyncImage rather than SubcomposeAsyncImage: subcomposition for every
+ * picture costs a lot in scrolling lists, which is where most artwork is.
+ */
+@Composable
+private fun ArtImage(url: String, standIn: @Composable () -> Unit) {
+    var loaded by remember(url) { mutableStateOf(false) }
+    if (!loaded) standIn()
+    AsyncImage(
+        model = url,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        onState = { loaded = it is AsyncImagePainter.State.Success },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable

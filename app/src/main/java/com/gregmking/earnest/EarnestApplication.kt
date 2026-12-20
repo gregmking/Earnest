@@ -8,11 +8,14 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.gregmking.earnest.data.refresh.EpisodeNotifier
 import com.gregmking.earnest.data.refresh.RefreshWorker
+import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.playback.widget.EarnestWidget
 import com.gregmking.earnest.transcription.AudioCleanup
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class EarnestApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider {
@@ -20,14 +23,20 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var audioCleanup: AudioCleanup
     @Inject lateinit var notifier: EpisodeNotifier
+    @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
-        notifier.ensureChannel()
-        RefreshWorker.schedule(this)
-        AppShortcuts.publish(this)
-        EarnestWidget.refreshPreview(this)
         audioCleanup.start()
+        EarnestWidget.refreshPreview(this)
+        // Housekeeping that nothing on screen waits for: off the main thread, so the first frame
+        // (or the playback service, when that's what started the process) isn't held up by
+        // system calls, drawing the shortcut icons and starting WorkManager.
+        scope.launch {
+            notifier.ensureChannel()
+            RefreshWorker.schedule(this@EarnestApplication)
+            AppShortcuts.publish(this@EarnestApplication)
+        }
     }
 
     // Artwork loads through the app's own HTTP client and disk cache.

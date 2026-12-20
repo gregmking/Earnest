@@ -60,6 +60,7 @@ import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.SwipeAction
 import com.gregmking.earnest.core.ui.highlight
 import com.gregmking.earnest.core.ui.publishDate
+import com.gregmking.earnest.core.ui.rememberProgressOf
 import com.gregmking.earnest.core.ui.rememberStackRowShape
 import com.gregmking.earnest.core.ui.runningTime
 import com.gregmking.earnest.data.db.EpisodeEntity
@@ -94,7 +95,7 @@ fun EpisodeRow(
     val nowPlaying = LocalNowPlaying.current
     val downloads = LocalDownloads.current
     val actions = LocalPlayerActions.current
-    val downloadProgress = downloads.progressOf(episode.id)
+    val downloadProgress = downloads.rememberProgressOf(episode.id)
     val downloading = downloadProgress != null
     val haptics = rememberHaptics()
     val context = LocalContext.current
