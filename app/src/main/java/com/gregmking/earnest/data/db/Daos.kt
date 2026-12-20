@@ -44,7 +44,17 @@ interface ShowDao {
     @Update
     suspend fun update(show: ShowEntity)
 
-    @Query("UPDATE shows SET followed = :followed, followedAt = CASE WHEN :followed THEN :now ELSE followedAt END WHERE id = :id")
+    /** Unfollowing also turns off the show's notifications and its auto-download choice, so following again starts fresh. */
+    @Query(
+        """
+        UPDATE shows SET followed = :followed,
+            followedAt = CASE WHEN :followed THEN :now ELSE followedAt END,
+            notifyNew = CASE WHEN :followed THEN notifyNew ELSE 0 END,
+            autoDownload = CASE WHEN :followed THEN autoDownload ELSE NULL END,
+            autoDownloadPaused = CASE WHEN :followed THEN autoDownloadPaused ELSE 0 END
+        WHERE id = :id
+        """,
+    )
     suspend fun setFollowed(id: Long, followed: Boolean, now: Long)
 
     @Query("UPDATE shows SET notifyNew = :notify WHERE id = :id")

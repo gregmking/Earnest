@@ -72,7 +72,9 @@ class PlayerConnection @Inject constructor(
                         .buildAsync().await()
                     _sleepTimer.value = SleepTimer.from(controller.sessionExtras)
                     if (controller.mediaItemCount == 0) {
-                        controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY)
+                        // Waited for, so Up next asked for right after launch joins the restored queue
+                        // instead of finding it empty and starting the episode.
+                        runCatching { controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY).await() }
                     }
                     _player.value = controller
                     return@launch

@@ -159,6 +159,6 @@ class EpisodeNotifier @Inject constructor(
         private const val SUMMARY_ID = 40_000
         private const val MAX_INDIVIDUAL = 5
 
-        fun notificationId(episodeId: Long): Int = 40_001 + (episodeId.hashCode() and 0x0FFF_FFFF)
+        fun notificationId(episodeId: Long): Int = 40_001 + (episodeId.hashCode() and 0x03FF_FFFF)
     }
 }
