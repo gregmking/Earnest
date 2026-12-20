@@ -181,14 +181,16 @@ fun EpisodeRow(
                                 if (!(current && nowPlaying.playing) && LocalDensity.current.fontScale < 1.5f) EpisodeProgress(episode, Modifier.width(44.dp))
                             }
                             if (downloading) {
+                                val downloadingLabel = stringResource(R.string.downloading)
+                                val indicatorMod = Modifier.size(16.dp).semantics { contentDescription = downloadingLabel }
                                 if (downloadProgress > 0f) {
                                     CircularProgressIndicator(
                                         progress = { downloadProgress },
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = indicatorMod,
                                     )
                                 } else {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = indicatorMod)
                                 }
                             } else if (episode.isDownloaded) {
                                 Icon(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -31,6 +32,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -179,6 +181,7 @@ fun EpisodeScreen(
     val page = MaterialTheme.colorScheme.page
     val uriHandler = LocalUriHandler.current
     var menuOpen by remember { mutableStateOf(false) }
+    var confirmRemoveDownload by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().padding(start = contentPadding.calculateStartPadding(layoutDirection), end = contentPadding.calculateEndPadding(layoutDirection)),
@@ -229,7 +232,7 @@ fun EpisodeScreen(
                             }
                         }
                         ep.isDownloaded -> IconButton(
-                            onClick = { haptics.press(); actions.removeDownload(ep.id) },
+                            onClick = { haptics.press(); confirmRemoveDownload = true },
                             shapes = IconButtonDefaults.shapes(),
                         ) {
                             Icon(
@@ -442,4 +445,19 @@ fun EpisodeScreen(
             }
         }
     }
+    if (confirmRemoveDownload) AlertDialog(
+        onDismissRequest = { confirmRemoveDownload = false },
+        title = { Text(stringResource(R.string.remove_download_title)) },
+        text = { Text(stringResource(R.string.remove_download_message)) },
+        confirmButton = {
+            TextButton(onClick = { confirmRemoveDownload = false; actions.removeDownload(episodeId) }) {
+                Text(stringResource(R.string.remove_download))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { confirmRemoveDownload = false }) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }

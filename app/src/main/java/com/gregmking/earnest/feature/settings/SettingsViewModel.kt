@@ -58,20 +58,16 @@ class SettingsViewModel @Inject constructor(
     fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
     fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }
 
-    private val _diskAudio = MutableStateFlow(0L)
+    private val refreshAudioSize = MutableStateFlow(0)
     /** Space taken by downloaded and transcript audio copies, in bytes. */
-    val keptAudio: StateFlow<Long> = combine(_diskAudio, repository.downloadedBytes()) { disk, tracked ->
-        maxOf(disk, tracked)
+    val keptAudio: StateFlow<Long> = combine(refreshAudioSize, repository.downloadedBytes()) { _, _ ->
+        withContext(Dispatchers.IO) { audio.size() }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     fun clearKeptAudio() {
         viewModelScope.launch(Dispatchers.IO) {
             downloads.clearAll()
-            _diskAudio.value = 0L
+            refreshAudioSize.value++
         }
-    }
-
-    init {
-        viewModelScope.launch(Dispatchers.IO) { _diskAudio.value = audio.size() }
     }
 }

@@ -319,6 +319,8 @@
     <string name="downloading">Downloading</string>
     <string name="cancel_download">Cancel download</string>
     <string name="remove_download">Remove download</string>
+    <string name="remove_download_title">Remove download?</string>
+    <string name="remove_download_message">The downloaded audio file will be deleted from this device. You can still stream or download it again anytime.</string>
     <string name="download_started">Downloading episode</string>
     <string name="download_removed">Download removed</string>
     <string name="clear_downloads">Clear</string>

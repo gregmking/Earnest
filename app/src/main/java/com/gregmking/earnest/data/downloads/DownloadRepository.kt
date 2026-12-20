@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.gregmking.earnest.data.db.EpisodeDao
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.withContext
 
 /**
@@ -61,6 +63,7 @@ class DownloadRepository @Inject constructor(
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .addTag(TAG_DOWNLOAD)
+            .addTag(episodeTag(episodeId))
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(
             workName(episodeId),
@@ -121,11 +124,24 @@ class DownloadRepository @Inject constructor(
         }
     }
 
-    /** Reconciles DB download flags with files actually present on disk. */
+    /** Reconciles DB download flags with files on disk and restores queued WorkManager jobs after process restart. */
     suspend fun reconcile() = withContext(Dispatchers.IO) {
         for (ep in episodes.downloadedEpisodesNow()) {
             if (audio.copyOf(ep.audioUrl) == null) {
                 episodes.setDownloaded(ep.id, downloadedAt = null, downloadBytes = null, autoDownloaded = false)
+            }
+        }
+        runCatching {
+            val infos = WorkManager.getInstance(context).getWorkInfosByTag(TAG_DOWNLOAD).await()
+            val pendingIds = infos.mapNotNull { info ->
+                if (info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.RUNNING) {
+                    info.tags.firstNotNullOfOrNull { tag -> tag.removePrefix(EPISODE_TAG_PREFIX).takeIf { it != tag }?.toLongOrNull() }
+                } else null
+            }
+            if (pendingIds.isNotEmpty()) {
+                _activeProgress.update { current ->
+                    pendingIds.fold(current) { acc, id -> if (id in acc) acc else acc + (id to 0f) }
+                }
             }
         }
     }
@@ -140,9 +156,11 @@ class DownloadRepository @Inject constructor(
 
     companion object {
         const val TAG_DOWNLOAD = "earnest-download"
+        private const val EPISODE_TAG_PREFIX = "ep:"
         /** Quietly pause auto-downloading for a show after this many consecutive unplayed auto-downloads. */
         const val AUTO_PAUSE_THRESHOLD = 5
 
         fun workName(episodeId: Long) = "download-$episodeId"
+        fun episodeTag(episodeId: Long) = "$EPISODE_TAG_PREFIX$episodeId"
     }
 }

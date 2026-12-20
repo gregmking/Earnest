@@ -72,7 +72,9 @@ class PlayerConnection @Inject constructor(
                         .buildAsync().await()
                     _sleepTimer.value = SleepTimer.from(controller.sessionExtras)
                     if (controller.mediaItemCount == 0) {
-                        controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY)
+                        runCatching {
+                            controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY).await()
+                        }
                     }
                     _player.value = controller
                     return@launch
@@ -91,13 +93,32 @@ class PlayerConnection @Inject constructor(
     fun playEpisode(episodeId: Long, startMs: Long? = null) =
         send(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
 
+    /** Plays [episodeId] and suspends until the command is delivered (used from notification actions). */
+    suspend fun playEpisodeAndWait(episodeId: Long, startMs: Long? = null) {
+        connect()
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
+            _player.filterNotNull().first()
+                .sendCustomCommand(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
+                .await()
+        }
+    }
+
     /** Puts [episodeId] at the end of Up Next, or plays it if nothing is loaded. */
     fun addToUpNext(episodeId: Long) {
         connect()
-        scope.launch(Dispatchers.Main) {
+        scope.launch(Dispatchers.Main) { addToUpNextAndWait(episodeId) }
+    }
+
+    /** Puts [episodeId] at the end of Up Next (or plays it if idle) and suspends until delivered. */
+    suspend fun addToUpNextAndWait(episodeId: Long) {
+        connect()
+        kotlinx.coroutines.withContext(Dispatchers.Main) {
             val controller = _player.filterNotNull().first()
             if (controller.mediaItemCount == 0) {
-                playEpisode(episodeId)
+                controller.sendCustomCommand(
+                    SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY),
+                    Args.playEpisode(episodeId, null),
+                ).await()
             } else {
                 controller.addToUpNext(episodeId)
             }

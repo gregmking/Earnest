@@ -10,8 +10,8 @@ Everything Earnest keeps is stored in its own private app storage on your phone:
 
 - the shows you follow, and their episode lists
 - copies of show, episode and chapter artwork, resized for the screen
-- which episodes you've played, and where you stopped in each
-- transcripts you've loaded or generated on your phone, along with optional cached episode audio and downloaded speech models
+- which episodes you've played, saved, or downloaded, and where you stopped in each
+- transcripts you've loaded or generated on your phone, along with downloaded episode audio and optional speech models
 - your settings
 
 Only your settings (such as the theme) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Uninstalling Earnest, or clearing its storage in Android's settings, deletes everything else.

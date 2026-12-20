@@ -6,10 +6,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,6 +30,7 @@ class EpisodeAudio @Inject constructor(
     private val client: OkHttpClient,
 ) {
     private val root get() = File(context.noBackupFilesDir, "audio")
+    private val locks = Array(16) { Mutex() }
 
     /** Where the copy of [audioUrl] is kept, whether or not it's there. Named by the address, so the player can find it. */
     fun file(audioUrl: String): File {
@@ -37,39 +41,46 @@ class EpisodeAudio @Inject constructor(
     /** The copy of [audioUrl], if it's been fully downloaded. */
     fun copyOf(audioUrl: String): File? = file(audioUrl).takeIf { it.isFile }
 
-    /** Downloads [audioUrl] unless it's here already. [onProgress] gets 0 to 1 when the size is known. */
+    /**
+     * Downloads [audioUrl] unless it's here already. Serialized per URL so concurrent offline
+     * download and transcription jobs share one transfer instead of racing on the same file.
+     * [onProgress] gets 0 to 1 when the size is known.
+     */
     suspend fun download(audioUrl: String, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
-        copyOf(audioUrl)?.let { return@withContext it }
-        root.mkdirs()
-        val target = file(audioUrl)
-        val partial = File(root, target.name + ".part")
-        try {
-            client.newCall(Request.Builder().url(audioUrl).build()).await().use { response ->
-                if (!response.isSuccessful) throw IOException("Episode download answered ${response.code}")
-                val total = response.body.contentLength()
-                var done = 0L
-                response.body.byteStream().use { input ->
-                    partial.outputStream().buffered().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var reported = -1
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            output.write(buffer, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val percent = (done * 100 / total).toInt()
-                                if (percent != reported) { reported = percent; onProgress(done.toFloat() / total) }
+        val lock = locks[(audioUrl.hashCode() and 0x7fffffff) % locks.size]
+        lock.withLock {
+            copyOf(audioUrl)?.let { return@withLock it }
+            root.mkdirs()
+            val target = file(audioUrl)
+            val partial = File(root, "${target.name}.${UUID.randomUUID()}.part")
+            try {
+                client.newCall(Request.Builder().url(audioUrl).build()).await().use { response ->
+                    if (!response.isSuccessful) throw IOException("Episode download answered ${response.code}")
+                    val total = response.body.contentLength()
+                    var done = 0L
+                    response.body.byteStream().use { input ->
+                        partial.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var reported = -1
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n)
+                                done += n
+                                if (total > 0) {
+                                    val percent = (done * 100 / total).toInt()
+                                    if (percent != reported) { reported = percent; onProgress(done.toFloat() / total) }
+                                }
                             }
                         }
                     }
                 }
+                if (!partial.renameTo(target)) throw IOException("Couldn't keep the episode's audio")
+                target
+            } finally {
+                partial.delete()
             }
-            if (!partial.renameTo(target)) throw IOException("Couldn't keep the episode's audio")
-            target
-        } finally {
-            partial.delete()
         }
     }
 

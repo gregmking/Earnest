@@ -54,6 +54,7 @@ class DownloadWorker @AssistedInject constructor(
             throw e
         } catch (_: IOException) {
             if (runAttemptCount < 3) {
+                downloads.reportProgress(episodeId, 0f)
                 Result.retry()
             } else {
                 downloads.markFinished(episodeId)

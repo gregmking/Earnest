@@ -52,12 +52,14 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
     private var eqY1 = FloatArray(0)
     private var eqY2 = FloatArray(0)
 
-    // Compressor & crossfade state
+    // Compressor, crossfade, and scratch frame state (preallocated to avoid GC on the audio thread)
     private var attackCoeff = 0f
     private var releaseCoeff = 0f
     private var envelope = 0f
     private var wetMix = 0f
     private var mixStep = 0f
+    private var dryFrame = FloatArray(0)
+    private var wetFrame = FloatArray(0)
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
@@ -113,6 +115,8 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
         eqX2 = FloatArray(channels)
         eqY1 = FloatArray(channels)
         eqY2 = FloatArray(channels)
+        dryFrame = FloatArray(channels)
+        wetFrame = FloatArray(channels)
         envelope = 0f
     }
 
@@ -154,8 +158,6 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
         if (frameCount == 0) return
 
         val out = replaceOutputBuffer(frameCount * frameBytes)
-        val dryFrame = FloatArray(chCount)
-        val wetFrame = FloatArray(chCount)
 
         for (f in 0 until frameCount) {
             // Smoothly ramp wetMix toward target to avoid toggle clicks.
@@ -201,6 +203,16 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
                 val quantized = (blended * SHORT_MAX).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 out.putShort(quantized.toShort())
             }
+        }
+        // Once fully faded back to dry, zero filter/envelope memory so re-enabling later starts clean.
+        if (!targetEnabled && wetMix <= 0f) {
+            hpPrevIn.fill(0f)
+            hpPrevOut.fill(0f)
+            eqX1.fill(0f)
+            eqX2.fill(0f)
+            eqY1.fill(0f)
+            eqY2.fill(0f)
+            envelope = 0f
         }
         out.flip()
     }

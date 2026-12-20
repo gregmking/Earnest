@@ -19,15 +19,16 @@
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="A show page with its episodes">
 </p>
 
-Earnest follows the podcasts you choose and streams their new episodes directly from each show's feed. Built with Material 3 Expressive for Android 13+, it's designed to look and feel like one of Android's own apps, down to the motion and haptics, and shares its design with [Refrain](https://github.com/gregmking/Refrain).
+Earnest follows the podcasts you choose and streams or downloads their episodes directly from each show's feed. Built with Material 3 Expressive for Android 13+, it's designed to look and feel like one of Android's own apps, down to the motion and haptics, and shares its design with [Refrain](https://github.com/gregmking/Refrain).
 
 ## Features
 
-- **Your shows, your way** — Search [Podcast Index](https://podcastindex.org) or paste any RSS feed URL, follow shows to get their latest episodes in one New list, and bring subscriptions over or take them with you via OPML import and export.
+- **Your shows, your way** — Search [Podcast Index](https://podcastindex.org) or paste any RSS feed URL, follow shows to get their latest episodes in one New list, opt in to new-episode notifications per show, save favorite episodes for later, and bring subscriptions over or take them with you via OPML import and export.
+- **Offline downloads** — One-tap offline downloads with live progress, optional Wi-Fi-only auto-download for new episodes (with automatic pause on shows you stop listening to), and automatic cleanup of played downloads while keeping saved episodes.
 - **Audio & video podcasts** — Switch seamlessly between audio and video right on Now Playing for shows that publish video over RSS (including adaptive HLS streams), with a fullscreen player and background audio playback.
 - **Episode & chapter artwork** — Show artwork on show pages, per-episode artwork across lists, and chapter artwork that transitions smoothly on Now Playing, alongside Podcasting 2.0, Podlove, embedded ID3 and show-notes chapters.
 - **Synced transcripts, auto-chapters & ad skipping** — Automatically fetches publisher transcripts (or lets you transcribe privately on your phone), jumps to any line, auto-generates chapters on supported devices when a show doesn't include them, and optionally shows a Skip ad button or auto-skips ad breaks detected locally.
-- **Thoughtful playback** — Variable speed from 0.5× to 3×, silence trimming, customizable skip intervals, a sleep timer, Up next queue with swipe-to-queue and drag reordering, and instant resume right where you left off.
+- **Thoughtful playback** — Variable speed from 0.5× to 3×, silence trimming, Enhance dialogue for clearer voices and even volume, customizable skip intervals, a sleep timer, Up next queue with swipe-to-queue and drag reordering, and instant resume right where you left off.
 - **Everywhere you listen** — Android Auto with voice search, a home screen widget, lock screen and Bluetooth controls, and adaptive layouts for tablets, foldables and landscape.
 - **Built for Android** — Light and dark themes, wallpaper-based dynamic color, cover-matched Now Playing themes with optional brightness matching, a themed icon, and expressive swipe gestures.
 
@@ -45,8 +46,9 @@ Earnest goes online only to check your followed shows' RSS feeds, stream episode
 
 | Permission | Why it's needed |
 |---|---|
-| Internet and network state | Fetch podcast feeds, stream episodes and artwork, and search Podcast Index |
+| Internet and network state | Fetch podcast feeds, stream or download episodes and artwork, and search Podcast Index |
 | Foreground service and wake lock | Keep episodes playing reliably in the background and with the screen off |
+| Notifications *(optional)* | Alert you when shows you explicitly opt into publish new episodes |
 | Vibration | Expressive haptic feedback on gestures and playback controls |
 
 ## Building & contributing
