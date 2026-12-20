@@ -82,7 +82,9 @@ class RefreshTest {
         repository.markBefore(id, newest.publishedAt)
         assertEquals(listOf(false, true), repository.episodes(id).first().map { it.played })
         repository.markBefore(id, Long.MAX_VALUE)
-        assertEquals(emptyList<Long>(), repository.newEpisodes().first().map { it.episode.id })
+        // New's All filter retains played entries. Unplayed and Play all must both be empty.
+        assertEquals(listOf(true), repository.newEpisodes().first().map { it.episode.played })
+        assertEquals(emptyList<Long>(), repository.newQueue().map { it.episode.id })
     }
 
     private suspend fun follow(): Long = repository.follow("https://example.com/feed")

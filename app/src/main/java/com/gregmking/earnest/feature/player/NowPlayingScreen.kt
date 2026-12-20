@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -252,7 +254,9 @@ fun NowPlayingScreen(
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
+            // The keyboard must not remove the transcript and its focused search field in compact mode.
+            val playerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(playerInsets), contentAlignment = Alignment.TopCenter) {
                 // Landscape on a wide window: the cover on the left, everything else beside it.
                 val wide = maxWidth > maxHeight && maxWidth >= WIDE_WINDOW
                 // Little height (a phone on its side, a small phone): closer together, so it all fits.

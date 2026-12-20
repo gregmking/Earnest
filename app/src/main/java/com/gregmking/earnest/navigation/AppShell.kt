@@ -114,6 +114,7 @@ import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -338,7 +339,7 @@ fun AppShell(
 
     // Leaving search starts the next one afresh, unless it was to look at a result.
     LaunchedEffect(searchState) {
-        snapshotFlow { searchState.currentValue }.collect { if (it == SearchBarValue.Collapsed && resultsUnder == 0) searchField.clearText() }
+        snapshotFlow { searchState.currentValue }.drop(1).collect { if (it == SearchBarValue.Collapsed && resultsUnder == 0) searchField.clearText() }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchState) {
