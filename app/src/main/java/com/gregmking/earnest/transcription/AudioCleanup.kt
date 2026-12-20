@@ -8,9 +8,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps local audio tidy: reconciles downloaded files on launch, drops transient copies kept only
@@ -39,7 +43,18 @@ class AudioCleanup @Inject constructor(
         }
         scope.launch(Dispatchers.IO) {
             combine(episodes.playedAutoRemovableDownloads().distinctUntilChanged(), settings.removePlayedDownloads, ::Pair)
-                .collect { (ids, remove) -> if (remove) ids.forEach { downloads.remove(it) } }
+                .collectLatest { (ids, remove) ->
+                    if (!remove || ids.isEmpty()) return@collectLatest
+                    // A grace period, so Undo on "Marked played" (which changes the list and cancels
+                    // this wait) doesn't come back to an episode whose download is already gone.
+                    delay(PLAYED_REMOVE_GRACE_MS)
+                    // Each removal changes the list, which would cancel this block part way through.
+                    withContext(NonCancellable) { ids.forEach { downloads.remove(it) } }
+                }
         }
+    }
+
+    private companion object {
+        const val PLAYED_REMOVE_GRACE_MS = 15_000L
     }
 }

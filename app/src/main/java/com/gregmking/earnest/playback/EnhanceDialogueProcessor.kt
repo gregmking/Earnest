@@ -58,6 +58,9 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
     private var envelope = 0f
     private var wetMix = 0f
     private var mixStep = 0f
+    // Per-frame scratch, kept so the audio thread doesn't allocate on every buffer.
+    private var dryFrame = FloatArray(0)
+    private var wetFrame = FloatArray(0)
     private var gain = 1f
     private var framesUntilGain = 0
 
@@ -116,6 +119,8 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
         eqX2 = FloatArray(channels)
         eqY1 = FloatArray(channels)
         eqY2 = FloatArray(channels)
+        dryFrame = FloatArray(channels)
+        wetFrame = FloatArray(channels)
         envelope = 0f
         gain = 1f
         framesUntilGain = 0
@@ -156,8 +161,8 @@ class EnhanceDialogueProcessor : BaseAudioProcessor() {
         if (frameCount == 0) return
 
         val out = replaceOutputBuffer(frameCount * frameBytes)
-        val dryFrame = FloatArray(chCount)
-        val wetFrame = FloatArray(chCount)
+        val dryFrame = dryFrame
+        val wetFrame = wetFrame
 
         for (f in 0 until frameCount) {
             // Smoothly ramp wetMix toward target to avoid toggle clicks.
