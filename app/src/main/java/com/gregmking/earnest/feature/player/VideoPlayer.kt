@@ -1,5 +1,12 @@
 package com.gregmking.earnest.feature.player
 
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -162,11 +169,9 @@ fun InlineVideoFrame(
     val videoState = rememberVideoState(player)
     var showOverlay by remember { mutableStateOf(true) }
     val haptics = rememberHaptics()
-    LaunchedEffect(showOverlay, videoState.playing) {
-        if (showOverlay && videoState.playing) {
-            delay(OVERLAY_TIMEOUT_MS)
-            showOverlay = false
-        }
+    LaunchedEffect(videoState.playing) { if (!videoState.playing) showOverlay = true }
+    val controls = rememberControlTimeout(OVERLAY_TIMEOUT_MS, showOverlay && videoState.playing) {
+        showOverlay = false
     }
     FitAspectBox(videoState.aspectRatio, modifier) {
         Box(
@@ -174,7 +179,9 @@ fun InlineVideoFrame(
                 .fillMaxSize()
                 .clip(RoundedCornerShape(24.dp))
                 .background(Color.Black)
+                .then(controls)
                 .clickable(
+                    onClickLabel = stringResource(if (showOverlay) R.string.hide_video_controls else R.string.show_video_controls),
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { showOverlay = !showOverlay },
@@ -251,18 +258,17 @@ fun FullscreenVideoOverlay(
     var showControls by remember { mutableStateOf(true) }
     var scrubbing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showControls, playPause.showPlay, scrubbing) {
-        if (showControls && !playPause.showPlay && !scrubbing) {
-            delay(FULLSCREEN_OVERLAY_TIMEOUT_MS)
-            showControls = false
-        }
+    LaunchedEffect(playPause.showPlay) { if (playPause.showPlay) showControls = true }
+    val controls = rememberControlTimeout(FULLSCREEN_OVERLAY_TIMEOUT_MS, showControls && videoState.playing && !scrubbing) {
+        showControls = false
     }
-
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .then(controls)
             .clickable(
+                onClickLabel = stringResource(if (showControls) R.string.hide_video_controls else R.string.show_video_controls),
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { showControls = !showControls },
@@ -500,6 +506,40 @@ private fun rememberVideoState(player: Player): VideoSurfaceState {
     }
     val loading = !hasError && (playbackState == Player.STATE_BUFFERING || (playbackState == Player.STATE_READY && !firstFrame))
     return VideoSurfaceState(aspect, loading, playing)
+}
+
+/** Respect time-to-take-action preferences and restart the timer after each interaction. */
+@Composable
+internal fun rememberControlTimeout(defaultMs: Long, enabled: Boolean, hide: () -> Unit): Modifier {
+    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        defaultMs, containsIcons = true, containsText = true, containsControls = true,
+    ) ?: defaultMs
+    var focused by remember { mutableStateOf(false) }
+    var touching by remember { mutableStateOf(false) }
+    var interaction by remember { mutableIntStateOf(0) }
+    val onHide by androidx.compose.runtime.rememberUpdatedState(hide)
+    LaunchedEffect(enabled, timeout, focused, touching, interaction) {
+        if (enabled && !focused && !touching) {
+            delay(timeout)
+            onHide()
+        }
+    }
+    return Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touching = true
+            try {
+                // Children may consume a press or drag. Keep the overlay alive until
+                // every pointer lifts, even when a control handles the gesture.
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                touching = false
+                interaction++
+            }
+        }
+    }.onFocusChanged { focused = it.hasFocus }.focusGroup()
 }
 
 private const val OVERLAY_TIMEOUT_MS = 3_000L

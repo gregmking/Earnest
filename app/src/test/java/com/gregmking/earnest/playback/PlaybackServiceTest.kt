@@ -228,8 +228,11 @@ class PlaybackServiceTest {
         assertTrue(browser.currentMediaItem!!.mediaMetadata.hasVideo)
         assertFalse(browser.currentMediaItem!!.mediaMetadata.isVideo)
 
+        val audioMetadata = browser.currentMediaItem!!.mediaMetadata
         send(Commands.SET_VIDEO_MODE, Args.videoMode(true))
         until("switched to video") { browser.currentMediaItem?.mediaMetadata?.isVideo == true }
+        // An extras-only change is invisible to Media3 Compose state equality.
+        assertFalse(audioMetadata == browser.currentMediaItem?.mediaMetadata)
         assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
         assertEquals(420_000L, browser.currentPosition)
         assertTrue(browser.playWhenReady)

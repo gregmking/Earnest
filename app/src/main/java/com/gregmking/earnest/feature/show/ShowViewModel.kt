@@ -39,6 +39,7 @@ data class ShowState(
     val seasons: List<Int> = emptyList(),
     /** Effective auto-download state for this show (per-show override or global default). */
     val autoDownloadEffective: Boolean = false,
+    val globalAutoDownload: Boolean = false,
 )
 
 @HiltViewModel(assistedFactory = ShowViewModel.Factory::class)
@@ -83,6 +84,7 @@ class ShowViewModel @AssistedInject constructor(
                 ?: archive.lastOrNull { it.type != "trailer" } ?: archive.lastOrNull() else episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
             cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),
             autoDownloadEffective = show?.autoDownload ?: globalAuto,
+            globalAutoDownload = globalAuto,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

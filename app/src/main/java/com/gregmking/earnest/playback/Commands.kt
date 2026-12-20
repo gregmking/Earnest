@@ -71,7 +71,7 @@ fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
                 .setAlbumTitle(showTitle)
                 .setArtworkUri(imageUrl?.toUri())
                 .setDurationMs(episode.durationMs)
-                .setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
+                .setMediaType(if (playVideo) MediaMetadata.MEDIA_TYPE_VIDEO else MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE)
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .setExtras(

@@ -1,5 +1,8 @@
 package com.gregmking.earnest.feature.home
 
+import com.gregmking.earnest.core.ui.label
+import com.gregmking.earnest.data.downloads.DownloadStatus
+import com.gregmking.earnest.data.downloads.DownloadTask
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,7 +144,7 @@ fun SavedScreen(
     }
 }
 
-data class ActiveDownloadItem(val item: EpisodeWithShow, val progress: Float)
+data class ActiveDownloadItem(val item: EpisodeWithShow, val task: DownloadTask)
 
 data class DownloadsState(
     val active: List<ActiveDownloadItem>,
@@ -155,7 +158,7 @@ class DownloadsViewModel @Inject constructor(
     private val downloads: DownloadRepository,
 ) : ViewModel() {
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val activeEpisodes = downloads.activeProgress
+    private val activeEpisodes = downloads.tasks
         .map { it.keys }
         .distinctUntilChanged()
         .flatMapLatest { ids ->
@@ -163,7 +166,7 @@ class DownloadsViewModel @Inject constructor(
             else flowOf(repository.episodesNow(ids.toList()))
         }
 
-    private val activeItems = combine(activeEpisodes, downloads.activeProgress) { list, progress ->
+    private val activeItems = combine(activeEpisodes, downloads.tasks) { list, progress ->
         list.mapNotNull { ep -> progress[ep.episode.id]?.let { p -> ActiveDownloadItem(ep, p) } }
     }
 
@@ -172,9 +175,13 @@ class DownloadsViewModel @Inject constructor(
         repository.downloadedEpisodes(),
         repository.downloadedBytes(),
     ) { active, downloaded, bytes ->
-        DownloadsState(active = active, downloaded = downloaded, totalBytes = bytes)
+        // The worker writes Room before WorkManager reports completion. Avoid
+        // showing the same episode in both sections while those signals catch up.
+        val complete = downloaded.mapTo(hashSetOf()) { it.episode.id }
+        DownloadsState(active = active.filterNot { it.item.episode.id in complete }, downloaded = downloaded, totalBytes = bytes)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    fun retry(episodeId: Long) { viewModelScope.launch { downloads.retry(episodeId) } }
     fun cancel(episodeId: Long) = downloads.cancel(episodeId)
     fun clearAll() { viewModelScope.launch { downloads.clearAll() } }
 }
@@ -247,12 +254,13 @@ fun DownloadsScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (s.active.isNotEmpty()) {
-                        sectionHeader("downloading") { stringResource(R.string.downloading) }
+                        sectionHeader("downloading") { stringResource(R.string.download_tasks) }
                         itemsIndexed(s.active, key = { _, a -> "active:" + a.item.episode.id }, contentType = { _, _ -> "downloading" }) { i, active ->
                             DownloadingRow(
                                 active = active,
                                 index = i,
                                 count = s.active.size,
+                                onRetry = { vm.retry(active.item.episode.id) },
                                 onCancel = { vm.cancel(active.item.episode.id) },
                                 modifier = Modifier.animateItem(),
                             )
@@ -280,10 +288,11 @@ fun DownloadsScreen(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DownloadingRow(
+internal fun DownloadingRow(
     active: ActiveDownloadItem,
     index: Int,
     count: Int,
+    onRetry: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -312,17 +321,22 @@ private fun DownloadingRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (active.progress > 0f) {
+                val task = active.task
+                Text(stringResource(task.status.label), style = MaterialTheme.typography.bodyMedium,
+                    color = if (task.status == DownloadStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (task.status == DownloadStatus.Failed) {
+                    TextButton(onRetry) { Text(stringResource(R.string.try_again)) }
+                } else if (task.status == DownloadStatus.Running && task.progress > 0f) {
                     LinearProgressIndicator(
-                        progress = { active.progress },
+                        progress = { task.progress },
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     )
-                } else {
+                } else if (task.status == DownloadStatus.Running) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                 }
             }
             IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes()) {
-                Icon(painterResource(AppIcons.Close), contentDescription = stringResource(R.string.cancel_download))
+                Icon(painterResource(AppIcons.Close), contentDescription = stringResource(if (active.task.status == DownloadStatus.Failed) R.string.dismiss_failure else R.string.cancel_download))
             }
         }
     }

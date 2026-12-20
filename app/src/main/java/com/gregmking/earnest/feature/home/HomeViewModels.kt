@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.home
 
+import com.gregmking.earnest.data.downloads.DownloadStatus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
@@ -91,6 +92,8 @@ data class ShowsState(
     val savedCount: Int = 0,
     val downloadedCount: Int = 0,
     val downloadingCount: Int = 0,
+    val failedCount: Int = 0,
+    val queuedCount: Int = 0,
 )
 
 @HiltViewModel
@@ -104,19 +107,21 @@ class ShowsViewModel @Inject constructor(
     private val libraryCounts = combine(
         repository.savedCount(),
         repository.downloadedCount(),
-        downloads.activeProgress.map { it.size },
+        downloads.tasks.map { tasks -> tasks.values.groupingBy { it.status }.eachCount() },
     ) { saved, downloaded, active -> Triple(saved, downloaded, active) }
         .distinctUntilChanged() // Room re-reports these on every episode change, such as a saved position.
 
     val state: StateFlow<ShowsState?> = combine(
         repository.followedShows(), settings.showsSort, settings.showsGrid, libraryCounts,
-    ) { shows, sort, grid, (savedCount, downloadedCount, downloadingCount) ->
+    ) { shows, sort, grid, (savedCount, downloadedCount, counts) ->
         val sorted = when (sort) {
             ShowsSort.Recent -> shows.sortedWith(compareByDescending<ShowSummary> { it.latestAt ?: 0L }.thenBy(collator) { it.show.title })
             ShowsSort.Title -> shows.sortedWith(compareBy(collator) { it.show.title.removePrefix("The ") })
             ShowsSort.Followed -> shows.sortedByDescending { it.show.followedAt ?: 0L }
         }
-        ShowsState(sorted, sort, grid, savedCount, downloadedCount, downloadingCount)
+        val running = counts[DownloadStatus.Running] ?: 0
+        val failed = counts[DownloadStatus.Failed] ?: 0
+        ShowsState(sorted, sort, grid, savedCount, downloadedCount, running, failed, counts.values.sum() - running - failed)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setSort(sort: ShowsSort) { viewModelScope.launch { settings.setShowsSort(sort) } }

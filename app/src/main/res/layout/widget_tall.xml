@@ -112,7 +112,7 @@
                 android:layout_height="54dp"
                 android:layout_marginStart="6dp"
                 android:layout_marginEnd="6dp"
-                android:layout_weight="1.45"
+                android:layout_weight="1"
                 android:background="@drawable/widget_play_bg"
                 android:contentDescription="@string/play"
                 android:padding="12dp"

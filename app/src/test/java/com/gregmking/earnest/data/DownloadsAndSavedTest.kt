@@ -39,6 +39,15 @@ class DownloadsAndSavedTest {
         db.close()
     }
 
+    @Test fun `work records only appear for existing episodes still needing audio`() = runBlocking {
+        val show = insertShow(followed = true)
+        val episode = insertEpisode(show, "pending", "On the pier")
+        val eligible = db.episodes().pendingDownloads(listOf(episode, episode + 1))
+        assertEquals(listOf(episode), eligible.first())
+        db.episodes().setDownloaded(episode, 100L, 256L, false)
+        assertTrue(eligible.first().isEmpty())
+    }
+
     @Test fun `saving and unsaving episodes updates saved list and count`() = runBlocking {
         val showId = insertShow(followed = true)
         val ep1 = insertEpisode(showId, "g1", "First")

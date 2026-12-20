@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.player
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -116,7 +117,7 @@ fun WavySeekBar(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(48.dp)
             .semantics {
                 contentDescription = label
                 stateDescription = valueText
@@ -152,7 +153,8 @@ fun WavySeekBar(
                         scrubTo((change.position.x / size.width).coerceIn(0f, 1f)); scrub(dragging)
                     },
                 )
-            },
+            }
+            .padding(vertical = 8.dp),
     ) {
         val stroke = 4.dp.toPx()
         val gap = 6.dp.toPx()

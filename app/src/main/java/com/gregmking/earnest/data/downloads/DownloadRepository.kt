@@ -1,5 +1,18 @@
 package com.gregmking.earnest.data.downloads
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.work.WorkInfo
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -23,9 +36,25 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+
+enum class DownloadStatus { Queued, WaitingForNetwork, WaitingForUnmetered, Running, Failed }
+internal enum class Connection { Unknown, Offline, Metered, Unmetered }
+data class DownloadTask(val id: String, val status: DownloadStatus, val progress: Float)
+
+internal fun downloadStatus(state: WorkInfo.State, required: NetworkType, network: Connection): DownloadStatus? =
+    when (state) {
+        WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED -> null
+        WorkInfo.State.FAILED -> DownloadStatus.Failed
+        WorkInfo.State.RUNNING -> DownloadStatus.Running
+        WorkInfo.State.BLOCKED -> DownloadStatus.Queued
+        else -> when {
+            network == Connection.Offline -> DownloadStatus.WaitingForNetwork
+            network == Connection.Metered && required == NetworkType.UNMETERED -> DownloadStatus.WaitingForUnmetered
+            else -> DownloadStatus.Queued
+        }
+    }
 
 /**
  * Manages offline episode downloads and smart auto-download for followed shows.
@@ -44,22 +73,87 @@ class DownloadRepository @Inject constructor(
 ) {
     private val workManager get() = WorkManager.getInstance(context)
 
-    /**
-     * Active or queued downloads, mapping episodeId to progress (0f = queued/indeterminate, 0..1f = progress).
-     * Read from WorkManager, so downloads waiting for Wi-Fi or carried over from before a restart show too.
-     * Lazy: this repository is created while the app itself is still being set up, before WorkManager can be.
-     */
-    val activeProgress: StateFlow<Map<Long, Float>> by lazy {
-        workManager.getWorkInfosByTagFlow(TAG_DOWNLOAD)
-            .map { infos ->
-                infos.asSequence()
-                    .filter { !it.state.isFinished }
-                    .mapNotNull { info -> episodeIdOf(info.tags)?.let { it to info.progress.getFloat(KEY_PROGRESS, 0f) } }
-                    .toMap()
+    private val hidden = context.getSharedPreferences("dismissed_downloads", Context.MODE_PRIVATE)
+    private val dismissed = MutableStateFlow(hidden.getStringSet("ids", emptySet()).orEmpty())
+
+    // Storage and backoff can delay work too. Only report a network constraint when known.
+    private val connectivity = callbackFlow {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        fun publish() {
+            val network = manager?.activeNetwork
+            trySend(when {
+                manager == null -> Connection.Unknown
+                network == null -> Connection.Offline
+                manager.isActiveNetworkMetered -> Connection.Metered
+                else -> Connection.Unmetered
+            })
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = publish()
+            override fun onLost(network: Network) = publish()
+        }
+        try {
+            manager?.registerDefaultNetworkCallback(callback)
+            publish()
+        } catch (_: RuntimeException) {
+            trySend(Connection.Unknown)
+        }
+        awaitClose {
+            try {
+                manager?.unregisterNetworkCallback(callback)
+            } catch (_: IllegalArgumentException) {
+                // Registration failed or the system already unregistered the callback.
             }
+        }
+    }.distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val tasks: StateFlow<Map<Long, DownloadTask>> by lazy {
+        val work = workManager.getWorkInfosByTagFlow(TAG_DOWNLOAD)
+            .onEach { infos ->
+                if (dismissed.value.isNotEmpty()) {
+                    // WorkManager prunes finished requests. Do not retain UUIDs forever.
+                    val failures = infos.filter { it.state == WorkInfo.State.FAILED }.mapTo(hashSetOf()) { it.id.toString() }
+                    changeDismissals { it.intersect(failures) }
+                }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+        val pending = work.map { infos ->
+            infos.mapNotNull { info ->
+                if (info.state.isFinished && info.state != WorkInfo.State.FAILED) null else episodeIdOf(info.tags)
+            }.distinct().sorted()
+        }.distinctUntilChanged().flatMapLatest { ids ->
+            // Completed and removed episodes can still have WorkManager records.
+            if (ids.isEmpty()) flowOf(emptySet())
+            else combine(ids.chunked(900).map(episodes::pendingDownloads)) { batches ->
+                batches.flatMapTo(hashSetOf()) { it }
+            }.distinctUntilChanged()
+        }
+        val network = work.map { infos -> infos.any { it.state == WorkInfo.State.ENQUEUED } }
             .distinctUntilChanged()
-            .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+            .flatMapLatest { waiting -> if (waiting) connectivity else flowOf(Connection.Unknown) }
+        combine(work, pending, network, dismissed) { infos, eligible, connection, ignored ->
+            val result = mutableMapOf<Long, DownloadTask>()
+            for (info in infos) {
+                val id = episodeIdOf(info.tags) ?: continue
+                if (id !in eligible) continue
+                val status = downloadStatus(info.state, info.constraints.requiredNetworkType, connection) ?: continue
+                if (status == DownloadStatus.Failed && (info.id.toString() in ignored || id in result)) continue
+                result[id] = DownloadTask(info.id.toString(), status, info.progress.getFloat(KEY_PROGRESS, 0f))
+            }
+            result.toMap()
+        }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     }
+
+    @Synchronized
+    private fun changeDismissals(change: (Set<String>) -> Set<String>) {
+        val next = change(dismissed.value)
+        if (next == dismissed.value) return
+        dismissed.value = next
+        hidden.edit().putStringSet("ids", next).apply()
+    }
+
+    suspend fun retry(id: Long) = enqueue(id, wifiOnly = settings.downloadOnWifiOnly.first())
 
     /** Queues an offline download for [episodeId]. Manual downloads work on any connection unless [wifiOnly] is set. */
     fun enqueue(episodeId: Long, auto: Boolean = false, wifiOnly: Boolean = false) {
@@ -82,7 +176,7 @@ class DownloadRepository @Inject constructor(
             .build()
         // Asking by hand takes over an auto-download still waiting for Wi-Fi, but never restarts one
         // that's already under way.
-        val underway = (activeProgress.value[episodeId] ?: 0f) > 0f
+        val underway = tasks.value[episodeId]?.status == DownloadStatus.Running
         workManager.enqueueUniqueWork(
             workName(episodeId),
             if (auto || underway) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
@@ -92,7 +186,9 @@ class DownloadRepository @Inject constructor(
 
     /** Cancels a queued or in-progress download. */
     fun cancel(episodeId: Long) {
-        workManager.cancelUniqueWork(workName(episodeId))
+        val task = tasks.value[episodeId]
+        if (task?.status == DownloadStatus.Failed) changeDismissals { it + task.id }
+        else workManager.cancelUniqueWork(workName(episodeId))
     }
 
     /** Removes a downloaded episode's local audio file and clears its downloaded state. */
@@ -107,6 +203,7 @@ class DownloadRepository @Inject constructor(
 
     /** Cancels active downloads and deletes every downloaded audio copy. */
     suspend fun clearAll() = withContext(Dispatchers.IO) {
+        changeDismissals { ids -> ids + tasks.value.values.filter { it.status == DownloadStatus.Failed }.map { it.id } }
         workManager.cancelAllWorkByTag(TAG_DOWNLOAD)
         audio.clear()
         episodes.clearAllDownloads()

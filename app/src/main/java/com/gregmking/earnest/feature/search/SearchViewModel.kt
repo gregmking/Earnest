@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.search
 
+import kotlinx.coroutines.isActive
 import androidx.lifecycle.ViewModel
 import com.gregmking.earnest.data.network.LoginRequired
 import com.gregmking.earnest.data.network.FeedLogin
@@ -68,28 +69,48 @@ class SearchViewModel @Inject constructor(
     val configured get() = index.configured
     private var browse: kotlinx.coroutines.Job? = null
 
+    val trendError = MutableStateFlow(false)
+    val categoryError = MutableStateFlow(false)
+    private var categoryJob: kotlinx.coroutines.Job? = null
+
+    fun loadCategories() {
+        if (!configured || categoryJob?.isActive == true) return
+        categoryError.value = false
+        categoryJob = viewModelScope.launch {
+            try {
+                categories.value = index.categories()
+                categoryError.value = categories.value.isEmpty()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                categoryError.value = true
+            }
+        }
+    }
+
+    private var discoveryStarted = false
+
+    fun ensureDiscovery() {
+        if (!discoveryStarted) discover()
+    }
+
     fun discover(selected: String? = category.value) {
         if (!configured) return
+        if (categories.value.isEmpty() && !categoryError.value) loadCategories()
+        discoveryStarted = true
         browse?.cancel()
         category.value = selected
-        trending.value = emptyList()
         discovering.value = true
+        trendError.value = false
         browse = viewModelScope.launch {
-            launch {
-                try {
-                    trending.value = index.trending(selected)
-                } catch (_: java.io.IOException) {
-                } catch (_: IllegalArgumentException) {
-                } finally {
-                    if (selected == category.value) discovering.value = false
-                }
-            }
-            if (categories.value.isEmpty()) {
-                try {
-                    categories.value = index.categories()
-                } catch (_: java.io.IOException) {
-                } catch (_: IllegalArgumentException) {
-                }
+            try {
+                trending.value = index.trending(selected)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                trendError.value = true
+            } finally {
+                if (kotlinx.coroutines.currentCoroutineContext().isActive) discovering.value = false
             }
         }
     }

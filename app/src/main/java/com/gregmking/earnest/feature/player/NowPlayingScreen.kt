@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.player
 
+import com.gregmking.earnest.data.downloads.DownloadStatus
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -176,11 +177,17 @@ fun NowPlayingScreen(
     val adsMode by vm.adsMode.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
+    // MediaMetadata equality ignores extras. An audio/video swap can keep the same
+    // episode ID, title and artwork, so observe the actual item on player events.
+    var videoMode by remember(player) { mutableStateOf(player.currentMediaItem?.mediaMetadata?.isVideo == true) }
     var videoSize by remember(player) { mutableStateOf(player.videoSize) }
     var active by remember(player) { mutableStateOf(player.isPlaying) }
     var speed by remember(player) { mutableStateOf(player.playbackParameters.speed) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                videoMode = player.currentMediaItem?.mediaMetadata?.isVideo == true
+            }
             override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) { videoSize = size }
             override fun onIsPlayingChanged(isPlaying: Boolean) { active = isPlaying }
             override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
@@ -200,7 +207,7 @@ fun NowPlayingScreen(
     val actions = LocalPlayerActions.current
     val haptics = rememberHaptics()
     val hasVideo = metadata.hasVideo || episode?.episode?.hasVideo == true
-    val isVideo = hasVideo && metadata.isVideo
+    val isVideo = hasVideo && videoMode
     var fullscreenVideo by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(isVideo, episodeId) { if (!isVideo) fullscreenVideo = false }
     // The transcript takes the cover's place. Fetched only once it's opened.
@@ -558,7 +565,7 @@ private fun MoreMenu(episode: EpisodeWithShow?, position: () -> Long, onOpenEpis
         }
         if (episode != null) {
             val ep = episode.episode
-            val downloading = downloads.isDownloading(ep.id)
+            val task = downloads.taskOf(ep.id)
             GroupedMenu(
                 expanded = open,
                 onDismissRequest = { open = false },
@@ -569,7 +576,8 @@ private fun MoreMenu(episode: EpisodeWithShow?, position: () -> Long, onOpenEpis
                             if (ep.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark,
                         ) { haptics.toggle(!ep.isSaved); actions.setSaved(ep.id, !ep.isSaved) },
                         when {
-                            downloading -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(ep.id) }
+                            task?.status == DownloadStatus.Failed -> MenuAction(R.string.retry_download, AppIcons.Sync) { actions.download(ep.id) }
+                            task != null -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(ep.id) }
                             ep.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(ep.id) }
                             else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(ep.id) }
                         },

@@ -1,12 +1,18 @@
 package com.gregmking.earnest.feature.show
 
+import androidx.compose.ui.platform.LocalFocusManager
+import com.gregmking.earnest.core.ui.openSafely
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.animation.core.animateFloatAsState
+import com.gregmking.earnest.core.motion.Motion
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ModalBottomSheet
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -124,12 +130,16 @@ fun ShowScreen(
     val listState = rememberLazyListState()
     // The title joins the bar once the header's own title has scrolled away.
     val stack = rememberMagneticStackState()
-    val titleInBar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 } }
+    var titleBottom by remember(showId) { mutableStateOf(Float.POSITIVE_INFINITY) }
+    var barBottom by remember { mutableStateOf(0f) }
+    val titleInBar by remember(showId) { derivedStateOf { listState.firstVisibleItemIndex > 0 || titleBottom <= barBottom } }
+    val titleAlpha by animateFloatAsState(if (titleInBar) 1f else 0f, Motion.fade(), label = "show-title")
     val layoutDirection = LocalLayoutDirection.current
     val page = MaterialTheme.colorScheme.page
     val playerActions = LocalPlayerActions.current
     var mark by remember { mutableStateOf<Long?>(null) }
-    var preferences by remember { mutableStateOf(false) }
+    var preferences by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     val search by vm.search.collectAsStateWithLifecycle()
     val season by vm.season.collectAsStateWithLifecycle()
     mark?.let { before ->
@@ -172,12 +182,13 @@ fun ShowScreen(
             .padding(start = contentPadding.calculateStartPadding(layoutDirection), end = contentPadding.calculateEndPadding(layoutDirection)),
     ) {
         TopAppBar(
+            modifier = Modifier.onGloballyPositioned { barBottom = it.positionInWindow().y + it.size.height },
             title = {
                 Text(
                     show?.title.orEmpty(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(if (titleInBar) 1f else 0f),
+                    modifier = Modifier.alpha(titleAlpha).then(if (titleInBar) Modifier.semantics { heading() } else Modifier.clearAndSetSemantics {}),
                 )
             },
             navigationIcon = {
@@ -210,43 +221,8 @@ fun ShowScreen(
                         }
                     }
                     if (preferences) {
-                        ModalBottomSheet(onDismissRequest = { preferences = false },
-                            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-                            Column(
-                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(stringResource(R.string.show_prefs), style = MaterialTheme.typography.titleLarge)
-                                if (show.followed) {
-                                    FilterChip(show.notifyNew, { notifyChange(!show.notifyNew) }, { Text(stringResource(R.string.notifications_off)) })
-                                    val auto = state?.autoDownloadEffective == true && !show.autoDownloadPaused
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        FilterChip(auto, { vm.setAutoDownload(!auto) }, { Text(stringResource(R.string.auto_download)) })
-                                        if (show.autoDownload != null) {
-                                            TextButton({ vm.setAutoDownload(null) }) { Text(stringResource(R.string.use_default)) }
-                                        }
-                                    }
-                                }
-                                Text(stringResource(R.string.playback_speed))
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(null, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { speed ->
-                                        FilterChip(show.speedOverride == speed, {
-                                            vm.setSpeed(speed)
-                                        }, { Text(speed?.let { "$it×" } ?: stringResource(R.string.use_default)) })
-                                    }
-                                }
-                                for (intro in listOf(true, false)) {
-                                    Text(stringResource(if (intro) R.string.intro_length else R.string.outro_length))
-                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(0, 10, 15, 30, 45, 60, 90, 120).forEach { seconds ->
-                                            FilterChip((if (intro) show.introSeconds else show.outroSeconds) == seconds, {
-                                                vm.setSkip(intro, seconds)
-                                            }, { Text(seconds.toString()) })
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        ShowPreferences(show, state?.globalAutoDownload == true, notifyChange, vm::setAutoDownload,
+                            vm::setSpeed, vm::setSkip, onDismiss = { preferences = false })
                     }
                     if (show.followed) {
                         IconToggleButton(
@@ -282,7 +258,7 @@ fun ShowScreen(
                                         if (autoOn) AppIcons.DownloadDone else AppIcons.Download,
                                     ) { haptics.toggle(!autoOn); vm.setAutoDownload(!autoOn) }.takeIf { show.followed },
                                 ),
-                                listOfNotNull(show.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { runCatching { uriHandler.openUri(link) } } }),
+                                listOfNotNull(show.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { uriHandler.openSafely(link) } }),
                                 listOfNotNull(MenuAction(R.string.unfollow, AppIcons.Remove) { vm.setFollowed(false) }.takeIf { show.followed }),
                             ).filter { it.isNotEmpty() },
                         )
@@ -308,7 +284,7 @@ fun ShowScreen(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 ) {
                     item(key = "header", contentType = "header") {
-                        Header(current.show, current, onFollow = vm::setFollowed)
+                        Header(current.show, current, vm::setFollowed, titleInBar) { titleBottom = it }
                     }
                     if (refreshFailed) item(key = "failed") {
                         Text(
@@ -332,16 +308,30 @@ fun ShowScreen(
                     item("archive-search") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                             OutlinedTextField(search, { vm.search.value = it }, Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.show_search)) }, singleLine = true)
+                                label = { Text(stringResource(R.string.show_search)) }, singleLine = true,
+                                trailingIcon = if (search.isEmpty()) null else ({
+                                    IconButton({ vm.search.value = ""; focus.clearFocus() }) { Icon(painterResource(AppIcons.Close), stringResource(R.string.clear)) }
+                                }))
                             if (current.seasons.isNotEmpty() || season != null) {
                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(season == null, { vm.season.value = null }, { Text(stringResource(R.string.all_seasons)) })
+                                    FilterChip(season == null, { if (season != null) { haptics.tick(); vm.season.value = null } }, { Text(stringResource(R.string.all_seasons)) })
                                     current.seasons.forEach { n ->
-                                        FilterChip(season == n, { vm.season.value = n }, { Text(stringResource(R.string.season_label, n)) })
+                                        FilterChip(season == n, { if (season != n) { haptics.tick(); vm.season.value = n } }, { Text(stringResource(R.string.season_label, n)) })
                                     }
                                 }
                             }
-                            if (current.episodes.isEmpty()) Text(stringResource(R.string.no_matches), Modifier.padding(12.dp))
+                            if (current.episodes.isEmpty()) {
+                                Text(stringResource(R.string.no_matches), Modifier.padding(12.dp))
+                                if (search.isNotEmpty() || season != null || current.hidePlayed) {
+                                    TextButton({
+                                        haptics.tick()
+                                        focus.clearFocus()
+                                        vm.search.value = ""
+                                        vm.season.value = null
+                                        if (current.hidePlayed) vm.setHidePlayed(false)
+                                    }) { Text(stringResource(R.string.reset_filters)) }
+                                }
+                            }
                         }
                     }
                     itemsIndexed(current.episodes, key = { _, e -> e.id }, contentType = { _, _ -> "episode" }) { i, episode ->
@@ -365,7 +355,7 @@ fun ShowScreen(
 
 /** The cover beside the show's name, who makes it and how often; then Latest and Follow, and what it's about. */
 @Composable
-private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Unit) {
+private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Unit, inBar: Boolean, onTitleBottom: (Float) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val nowPlaying = LocalNowPlaying.current
     val actions = LocalPlayerActions.current
@@ -378,7 +368,8 @@ private fun Header(show: ShowEntity, state: ShowState, onFollow: (Boolean) -> Un
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier.onGloballyPositioned { onTitleBottom(it.positionInWindow().y + it.size.height) }
+                        .then(if (inBar) Modifier.clearAndSetSemantics {} else Modifier.semantics { heading() }),
                 )
                 authorIfNotTitle(show.author, show.title)?.let {
                     Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)

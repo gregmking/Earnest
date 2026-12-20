@@ -1,5 +1,11 @@
 package com.gregmking.earnest.feature.transcript
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material3.FilledTonalButton
 import android.os.SystemClock
 import android.text.format.Formatter
 import androidx.annotation.StringRes
@@ -116,7 +122,8 @@ fun TranscriptView(
             // Still being transcribed: how far along, above the lines so far rather than over them.
             state.running?.let { Progress(it, onStop, Modifier.padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
             val context = LocalContext.current
-            var query by remember(t.transcript.episodeId) { mutableStateOf("") }
+            val focus = LocalFocusManager.current
+            var query by rememberSaveable(t.transcript.episodeId) { mutableStateOf("") }
             var quote by remember(t.transcript.episodeId) { mutableStateOf<TranscriptLineEntity?>(null) }
             val share: (TranscriptLineEntity) -> Unit = { quote = it }
             quote?.let { line ->
@@ -141,16 +148,32 @@ fun TranscriptView(
             }
             OutlinedTextField(query, { query = it },
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = if (state.running == null) clearTop else 0.dp),
-                singleLine = true, label = { Text(stringResource(R.string.transcript_search)) })
+                singleLine = true, label = { Text(stringResource(R.string.transcript_search)) },
+                trailingIcon = if (query.isEmpty()) null else ({
+                    IconButton({ query = ""; focus.clearFocus() }) {
+                        Icon(painterResource(AppIcons.Close), stringResource(R.string.clear))
+                    }
+                }))
             val lines = remember(query, t.lines) {
                 if (query.isBlank()) t.lines else t.lines.filter { it.text.contains(query.trim(), true) }
             }
             val words = remember(query) { queryWords(query) }
-            androidx.compose.runtime.key(query) {
+            // Keep the reading position separate from the result list. A new query starts
+            // at the first match without creating a saved-state bucket per keystroke.
+            val reading = rememberSaveable(t.transcript.episodeId, saver = LazyListState.Saver) {
+                val initial = if (t.transcript.timed && positionMs != null) {
+                    val starts = LongArray(t.lines.size) { t.lines[it].startMs ?: 0L }
+                    activeIndex(starts, positionMs() + LEAD_MS).coerceAtLeast(0)
+                } else 0
+                LazyListState(firstVisibleItemIndex = initial)
+            }
+            val results = rememberSaveable(t.transcript.episodeId, query, saver = LazyListState.Saver) { LazyListState() }
+            val list = if (query.isBlank()) reading else results
+            androidx.compose.runtime.key(t.transcript.episodeId, query.isBlank()) {
                 if (lines.isEmpty()) Text(stringResource(R.string.no_matches), Modifier.padding(24.dp))
-                else if (t.transcript.timed) TimedLines(lines, t.transcript, positionMs.takeIf { query.isBlank() },
+                else if (t.transcript.timed) TimedLines(list, lines, t.transcript, positionMs.takeIf { query.isBlank() },
                     onSeek, 0.dp, Modifier.weight(1f).fillMaxWidth(), ads, share, words)
-                else PlainLines(lines, t.transcript, 0.dp, Modifier.weight(1f).fillMaxWidth(), share, words)
+                else PlainLines(list, lines, t.transcript, 0.dp, Modifier.weight(1f).fillMaxWidth(), share, words)
             }
         }
     }
@@ -207,6 +230,7 @@ private fun Progress(status: TranscriptionStatus.Running, onStop: () -> Unit, mo
 
 @Composable
 private fun TimedLines(
+    list: LazyListState,
     lines: List<TranscriptLineEntity>,
     transcript: TranscriptEntity,
     positionMs: (() -> Long)?,
@@ -219,12 +243,14 @@ private fun TimedLines(
 ) {
     val starts = remember(lines) { LongArray(lines.size) { lines[it].startMs ?: 0L } }
     fun activeAt(ms: Long?) = if (ms == null) -1 else activeIndex(starts, ms + LEAD_MS)
-    // Opens already on the current line, rather than scrolling down from the top.
-    val list = remember(transcript.episodeId) { LazyListState(firstVisibleItemIndex = activeAt(positionMs?.invoke()).coerceAtLeast(0)) }
     val haptics = rememberHaptics()
     val active by remember(starts, positionMs) { derivedStateOf { activeAt(positionMs?.invoke()) } }
     val dragged by list.interactionSource.collectIsDraggedAsState()
-    var touchedAt by remember { mutableLongStateOf(0L) }
+    val scope = rememberCoroutineScope()
+    var touchedAt by rememberSaveable { mutableLongStateOf(0L) }
+    val away by remember(list, active) {
+        derivedStateOf { active >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == active } }
+    }
     var placed by remember(transcript.episodeId) { mutableStateOf(false) }
     LaunchedEffect(dragged) {
         if (dragged) touchedAt = Long.MAX_VALUE
@@ -234,7 +260,10 @@ private fun TimedLines(
         when {
             active < 0 -> {}
             !placed -> placed = true
-            SystemClock.uptimeMillis() - touchedAt > HAND_SCROLL_PAUSE_MS -> list.animateScrollToItem(active)
+            SystemClock.uptimeMillis() - touchedAt > HAND_SCROLL_PAUSE_MS -> {
+                touchedAt = 0L
+                list.animateScrollToItem(active)
+            }
         }
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -249,7 +278,6 @@ private fun TimedLines(
             itemsIndexed(lines, key = { _, l -> l.position }) { i, line ->
                 // With nothing playing, every line reads at full strength.
                 val lit = active < 0 || i == active
-                val alpha by animateFloatAsState(if (lit) 1f else DIM, MaterialTheme.motionScheme.fastEffectsSpec(), label = "transcript-line")
                 val scale = animateFloatAsState(if (lit) 1f else INACTIVE_SCALE, Motion.component(), label = "transcript-scale")
                 Column(
                     Modifier
@@ -264,21 +292,38 @@ private fun TimedLines(
                         .padding(vertical = 8.dp),
                 ) {
                     val ad = adAt(ads, line)
-                    if (ad != null && ad != lines.getOrNull(i - 1)?.let { adAt(ads, it) }) AdLabel(ad, alpha)
-                    if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker, alpha)
-                    val color = if (ad != null) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current
+                    if (ad != null && ad != lines.getOrNull(i - 1)?.let { adAt(ads, it) }) AdLabel(ad)
+                    if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker)
+                    val color = if (!lit || ad != null) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current
                     if (words.isNotEmpty()) line.startMs?.let { Text(clockTime(it), style = MaterialTheme.typography.labelMedium) }
-                    Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle(), color = color.copy(alpha = alpha))
+                    Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle(), color = color)
+                    if (i == active || (active < 0 && i == 0)) {
+                        TextButton({ share(line) }) {
+                            Icon(painterResource(AppIcons.Share), null)
+                            Text(stringResource(R.string.share_quote), Modifier.padding(start = 8.dp))
+                        }
+                    }
                 }
             }
             item { Source(transcript, Modifier.padding(top = 24.dp)) }
+        }
+        if (active >= 0 && (away || touchedAt != 0L) && !dragged) {
+            FilledTonalButton(
+                onClick = {
+                    haptics.tick()
+                    touchedAt = 0L
+                    scope.launch { list.animateScrollToItem(active) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) { Text(stringResource(R.string.back_to_live)) }
         }
     }
 }
 
 @Composable
-private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier, share: (TranscriptLineEntity) -> Unit, words: List<String>) {
+private fun PlainLines(list: LazyListState, lines: List<TranscriptLineEntity>, transcript: TranscriptEntity, clearTop: Dp, modifier: Modifier, share: (TranscriptLineEntity) -> Unit, words: List<String>) {
     LazyColumn(
+        state = list,
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = clearTop + 48.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize().fadingEdges(clearTop),
@@ -292,7 +337,7 @@ private fun PlainLines(lines: List<TranscriptLineEntity>, transcript: Transcript
         }
         itemsIndexed(lines, key = { _, l -> l.position }) { i, line ->
             Column(Modifier.combinedClickable(onLongClick = { share(line) }, onClickLabel = stringResource(R.string.share_quote)) { share(line) }) {
-                if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker, 1f)
+                if (line.speaker != null && line.speaker != lines.getOrNull(i - 1)?.speaker) Speaker(line.speaker)
                 Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle().copy(fontWeight = FontWeight.Medium))
             }
         }
@@ -304,21 +349,21 @@ private fun adAt(ads: List<AdBreak>, line: TranscriptLineEntity) = line.startMs?
 
 /** Marks where an ad break starts, and how long it runs. */
 @Composable
-private fun AdLabel(ad: AdBreak, alpha: Float) = Row(
+private fun AdLabel(ad: AdBreak) = Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     modifier = Modifier.padding(bottom = 4.dp),
 ) {
-    val color = MaterialTheme.colorScheme.tertiary.copy(alpha = alpha)
+    val color = MaterialTheme.colorScheme.tertiary
     Icon(painterResource(AppIcons.AdOff), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
     Text(stringResource(R.string.ad_label, clockTime(ad.lengthMs)), style = MaterialTheme.typography.labelLarge, color = color)
 }
 
 @Composable
-private fun Speaker(name: String, alpha: Float) = Text(
+private fun Speaker(name: String) = Text(
     name,
     style = MaterialTheme.typography.labelLarge,
-    color = MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+    color = MaterialTheme.colorScheme.primary,
     modifier = Modifier.padding(bottom = 2.dp),
 )
 
@@ -402,5 +447,4 @@ private fun lineStyle() = MaterialTheme.typography.titleLarge.copy(
 /** Lines light up a moment early, so they land with the words rather than after them. */
 private const val LEAD_MS = 150L
 private const val HAND_SCROLL_PAUSE_MS = 3_000L
-private const val DIM = 0.4f
 private const val INACTIVE_SCALE = 0.97f
