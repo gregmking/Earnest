@@ -236,10 +236,18 @@ fun ChaptersSheet(
                     onClick = { haptics.press(); onChapter(chapter) },
                     showArtwork = hasArtwork,
                     fallbackArtUrl = fallbackArtUrl,
+                    progress = if (i == current) chapterProgress(chapter.startMs, chapters.getOrNull(i + 1)?.startMs ?: durationMs, positionMs) else null,
                 )
             }
         }
     }
+}
+
+/** How far [positionMs] is from [startMs] to [endMs], or null when the chapter's end isn't known. */
+private fun chapterProgress(startMs: Long, endMs: Long, positionMs: Long): (() -> Float)? {
+    if (endMs <= startMs) return null
+    val fraction = ((positionMs - startMs).toFloat() / (endMs - startMs)).coerceIn(0f, 1f)
+    return { fraction }
 }
 
 /** The running time, with the episode's length after it when known: "12:08 / 52:16". */

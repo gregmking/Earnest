@@ -2,7 +2,10 @@ package com.gregmking.earnest.feature.episodes
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -11,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -39,7 +43,8 @@ import com.gregmking.earnest.data.db.ChapterEntity
 /**
  * Chapter [index] of [count]: its artwork (when chapters carry pictures) or number (with moving
  * bars for the [current] one), name and start time, and a button for the chapter's link when it
- * has one.
+ * has one. A [progress] (0 to 1) draws a thin bar under the name for how far into the chapter
+ * playback is.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -54,6 +59,7 @@ fun ChapterRow(
     modifier: Modifier = Modifier,
     showArtwork: Boolean = false,
     fallbackArtUrl: String? = null,
+    progress: (() -> Float)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val content = if (current) c.onSecondaryContainer else c.onSurfaceVariant
@@ -91,6 +97,19 @@ fun ChapterRow(
         },
         modifier = modifier.padding(bottom = SegmentGap).semantics { selected = current },
     ) {
-        Text(chapter.title, style = MaterialTheme.typography.titleMedium, color = if (current) c.onSecondaryContainer else c.onSurface)
+        Column {
+            Text(chapter.title, style = MaterialTheme.typography.titleMedium, color = if (current) c.onSecondaryContainer else c.onSurface)
+            if (progress != null) {
+                // Spans the name's column, so it starts with the name and stops short of the start time.
+                LinearProgressIndicator(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp).height(4.dp),
+                    color = content,
+                    trackColor = content.copy(alpha = 0.2f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+        }
     }
 }
