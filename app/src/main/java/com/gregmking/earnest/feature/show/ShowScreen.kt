@@ -1,5 +1,14 @@
 package com.gregmking.earnest.feature.show
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import com.gregmking.earnest.core.ui.openSafely
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -8,11 +17,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.animateFloatAsState
 import com.gregmking.earnest.core.motion.Motion
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -138,10 +145,21 @@ fun ShowScreen(
     val page = MaterialTheme.colorScheme.page
     val playerActions = LocalPlayerActions.current
     var mark by remember { mutableStateOf<Long?>(null) }
-    var preferences by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable(showId) { mutableStateOf(false) }
+    val searchField = rememberTextFieldState(initialText = vm.search.value)
+    val searchFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val search by vm.search.collectAsStateWithLifecycle()
     val season by vm.season.collectAsStateWithLifecycle()
+    LaunchedEffect(searchField.text) { vm.search.value = searchField.text.toString() }
+    LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
+    fun closeSearch() {
+        searchField.clearText()
+        vm.search.value = ""
+        focus.clearFocus()
+        searching = false
+    }
+    BackHandler(enabled = searching) { closeSearch() }
     mark?.let { before ->
         val all = before == Long.MAX_VALUE
         AlertDialog(
@@ -184,20 +202,52 @@ fun ShowScreen(
         TopAppBar(
             modifier = Modifier.onGloballyPositioned { barBottom = it.positionInWindow().y + it.size.height },
             title = {
-                Text(
-                    show?.title.orEmpty(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(titleAlpha).then(if (titleInBar) Modifier.semantics { heading() } else Modifier.clearAndSetSemantics {}),
-                )
+                if (searching) {
+                    val onSurface = MaterialTheme.colorScheme.onSurface
+                    BasicTextField(
+                        state = searchField,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                        decorator = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (searchField.text.isEmpty()) {
+                                    Text(
+                                        stringResource(R.string.show_search),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                } else {
+                    Text(
+                        show?.title.orEmpty(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(titleAlpha).then(if (titleInBar) Modifier.semantics { heading() } else Modifier.clearAndSetSemantics {}),
+                    )
+                }
             },
             navigationIcon = {
-                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = { if (searching) closeSearch() else onBack() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(AppIcons.ArrowBack), contentDescription = stringResource(R.string.back))
                 }
             },
             actions = {
-                if (show != null) {
+                if (searching) {
+                    if (searchField.text.isNotEmpty()) {
+                        IconButton(onClick = { searchField.clearText() }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(painterResource(AppIcons.Close), contentDescription = stringResource(R.string.clear))
+                        }
+                    }
+                } else if (show != null) {
+                    IconButton(onClick = { searching = true }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(painterResource(AppIcons.Search), contentDescription = stringResource(R.string.show_search))
+                    }
                     val notifyChange: (Boolean) -> Unit = { enable ->
                         if (!enable) {
                             haptics.toggle(false)
@@ -219,10 +269,6 @@ fun ShowScreen(
                                 notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         }
-                    }
-                    if (preferences) {
-                        ShowPreferences(show, state?.globalAutoDownload == true, notifyChange, vm::setAutoDownload,
-                            vm::setSpeed, vm::setSkip, onDismiss = { preferences = false })
                     }
                     if (show.followed) {
                         IconToggleButton(
@@ -250,7 +296,6 @@ fun ShowScreen(
                             onDismissRequest = { menuOpen = false },
                             groups = listOf(
                                 listOfNotNull(
-                                    MenuAction(R.string.show_prefs, AppIcons.Settings) { preferences = true },
                                     MenuAction(R.string.mark_show, AppIcons.CheckCircle) { mark = Long.MAX_VALUE },
                                     MenuAction(R.string.refresh, AppIcons.Sync) { vm.refresh() },
                                     MenuAction(
@@ -305,28 +350,27 @@ fun ShowScreen(
                     item(key = "episodes-header", contentType = "episodes-header") {
                         EpisodesHeader(current.oldestFirst, current.hidePlayed, vm::setOldestFirst, vm::setHidePlayed)
                     }
-                    item("archive-search") {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            OutlinedTextField(search, { vm.search.value = it }, Modifier.fillMaxWidth(),
-                                label = { Text(stringResource(R.string.show_search)) }, singleLine = true,
-                                trailingIcon = if (search.isEmpty()) null else ({
-                                    IconButton({ vm.search.value = ""; focus.clearFocus() }) { Icon(painterResource(AppIcons.Close), stringResource(R.string.clear)) }
-                                }))
-                            if (current.seasons.isNotEmpty() || season != null) {
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(season == null, { if (season != null) { haptics.tick(); vm.season.value = null } }, { Text(stringResource(R.string.all_seasons)) })
-                                    current.seasons.forEach { n ->
-                                        FilterChip(season == n, { if (season != n) { haptics.tick(); vm.season.value = n } }, { Text(stringResource(R.string.season_label, n)) })
-                                    }
+                    if (current.seasons.isNotEmpty() || season != null) {
+                        item("season-chips") {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FilterChip(season == null, { if (season != null) { haptics.tick(); vm.season.value = null } }, { Text(stringResource(R.string.all_seasons)) })
+                                current.seasons.forEach { n ->
+                                    FilterChip(season == n, { if (season != n) { haptics.tick(); vm.season.value = n } }, { Text(stringResource(R.string.season_label, n)) })
                                 }
                             }
-                            if (current.episodes.isEmpty()) {
-                                Text(stringResource(R.string.no_matches), Modifier.padding(12.dp))
+                        }
+                    }
+                    if (current.episodes.isEmpty()) {
+                        item("no-matches") {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(stringResource(R.string.no_matches), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (search.isNotEmpty() || season != null || current.hidePlayed) {
                                     TextButton({
                                         haptics.tick()
-                                        focus.clearFocus()
-                                        vm.search.value = ""
+                                        closeSearch()
                                         vm.season.value = null
                                         if (current.hidePlayed) vm.setHidePlayed(false)
                                     }) { Text(stringResource(R.string.reset_filters)) }

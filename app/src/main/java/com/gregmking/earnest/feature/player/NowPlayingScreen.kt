@@ -118,8 +118,6 @@ import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
-import com.gregmking.earnest.settings.AdsMode
-import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
@@ -169,14 +167,12 @@ fun NowPlayingScreen(
     val episodeId = item.mediaItem?.episodeId
     val artUrl = metadata.artworkUri?.toString()
     val look = rememberCoverLook(artUrl)
-    val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
-    val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val allChapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val chapters = remember(allChapters) { allChapters.filter { it.toc } }
-    val adsMode by vm.adsMode.collectAsStateWithLifecycle()
+    val skipAdButton by vm.skipAdButton.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
-    val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
+    val ads = if (!skipAdButton) emptyList() else adBreaks
     // MediaMetadata equality ignores extras. An audio/video swap can keep the same
     // episode ID, title and artwork, so observe the actual item on player events.
     var videoMode by remember(player) { mutableStateOf(player.currentMediaItem?.mediaMetadata?.isVideo == true) }
@@ -212,8 +208,12 @@ fun NowPlayingScreen(
     LaunchedEffect(isVideo, episodeId) { if (!isVideo) fullscreenVideo = false }
     // The transcript takes the cover's place. Fetched only once it's opened.
     var showTranscript by rememberSaveable { mutableStateOf(false) }
+    var transcriptSearchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showTranscript, episodeId) {
+        if (!showTranscript) transcriptSearchOpen = false
+        if (showTranscript && episodeId != null) transcriptVm.show(episodeId)
+    }
     val transcript by transcriptVm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(showTranscript, episodeId) { if (showTranscript && episodeId != null) transcriptVm.show(episodeId) }
     // Preload chapter artwork into Coil's cache so transitions happen instantly without a blank frame.
     val preloadContext = LocalContext.current
     LaunchedEffect(allChapters) {
@@ -261,10 +261,9 @@ fun NowPlayingScreen(
     BackHandler(enabled = showTranscript) { showTranscript = false }
 
     val appDark = MaterialTheme.colorScheme.isDark
-    val dark = if (matchCover) look?.dark ?: appDark else appDark
-    SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || dark) else appDark)
+    SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || appDark) else appDark)
 
-    CoverTheme(look?.seed, dark = dark, spec = Motion.albumChange()) {
+    CoverTheme(look?.seed, dark = appDark, spec = Motion.albumChange()) {
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
@@ -283,6 +282,14 @@ fun NowPlayingScreen(
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        if (hasCoverRoom && showTranscript) IconToggleButton(
+                            checked = transcriptSearchOpen,
+                            onCheckedChange = { haptics.toggle(it); transcriptSearchOpen = it },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = c.secondaryContainer, checkedContentColor = c.onSecondaryContainer),
+                        ) {
+                            Icon(painterResource(AppIcons.Search), contentDescription = stringResource(R.string.transcript_search))
+                        }
                         if (hasCoverRoom) IconToggleButton(
                             checked = showTranscript,
                             onCheckedChange = { haptics.toggle(it); showTranscript = it },
@@ -315,6 +322,8 @@ fun NowPlayingScreen(
                         onStop = transcriptVm::stop,
                         modifier = Modifier.fillMaxSize(),
                         ads = ads,
+                        searchOpen = transcriptSearchOpen,
+                        onCloseSearch = { transcriptSearchOpen = false },
                     )
                 }
                 // A chapter with its own picture shows it in the cover's place with an M3E expressive
@@ -507,17 +516,15 @@ fun NowPlayingScreen(
                 onEnhanceDialogue = vm::setEnhanceDialogue,
                 onDismiss = { sheet = null },
             )
-            Sheet.Chapters -> AskBeforeLinks(askBeforeLinks) {
-                ChaptersSheet(
-                    chapters = chapters,
-                    positionMs = progress.currentPositionMs,
-                    durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
-                    playing = player.playWhenReady,
-                    onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
-                    onDismiss = { sheet = null },
-                    fallbackArtUrl = artUrl,
-                )
-            }
+            Sheet.Chapters -> ChaptersSheet(
+                chapters = chapters,
+                positionMs = progress.currentPositionMs,
+                durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
+                playing = player.playWhenReady,
+                onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
+                onDismiss = { sheet = null },
+                fallbackArtUrl = artUrl,
+            )
             Sheet.Sleep -> SleepTimerSheet(timer, hasChapters = chapters.isNotEmpty(), onSet = vm::setSleepTimer, onDismiss = { sheet = null })
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}

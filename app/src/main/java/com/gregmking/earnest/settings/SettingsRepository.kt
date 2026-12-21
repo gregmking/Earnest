@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.gregmking.earnest.core.design.ThemeMode
 import com.gregmking.earnest.di.ApplicationScope
-import com.gregmking.earnest.transcription.SpeechModel
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -57,10 +56,6 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    suspend fun undoAd(ms: Long) {
-        if (ms > 0) local.edit { it[adsKey] = ((it[adsKey] ?: 0) - ms).coerceAtLeast(0) }
-    }
-
     suspend fun recordAd(ms: Long) {
         if (ms > 0) local.edit { it[adsKey] = (it[adsKey] ?: 0) + ms }
     }
@@ -77,15 +72,11 @@ class SettingsRepository @Inject constructor(
                 speed = prefs[SPEED] ?: 1f,
                 trimSilence = prefs[TRIM_SILENCE] ?: false,
                 enhanceDialogue = prefs[ENHANCE_DIALOGUE] ?: false,
-                skipBackSeconds = prefs[SKIP_BACK] ?: DEFAULT_SKIP_BACK,
-                skipForwardSeconds = prefs[SKIP_FORWARD] ?: DEFAULT_SKIP_FORWARD,
+                skipBackSeconds = normalizeSkip(prefs[SKIP_BACK], DEFAULT_SKIP_BACK),
+                skipForwardSeconds = normalizeSkip(prefs[SKIP_FORWARD], DEFAULT_SKIP_FORWARD),
                 keepPlaying = prefs[KEEP_PLAYING] ?: true,
-                playedNearEnd = prefs[PLAYED_NEAR_END] ?: true,
-                matchCoverBrightness = prefs[MATCH_COVER_BRIGHTNESS] ?: false,
-                askBeforeLinks = prefs[ASK_BEFORE_LINKS] ?: true,
                 lastChecked = prefs[LAST_CHECKED],
-                speechModel = prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard,
-                ads = adsMode(prefs[ADS]),
+                skipAdButton = prefs.skipAdButton(),
                 autoDownload = prefs[AUTO_DOWNLOAD] ?: false,
                 downloadOnWifiOnly = prefs[DOWNLOAD_WIFI_ONLY] ?: true,
                 removePlayedDownloads = prefs[REMOVE_PLAYED_DOWNLOADS] ?: true,
@@ -169,15 +160,15 @@ class SettingsRepository @Inject constructor(
     }
 
     /** How far the skip buttons go, in seconds: one of [SKIP_SECONDS]. */
-    val skipBackSeconds: Flow<Int> = store.data.map { it[SKIP_BACK] ?: DEFAULT_SKIP_BACK }.distinctUntilChanged()
-    val skipForwardSeconds: Flow<Int> = store.data.map { it[SKIP_FORWARD] ?: DEFAULT_SKIP_FORWARD }.distinctUntilChanged()
+    val skipBackSeconds: Flow<Int> = store.data.map { normalizeSkip(it[SKIP_BACK], DEFAULT_SKIP_BACK) }.distinctUntilChanged()
+    val skipForwardSeconds: Flow<Int> = store.data.map { normalizeSkip(it[SKIP_FORWARD], DEFAULT_SKIP_FORWARD) }.distinctUntilChanged()
 
     suspend fun setSkipBackSeconds(seconds: Int) {
-        store.edit { it[SKIP_BACK] = seconds }
+        store.edit { it[SKIP_BACK] = normalizeSkip(seconds, DEFAULT_SKIP_BACK) }
     }
 
     suspend fun setSkipForwardSeconds(seconds: Int) {
-        store.edit { it[SKIP_FORWARD] = seconds }
+        store.edit { it[SKIP_FORWARD] = normalizeSkip(seconds, DEFAULT_SKIP_FORWARD) }
     }
 
     /** When an episode ends, play the next one from New. */
@@ -187,27 +178,6 @@ class SettingsRepository @Inject constructor(
         store.edit { it[KEEP_PLAYING] = on }
     }
 
-    /** An episode left in its last minute counts as played. */
-    val playedNearEnd: Flow<Boolean> = store.data.map { it[PLAYED_NEAR_END] ?: true }.distinctUntilChanged()
-
-    suspend fun setPlayedNearEnd(on: Boolean) {
-        store.edit { it[PLAYED_NEAR_END] = on }
-    }
-
-    /** Now Playing goes light or dark with the cover, rather than with the app. */
-    val matchCoverBrightness: Flow<Boolean> = store.data.map { it[MATCH_COVER_BRIGHTNESS] ?: false }.distinctUntilChanged()
-
-    suspend fun setMatchCoverBrightness(on: Boolean) {
-        store.edit { it[MATCH_COVER_BRIGHTNESS] = on }
-    }
-
-    /** Show where a link goes, and ask, before leaving for the browser. */
-    val askBeforeLinks: Flow<Boolean> = store.data.map { it[ASK_BEFORE_LINKS] ?: true }.distinctUntilChanged()
-
-    suspend fun setAskBeforeLinks(on: Boolean) {
-        store.edit { it[ASK_BEFORE_LINKS] = on }
-    }
-
     /** When your shows were last checked for new episodes; null if never. */
     val lastChecked: Flow<Long?> = store.data.map { it[LAST_CHECKED] }.distinctUntilChanged()
 
@@ -215,23 +185,15 @@ class SettingsRepository @Inject constructor(
         store.edit { it[LAST_CHECKED] = at }
     }
 
-    /** The speech model for transcribing on the phone. */
-    val speechModel: Flow<SpeechModel> = store.data.map { prefs ->
-        prefs[SPEECH_MODEL]?.let { name -> SpeechModel.entries.firstOrNull { it.name == name } } ?: SpeechModel.Standard
-    }.distinctUntilChanged()
+    /** Whether detected ad breaks show a Skip ad button (and let Skip forward jump past them). */
+    val skipAdButton: Flow<Boolean> = store.data.map { it.skipAdButton() }.distinctUntilChanged()
 
-    /** What happens at an ad break: nothing, a Skip ad button, or a skip on its own. */
-    val ads: Flow<AdsMode> = store.data.map { adsMode(it[ADS]) }.distinctUntilChanged()
-
-    suspend fun setAds(mode: AdsMode) {
-        store.edit { it[ADS] = mode.name }
+    suspend fun setSkipAdButton(on: Boolean) {
+        store.edit { it[SKIP_AD_BUTTON] = on }
     }
 
-    private fun adsMode(name: String?) = AdsMode.entries.firstOrNull { it.name == name } ?: AdsMode.Button
-
-    suspend fun setSpeechModel(model: SpeechModel) {
-        store.edit { it[SPEECH_MODEL] = model.name }
-    }
+    private fun Preferences.skipAdButton(): Boolean =
+        this[SKIP_AD_BUTTON] ?: (this[ADS] != "Off")
 
     /** The episodes in the player, in order, to put back when the app starts. */
     val queue: Flow<List<Long>> = store.data
@@ -251,9 +213,15 @@ class SettingsRepository @Inject constructor(
 
     companion object {
         /** The choices for each skip button. */
-        val SKIP_SECONDS = listOf(5, 10, 15, 30, 45, 60)
+        val SKIP_SECONDS = listOf(10, 15, 30, 60)
         const val DEFAULT_SKIP_BACK = 10
         const val DEFAULT_SKIP_FORWARD = 30
+
+        internal fun normalizeSkip(seconds: Int?, fallback: Int): Int {
+            if (seconds == null) return fallback
+            if (seconds in SKIP_SECONDS) return seconds
+            return SKIP_SECONDS.minByOrNull { kotlin.math.abs(it - seconds) } ?: fallback
+        }
 
         private val SKIP_BACK = intPreferencesKey("skip_back_seconds")
         private val SKIP_FORWARD = intPreferencesKey("skip_forward_seconds")
@@ -264,15 +232,12 @@ class SettingsRepository @Inject constructor(
         private val DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("download_wifi_only")
         private val REMOVE_PLAYED_DOWNLOADS = booleanPreferencesKey("remove_played_downloads")
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
-        private val PLAYED_NEAR_END = booleanPreferencesKey("played_near_end")
-        private val MATCH_COVER_BRIGHTNESS = booleanPreferencesKey("match_cover_brightness")
-        private val ASK_BEFORE_LINKS = booleanPreferencesKey("ask_before_links")
         private val LAST_CHECKED = longPreferencesKey("last_checked")
         private val QUEUE = stringPreferencesKey("queue")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
-        private val SPEECH_MODEL = stringPreferencesKey("speech_model")
         private val ADS = stringPreferencesKey("ads")
+        private val SKIP_AD_BUTTON = booleanPreferencesKey("skip_ad_button")
         private val SHOWS_SORT = stringPreferencesKey("shows_sort")
         private val SHOWS_GRID = booleanPreferencesKey("shows_grid")
         private val WELCOMED = booleanPreferencesKey("welcomed")
@@ -290,17 +255,10 @@ data class SettingsSnapshot(
     val skipBackSeconds: Int,
     val skipForwardSeconds: Int,
     val keepPlaying: Boolean,
-    val playedNearEnd: Boolean,
-    val matchCoverBrightness: Boolean,
-    val askBeforeLinks: Boolean,
     val lastChecked: Long?,
-    val speechModel: SpeechModel,
-    val ads: AdsMode,
+    val skipAdButton: Boolean,
     val enhanceDialogue: Boolean = false,
     val autoDownload: Boolean = false,
     val downloadOnWifiOnly: Boolean = true,
     val removePlayedDownloads: Boolean = true,
 )
-
-/** What happens at an ad break. */
-enum class AdsMode { Off, Button, Auto }

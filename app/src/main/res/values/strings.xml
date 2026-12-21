@@ -97,14 +97,7 @@
     <string name="stop">Stop</string>
     <string name="transcribe_failed">Couldn\'t transcribe this episode</string>
     <string name="transcribe_failed_network">Couldn\'t transcribe this episode. Check your connection and try again.</string>
-    <string name="settings_transcripts">Transcripts</string>
     <string name="settings_storage">Storage</string>
-    <string name="speech_model">Speech model</string>
-    <string name="speech_model_standard">Standard</string>
-    <string name="speech_model_small">Small</string>
-    <!-- Speech model setting's summary: which one, its size, and whether it's on the phone. -->
-    <string name="speech_model_summary_ready">Downloaded · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
-    <string name="speech_model_summary_not_ready">Downloads on first use · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
     <string name="remove_speech_model">Remove speech models</string>
     <string name="remove_speech_model_summary"><xliff:g id="size" example="251 MB">%1$s</xliff:g> · Tap to remove</string>
     <string name="kept_audio">Downloaded audio</string>
@@ -134,14 +127,10 @@
     <string name="chapter_link">Chapter link</string>
     <string name="skip_ad">Skip ad</string>
     <string name="ad_label">Ad · %1$s</string>
-    <string name="ads_setting">Ads</string>
-    <string name="ads_summary">Detect ad breaks in chapters and transcripts</string>
-    <string name="ads_off">Off</string>
-    <string name="ads_button">Show Skip</string>
-    <string name="ads_auto">Auto-skip</string>
+    <string name="skip_ad_setting">Skip ad button</string>
+    <string name="skip_ad_summary">Show a Skip ad button during detected ad breaks</string>
     <string name="not_an_ad">Not an ad</string>
     <string name="marked_not_ad">Marked as not an ad</string>
-    <string name="skipped_ad">Skipped a %1$s ad</string>
     <string name="show_notes">Show notes</string>
     <string name="episode_details">Episode details</string>
     <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>
@@ -152,8 +141,6 @@
     <string name="yesterday">Yesterday</string>
     <string name="this_week">Earlier this week</string>
     <string name="earlier">Earlier</string>
-    <string name="played_near_end">Mark played near end</string>
-    <string name="played_near_end_summary">When less than a minute is left</string>
     <string name="marked_played">Marked played</string>
     <string name="undo">Undo</string>
     <string name="mark_played">Mark played</string>
@@ -239,12 +226,6 @@
     <string name="opml_export_failed">Couldn\'t save the file.</string>
     <string name="opml_importing">Following your shows…</string>
     <string name="just_now">just now</string>
-    <string name="match_cover_brightness">Match cover brightness</string>
-    <string name="match_cover_brightness_summary">Adapt Now Playing brightness to episode artwork</string>
-    <string name="ask_before_links">Ask before opening links</string>
-    <string name="ask_before_links_summary">Links in show notes open in your browser</string>
-    <string name="open_link_title">Open this link?</string>
-    <string name="open_link">Open</string>
 
     <!-- Running time -->
     <string name="running_time_minutes"><xliff:g id="minutes" example="44">%1$d</xliff:g> min</string>
@@ -357,10 +338,6 @@
     <string name="show_search">Find an episode</string>
     <string name="all_seasons">All seasons</string>
     <string name="season_label">Season %1$d</string>
-    <string name="show_prefs">Show settings</string>
-    <string name="intro_length">Skip intro (seconds)</string>
-    <string name="outro_length">Skip outro (seconds)</string>
-    <string name="use_default">Default</string>
     <string name="serial_play">Play next episode</string>
     <string name="no_matches">No matches</string>
     <string name="chapter_end">End of chapter</string>
@@ -389,11 +366,6 @@
     <string name="reset_filters">Reset filters</string>
     <string name="back_to_live">Current line</string>
     <string name="invalid_user">Usernames cannot contain a colon</string>
-    <string name="skip_intro">Skip intro</string>
-    <string name="skip_outro">Skip outro</string>
-    <string name="show_on">On</string>
-    <string name="show_off">Off</string>
-    <string name="default_value">Default (%1$s)</string>
     <string name="stats_top">Top shows</string>
     <string name="stats_trim">Silence trimmed (estimated) · %1$s</string>
     <string name="stats_ads">Ads skipped · %1$s</string>
@@ -406,7 +378,6 @@
     <string name="category_failure">Categories unavailable</string>
     <string name="trends_failure">Couldn’t load trending shows</string>
     <string name="no_trends">No shows in this category yet</string>
-    <string name="seconds_value">%1$d seconds</string>
     <string name="retry_download">Retry download</string>
     <string name="sleep_stops_at">Stops at %1$s</string>
     <string name="failed_count">%1$s failed</string>

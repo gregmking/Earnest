@@ -90,7 +90,6 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var audio: EpisodeAudio
     @Inject lateinit var transcripts: TranscriptRepository
     @Inject lateinit var ads: AdRepository
-    @Inject lateinit var adSkips: AdSkips
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
@@ -104,13 +103,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** Marked played for being near its end; going back from there puts it in progress again. */
     private var nearEndId: Long? = null
-    private var playedNearEnd = true
     private var trimSilence = false
 
-    private var showWatch: Job? = null
-    private var showSpeed: Float? = null
-    private var defaultSpeed = 1f
-    private var outroMs = 0L
     private var listeningSince = 0L
     private var listeningPosition = 0L
     private var listeningShow = ""
@@ -170,7 +164,7 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
             .build()
         player.addListener(listener)
-        adSkipper = AdSkipper(player, scope, ads, settings, adSkips).also { it.start() }
+        adSkipper = AdSkipper(player, scope, ads, settings).also { it.start() }
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -194,8 +188,7 @@ class PlaybackService : MediaLibraryService() {
 
         scope.launch {
             settings.speed.collect {
-                defaultSpeed = it
-                if (showSpeed == null && player.playbackParameters.speed != it) player.setPlaybackSpeed(it)
+                if (player.playbackParameters.speed != it) player.setPlaybackSpeed(it)
             }
         }
         scope.launch {
@@ -207,7 +200,6 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             settings.enhanceDialogue.collect { enhanceDialogueProcessor.enabled = it }
         }
-        scope.launch { settings.playedNearEnd.collect { playedNearEnd = it } }
         // The skip lengths apply at once, in the app and on the system's controls.
         scope.launch {
             combine(settings.skipBackSeconds, settings.skipForwardSeconds, ::Pair).collect { (back, forward) ->
@@ -316,10 +308,6 @@ class PlaybackService : MediaLibraryService() {
         val start = startMs ?: here ?: first.episode.positionMs.takeIf { !first.episode.played } ?: 0L
         // In progress again, so it's in the right lists and your place in it is kept.
         if (first.episode.played) repository.startAgain(first.episode.id, start)
-        if (startMs == null && start == 0L) {
-            val intro = (repository.show(first.episode.showId).first()?.introSeconds ?: 0) * 1000L
-            if (intro < (first.episode.durationMs ?: Long.MAX_VALUE)) return intro
-        }
         return start
     }
 
@@ -391,30 +379,6 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun begin(id: Long, fromQueue: Boolean) {
         val saved = repository.episodeNow(id) ?: return
         if (currentId != id) return
-        showWatch?.cancel()
-        showWatch = scope.launch {
-            // Room invalidates this flow even when a different show refreshes. Do not undo
-            // a manual speed adjustment or re-arm an already skipped outro on those emissions.
-            var initial = true
-            repository.show(saved.showId)
-                .map { it?.speedOverride to (it?.outroSeconds ?: 0) }
-                .distinctUntilChanged()
-                .collect { (override, outro) ->
-                    if (currentId != id) return@collect
-                    if (initial || showSpeed != override) {
-                        showSpeed = override
-                        val speed = override ?: defaultSpeed
-                        if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
-                    }
-                    outroMs = outro * 1000L
-                    initial = false
-                }
-        }
-        if (fromQueue && saved.positionMs == 0L) {
-            val intro = (repository.show(saved.showId).first()?.introSeconds ?: 0) * 1000L
-            if (currentId != id) return
-            if (intro in 1 until (saved.durationMs ?: Long.MAX_VALUE) && player.currentPosition < intro) player.seekTo(intro)
-        }
         // Automatically fetch any publisher-provided chapters and transcript so ad detection works immediately.
         scope.launch { repository.loadChapters(saved) }
         if (saved.transcriptUrl != null) scope.launch { transcripts.ensureShowTranscript(saved) }
@@ -433,7 +397,7 @@ class PlaybackService : MediaLibraryService() {
     private fun savePlace(id: Long, positionMs: Long, durationMs: Long, scope: CoroutineScope = this.scope) {
         if (positionMs <= 0) return
         when {
-            playedNearEnd && nearEnd(positionMs, durationMs) -> {
+            nearEnd(positionMs, durationMs) -> {
                 nearEndId = id
                 scope.launch { repository.finish(id) }
             }
@@ -457,10 +421,6 @@ class PlaybackService : MediaLibraryService() {
                 if (++n % 10 == 0) {
                     saveCurrent()
                     recordListening(true)
-                }
-                if (outroMs in 1 until lastDurationMs && lastPositionMs >= lastDurationMs - outroMs) {
-                    outroMs = 0
-                    player.seekTo(lastDurationMs)
                 }
             }
         }
@@ -580,9 +540,6 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val previous = currentId
             if (previous != mediaItem?.episodeId) {
-                showWatch?.cancel()
-                outroMs = 0
-                showSpeed = null
                 if (sleepTimer.endOfChapter) setSleepTimer(SleepArgs.OFF)
                 recordListening(player.isPlaying, discontinuity = true)
             }
@@ -655,7 +612,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             // Speed set from the system controls or the app is kept for next time.
             recordListening(player.isPlaying, discontinuity = true)
-            if (showSpeed == null) scope.launch { settings.setSpeed(playbackParameters.speed) }
+            scope.launch { settings.setSpeed(playbackParameters.speed) }
         }
 
         override fun onPlayerError(error: PlaybackException) {

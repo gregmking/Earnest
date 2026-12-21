@@ -18,13 +18,11 @@ import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.transcript.TranscriptFormats
 import com.gregmking.earnest.data.transcript.TranscriptRepository
-import com.gregmking.earnest.settings.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -41,14 +39,13 @@ class TranscriptionWorker @AssistedInject constructor(
     private val transcripts: TranscriptRepository,
     private val models: SpeechModels,
     private val audio: EpisodeAudio,
-    private val settings: SettingsRepository,
 ) : CoroutineWorker(context, params) {
 
     private val episodeId get() = inputData.getLong(KEY_EPISODE, -1)
 
     override suspend fun doWork(): Result {
         val episode = podcasts.episodeNow(episodeId) ?: return Result.failure()
-        val model = settings.speechModel.first()
+        val model = SpeechModel.Standard
         return try {
             report(Stage.Model, 0f)
             models.ensure(model, onProgress = { report(Stage.Model, it) }, onUnpack = { report(Stage.Unpack, 0f) })

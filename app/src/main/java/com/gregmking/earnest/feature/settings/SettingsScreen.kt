@@ -94,9 +94,7 @@ import com.gregmking.earnest.core.ui.formatNumber
 import com.gregmking.earnest.core.ui.openSafely
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.core.ui.segmentedColors
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
-import com.gregmking.earnest.transcription.SpeechModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -117,7 +115,7 @@ private fun feedbackUrl(): String {
     return "https://github.com/gregmking/Earnest/issues/new?body=" + Uri.encode(body)
 }
 
-/** Settings: Playback, your shows, Transcripts, Storage, Appearance and About. */
+/** Settings: Playback, your shows, Downloads, Storage, Appearance and About. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -143,39 +141,26 @@ fun SettingsScreen(
         val keepPlaying = s.keepPlaying
         group(R.string.settings_playback)
         item {
-            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 5)
+            SkipRow(s.skipBackSeconds, forward = false, onChange = vm::setSkipBackSeconds, index = 0, count = 4)
         }
         item {
-            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 5)
+            SkipRow(s.skipForwardSeconds, forward = true, onChange = vm::setSkipForwardSeconds, index = 1, count = 4)
         }
         item {
             SettingRow(
                 icon = AppIcons.PlaylistPlay, title = stringResource(R.string.keep_playing),
-                subtitle = stringResource(R.string.keep_playing_summary), index = 2, count = 5, onClick = null,
+                subtitle = stringResource(R.string.keep_playing_summary), index = 2, count = 4, onClick = null,
                 checked = keepPlaying,
                 onCheckedChange = { on -> haptics.toggle(on); vm.setKeepPlaying(on) },
             )
         }
         item {
-            val nearEnd = s.playedNearEnd
-            SettingRow(
-                icon = AppIcons.CheckCircle, title = stringResource(R.string.played_near_end),
-                subtitle = stringResource(R.string.played_near_end_summary), index = 3, count = 5, onClick = null,
-                checked = nearEnd,
-                onCheckedChange = { on -> haptics.toggle(on); vm.setPlayedNearEnd(on) },
-            )
-        }
-        item {
             // Found on the phone, from chapters and transcripts; nothing about what you hear leaves it.
-            val modes = listOf(AdsMode.Off to R.string.ads_off, AdsMode.Button to R.string.ads_button, AdsMode.Auto to R.string.ads_auto)
-            OptionsRow(
-                icon = { Icon(painterResource(AppIcons.AdOff), contentDescription = null) },
-                title = stringResource(R.string.ads_setting),
-                subtitle = stringResource(R.string.ads_summary),
-                options = modes.map { (_, label) -> stringResource(label) },
-                selected = modes.indexOfFirst { it.first == s.ads },
-                onSelect = { vm.setAds(modes[it].first) },
-                index = 4, count = 5,
+            SettingRow(
+                icon = AppIcons.AdOff, title = stringResource(R.string.skip_ad_setting),
+                subtitle = stringResource(R.string.skip_ad_summary), index = 3, count = 4, onClick = null,
+                checked = s.skipAdButton,
+                onCheckedChange = { on -> haptics.toggle(on); vm.setSkipAdButton(on) },
             )
         }
 
@@ -184,22 +169,13 @@ fun SettingsScreen(
             SettingRow(
                 icon = AppIcons.UploadFile, title = stringResource(R.string.import_opml),
                 subtitle = stringResource(if (opml.importing) R.string.opml_importing else R.string.import_opml_summary),
-                index = 0, count = 3, onClick = opml.import.takeIf { !opml.importing },
+                index = 0, count = 2, onClick = opml.import.takeIf { !opml.importing },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.Download, title = stringResource(R.string.export_opml),
-                subtitle = stringResource(R.string.export_opml_summary), index = 1, count = 3, onClick = opml.export,
-            )
-        }
-        item {
-            val ask = s.askBeforeLinks
-            SettingRow(
-                icon = AppIcons.Shield, title = stringResource(R.string.ask_before_links),
-                subtitle = stringResource(R.string.ask_before_links_summary), index = 2, count = 3, onClick = null,
-                checked = ask,
-                onCheckedChange = { on -> haptics.toggle(on); vm.setAskBeforeLinks(on) },
+                subtitle = stringResource(R.string.export_opml_summary), index = 1, count = 2, onClick = opml.export,
             )
         }
 
@@ -226,22 +202,6 @@ fun SettingsScreen(
                 subtitle = stringResource(R.string.remove_played_downloads_summary), index = 2, count = 3, onClick = null,
                 checked = s.removePlayedDownloads,
                 onCheckedChange = { on -> haptics.toggle(on); vm.setRemovePlayedDownloads(on) },
-            )
-        }
-
-        group(R.string.settings_transcripts)
-        item {
-            val models = listOf(SpeechModel.Standard to R.string.speech_model_standard, SpeechModel.Small to R.string.speech_model_small)
-            val chosen = s.speechModel
-            val size = Formatter.formatShortFileSize(context, chosen.downloadBytes)
-            OptionsRow(
-                icon = { Icon(painterResource(AppIcons.Transcribe), contentDescription = null) },
-                title = stringResource(R.string.speech_model),
-                options = models.map { (_, label) -> stringResource(label) },
-                selected = models.indexOfFirst { it.first == chosen },
-                onSelect = { vm.setSpeechModel(models[it].first) },
-                index = 0, count = 1,
-                subtitle = stringResource(if (chosen in installed) R.string.speech_model_summary_ready else R.string.speech_model_summary_not_ready, size),
             )
         }
 
@@ -273,37 +233,10 @@ fun SettingsScreen(
                 options = modes.map { (_, label) -> stringResource(label) },
                 selected = modes.indexOfFirst { it.first == s.themeMode },
                 onSelect = { vm.setThemeMode(modes[it].first) },
-                index = 0, count = 2,
-            )
-        }
-        item {
-            val match = s.matchCoverBrightness
-            SettingRow(
-                icon = AppIcons.Palette, title = stringResource(R.string.match_cover_brightness),
-                subtitle = stringResource(R.string.match_cover_brightness_summary), index = 1, count = 2, onClick = null,
-                checked = match,
-                onCheckedChange = { on -> haptics.toggle(on); vm.setMatchCoverBrightness(on) },
+                index = 0, count = 1,
             )
         }
 
-        group(R.string.listening)
-        item {
-            val stats by vm.listening.collectAsStateWithLifecycle(null)
-            stats?.let { summary ->
-                androidx.compose.material3.Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp)) {
-                        Text(stringResource(R.string.listened, com.gregmking.earnest.core.ui.clockTime(summary.time)),
-                            style = MaterialTheme.typography.titleLarge)
-                        Text(stringResource(R.string.stats_trim, com.gregmking.earnest.core.ui.clockTime(summary.trimmed)))
-                        Text(stringResource(R.string.stats_ads, com.gregmking.earnest.core.ui.clockTime(summary.ads)))
-                        if (summary.top.isNotEmpty()) {
-                            Text(stringResource(R.string.stats_top), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                            summary.top.forEach { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium) }
-                        }
-                    }
-                }
-            }
-        }
         group(R.string.settings_about)
         item { SettingRow(icon = AppIcons.Info, title = stringResource(R.string.version), subtitle = BuildConfig.VERSION_NAME, index = 0, count = 4, onClick = null) }
         item {

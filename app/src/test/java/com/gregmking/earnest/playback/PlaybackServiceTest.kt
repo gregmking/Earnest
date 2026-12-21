@@ -119,18 +119,13 @@ class PlaybackServiceTest {
         until("cancelled timer") { !SleepTimer.from(browser.sessionExtras).on }
     }
 
-    @Test fun `intro and speed overrides respect explicit seek and global speed`() {
-        runBlocking {
-            val show = repository.episodeNow(ids.first())!!.showId
-            repository.setSpeed(show, 1.5f)
-            repository.setSkip(show, true, 30)
-        }
+    @Test fun `global speed applies everywhere and persists`() {
         send(Commands.PLAY_EPISODE, Args.playEpisode(ids.first(), null))
-        until("show speed") { browser.playbackParameters.speed == 1.5f }
-        assertEquals(30000L, browser.currentPosition)
-        send(Commands.PLAY_EPISODE, Args.playEpisode(ids.first(), 0L))
-        until("explicit start") { browser.currentPosition == 0L }
-        assertEquals(1f, runBlocking { settings.speed.first() })
+        until("loaded") { browser.currentMediaItem?.episodeId == ids.first() }
+        browser.setPlaybackSpeed(1.5f)
+        until("global speed saved") { runBlocking { settings.speed.first() == 1.5f } }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("second episode keeps global speed") { browser.currentMediaItem?.episodeId == ids[1] && browser.playbackParameters.speed == 1.5f }
     }
 
     @Test fun `an episode plays from where you left it, with New after it`() {

@@ -96,14 +96,6 @@ class ShowViewModel @AssistedInject constructor(
         }
     }
 
-    fun setSpeed(speed: Float?) {
-        viewModelScope.launch { repository.setSpeed(showId, speed) }
-    }
-
-    fun setSkip(intro: Boolean, seconds: Int) {
-        viewModelScope.launch { repository.setSkip(showId, intro, seconds) }
-    }
-
     val prompt = MutableStateFlow<LoginRequired?>(null)
     fun refresh() = refresh(null)
 

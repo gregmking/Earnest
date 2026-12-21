@@ -10,15 +10,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
-    @Query("UPDATE shows SET speedOverride = :speed WHERE id = :id")
-    suspend fun setSpeed(id: Long, speed: Float?)
-
-    @Query("UPDATE shows SET introSeconds = :seconds WHERE id = :id")
-    suspend fun setIntro(id: Long, seconds: Int)
-
-    @Query("UPDATE shows SET outroSeconds = :seconds WHERE id = :id")
-    suspend fun setOutro(id: Long, seconds: Int)
-
     /**
      * The shows you follow. New episodes are counted from [since], as the New tab lists them.
      * One pass over each show's episodes for all four numbers: this runs again on every change

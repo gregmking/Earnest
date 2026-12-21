@@ -16,7 +16,6 @@ import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import com.gregmking.earnest.data.transcript.FetchOutcome
 import com.gregmking.earnest.data.transcript.TranscriptRepository
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -109,8 +108,8 @@ class TranscriptAnalyzerTest {
         assertEquals(2, calls)
     }
 
-    @Test fun `skips ad model when Ads is Off, and runs it later if turned on`() = runBlocking {
-        settings.setAds(AdsMode.Off)
+    @Test fun `skips ad model when Skip ad button is off, and runs it later if turned on`() = runBlocking {
+        settings.setSkipAdButton(false)
         var adCalls = 0
         var chapterCalls = 0
         val ai = object : OnDeviceAi() {
@@ -132,7 +131,7 @@ class TranscriptAnalyzerTest {
         assertFalse(db.transcripts().transcriptNow(episodeId)!!.adsChecked)
         assertTrue(db.transcripts().transcriptNow(episodeId)!!.chaptersChecked)
 
-        settings.setAds(AdsMode.Auto)
+        settings.setSkipAdButton(true)
         analyzer.analyze(episodeId)
         assertEquals(1, adCalls)
         assertEquals(1, chapterCalls)

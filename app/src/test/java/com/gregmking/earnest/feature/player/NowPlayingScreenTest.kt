@@ -39,7 +39,6 @@ import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
-import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.EpisodeAudio
@@ -114,7 +113,7 @@ class NowPlayingScreenTest {
         val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel(ai), settings)
         val analyzer = TranscriptAnalyzer(podcasts, db.transcripts(), ads, ChapterModel(ai), settings)
         val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, MainScope())
-        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, transcripts, analyzer, settings, ads, AdSkips(), downloads)
+        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, transcripts, analyzer, settings, ads, downloads)
         val transcriptVm = TranscriptViewModel(
             transcripts, podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings, ads, analyzer,
         )

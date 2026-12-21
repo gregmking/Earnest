@@ -31,9 +31,9 @@ class SkipRowTest {
             EarnestTheme { Column { SkipRow(seconds, forward = true, onChange = { seconds = it }, index = 0, count = 1) } }
         }
         rule.onNodeWithText("30 seconds").assertIsDisplayed()
-        rule.onNode(isToggleable() and hasContentDescription("45 seconds")).performClick()
-        rule.runOnIdle { assertEquals(45, seconds) }
-        rule.onNode(isToggleable() and hasContentDescription("45 seconds")).assertIsOn()
-        rule.onNodeWithText("45 seconds").assertIsDisplayed()
+        rule.onNode(isToggleable() and hasContentDescription("60 seconds")).performClick()
+        rule.runOnIdle { assertEquals(60, seconds) }
+        rule.onNode(isToggleable() and hasContentDescription("60 seconds")).assertIsOn()
+        rule.onNodeWithText("60 seconds").assertIsDisplayed()
     }
 }

@@ -71,14 +71,12 @@ class RefreshTest {
     @Test fun `archive updates preserve show preferences and marking older leaves the selected episode alone`() = runBlocking {
         val id = follow()
         assertEquals(2, db.episodes().withShowNow((1L..1200L).toList()).size)
-        repository.setSpeed(id, 1.25f)
-        repository.setSkip(id, true, 30)
-        repository.setSkip(id, false, 45)
+        repository.setNotifyNew(id, true)
+        repository.setShowAutoDownload(id, true)
         repository.refresh(id)
         val show = db.shows().showNow(id)!!
-        assertEquals(1.25f, show.speedOverride)
-        assertEquals(30, show.introSeconds)
-        assertEquals(45, show.outroSeconds)
+        assertTrue(show.notifyNew)
+        assertEquals(true, show.autoDownload)
         val (newest, oldest) = repository.episodes(id).first()
         db.shows().update(show.copy(serial = true))
         assertEquals(listOf(oldest.id, newest.id), repository.playQueue(oldest.id, true).map { it.episode.id })

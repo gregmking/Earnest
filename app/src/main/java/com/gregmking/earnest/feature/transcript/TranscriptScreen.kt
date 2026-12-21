@@ -1,5 +1,6 @@
 package com.gregmking.earnest.feature.transcript
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -10,6 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -17,7 +19,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -62,6 +67,8 @@ fun TranscriptScreen(
         }
     }
     val ads by vm.ads.collectAsStateWithLifecycle()
+    var searchOpen by rememberSaveable(episodeId) { mutableStateOf(false) }
+    BackHandler(enabled = searchOpen) { searchOpen = false }
     val layoutDirection = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().padding(
@@ -78,8 +85,19 @@ fun TranscriptScreen(
                 }
             },
             navigationIcon = {
-                IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = { if (searchOpen) searchOpen = false else onBack() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(AppIcons.ArrowBack), contentDescription = stringResource(R.string.back))
+                }
+            },
+            actions = {
+                if (state is TranscriptState.Ready) {
+                    IconToggleButton(
+                        checked = searchOpen,
+                        onCheckedChange = { searchOpen = it },
+                        shapes = IconButtonDefaults.toggleableShapes(),
+                    ) {
+                        Icon(painterResource(AppIcons.Search), contentDescription = stringResource(R.string.transcript_search))
+                    }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.page),
@@ -95,6 +113,8 @@ fun TranscriptScreen(
             onStop = vm::stop,
             modifier = Modifier.fillMaxSize(),
             ads = ads,
+            searchOpen = searchOpen,
+            onCloseSearch = { searchOpen = false },
         )
     }
 }

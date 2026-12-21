@@ -83,11 +83,8 @@ import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
-import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.DownloadState
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
-import com.gregmking.earnest.core.ui.clockTime
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
@@ -147,13 +144,12 @@ fun AppShell(
     // Read only by the rows and buttons that show it, so a new percent doesn't recompose the shell.
     val activeDownloads = playerVm.activeDownloads.collectAsStateWithLifecycle()
     val downloadState = remember(activeDownloads) { DownloadState { activeDownloads.value } }
-    val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
-    val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
+    val skipAdButton by playerVm.skipAdButton.collectAsStateWithLifecycle()
     val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())
     val transcriptReady by remember(nowPlaying.episodeId) { playerVm.transcriptReady(nowPlaying.episodeId) }.collectAsStateWithLifecycle(false)
     // Whenever the playing episode has a complete timed transcript (fetched automatically from its
     // feed or transcribed on-device) and Earnest is on screen, run on-device ad & chapter analysis.
-    LaunchedEffect(nowPlaying.episodeId, transcriptReady, adsMode) {
+    LaunchedEffect(nowPlaying.episodeId, transcriptReady, skipAdButton) {
         val id = nowPlaying.episodeId
         if (id != null && transcriptReady) playerVm.analyzeTranscript(id)
     }
@@ -176,21 +172,6 @@ fun AppShell(
     // Now Playing covers the app's snackbars, so it has its own.
     val playerSnackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    // An ad skipped on its own says so, with a way to hear it after all.
-    LaunchedEffect(playerVm) {
-        playerVm.skippedAds.collect { skip ->
-            launch {
-                val host = if (playerOpen) playerSnackbar else snackbar
-                host.currentSnackbarData?.dismiss()
-                val result = host.showSnackbar(
-                    resources.getString(R.string.skipped_ad, clockTime(skip.ad.lengthMs)),
-                    actionLabel = resources.getString(R.string.undo),
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) playerVm.undoSkip(skip)
-            }
-        }
-    }
     val playerActions = remember(playerVm, resources, backStack, searchState) {
         PlayerActions(
             play = { id, start -> playerVm.play(id, start) },
@@ -403,7 +384,7 @@ fun AppShell(
                         MiniPlayer(
                             p, expanded = playerOpen, onOpen = { playerOpen = true },
                             modifier = if (showNav && !wide) Modifier else Modifier.navigationBarsPadding(),
-                            ads = if (adsMode == AdsMode.Off) emptyList() else miniAds,
+                            ads = if (!skipAdButton) emptyList() else miniAds,
                             onSkipAd = playerVm::skipAd,
                         )
                     }
@@ -486,14 +467,12 @@ fun AppShell(
                                     VerticalDivider()
                                 }
                                 Box(Modifier.weight(1f)) {
-                                    AskBeforeLinks(askBeforeLinks) {
-                                        ShowScreen(route.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) })
-                                    }
+                                    ShowScreen(route.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) })
                                 }
                             }
                         }
                     }
-                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }
+                    entry<EpisodeRoute> { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) }
                     entry<TranscriptRoute> { TranscriptScreen(it.episodeId, it.title, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(padding, onBack = ::pop) }

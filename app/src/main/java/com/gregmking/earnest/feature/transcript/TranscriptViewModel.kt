@@ -9,8 +9,8 @@ import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.transcript.FetchOutcome
 import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.data.transcript.TranscriptRepository
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.SpeechModel
 import com.gregmking.earnest.transcription.SpeechModels
 import com.gregmking.earnest.transcription.TranscriptionStatus
 import com.gregmking.earnest.transcription.Transcriptions
@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -66,8 +67,8 @@ class TranscriptViewModel @Inject constructor(
     private val fetch = MutableStateFlow<FetchOutcome?>(null)
     private var fetching: Job? = null
 
-    private val modelDownload = combine(settings.speechModel, models.installed) { model, installed ->
-        if (model in installed) null else model.downloadBytes
+    private val modelDownload = models.installed.map { installed ->
+        if (SpeechModel.Standard in installed) null else SpeechModel.Standard.downloadBytes
     }
 
     val state: StateFlow<TranscriptState> = episodeId.flatMapLatest { id ->
@@ -94,11 +95,11 @@ class TranscriptViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TranscriptState.Loading)
 
-    /** The episode's ad breaks, marked in its transcript; none with Ads off. */
+    /** The episode's ad breaks, marked in its transcript; none when Skip ad is off. */
     val ads: StateFlow<List<AdBreak>> = combine(
         episodeId.flatMapLatest { id -> if (id == null) flowOf(emptyList()) else adRepository.adBreaks(id) },
-        settings.ads,
-    ) { found, mode -> if (mode == AdsMode.Off) emptyList() else found }
+        settings.skipAdButton,
+    ) { found, enabled -> if (!enabled) emptyList() else found }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Shows [id]'s transcript, fetching the show's own the first time. */

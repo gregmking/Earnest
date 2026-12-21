@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performClick
 import androidx.core.graphics.createBitmap
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.isDark
-import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.feature.player.SpeedSheet
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import org.junit.Assert.assertEquals
@@ -62,29 +61,6 @@ class SettingsPiecesTest {
         row.assertIsOff()
         row.performClick()
         assertTrue(trimmed)
-    }
-
-    @Test fun `a link is shown before it opens, unless asking is off`() {
-        val opened = mutableListOf<String>()
-        val browser = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
-        var ask = true
-        rule.setContent {
-            EarnestTheme {
-                CompositionLocalProvider(LocalUriHandler provides browser) {
-                    AskBeforeLinks(ask) {
-                        val links = LocalUriHandler.current
-                        Button(onClick = { links.openUri("https://example.com/notes") }) { Text("Notes") }
-                    }
-                }
-            }
-        }
-        rule.onNodeWithText("Notes").performClick()
-        rule.onNodeWithText("https://example.com/notes").assertIsDisplayed()
-        rule.onNodeWithText("Cancel").performClick()
-        assertTrue(opened.isEmpty())
-        rule.onNodeWithText("Notes").performClick()
-        rule.onNodeWithText("Open").performClick()
-        assertEquals(listOf("https://example.com/notes"), opened)
     }
 
     @Test fun `the welcome offers both ways in`() {

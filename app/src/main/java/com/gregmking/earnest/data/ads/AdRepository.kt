@@ -6,7 +6,6 @@ import com.gregmking.earnest.data.db.ChapterDao
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeDao
 import com.gregmking.earnest.data.db.TranscriptDao
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -58,7 +57,7 @@ class AdRepository @Inject constructor(
      * nothing when Ads is off, on a phone without Gemini Nano, or when it's already been read.
      */
     suspend fun checkWithModel(episodeId: Long) {
-        if (settings.ads.first() == AdsMode.Off) return
+        if (!settings.skipAdButton.first()) return
         val transcript = transcripts.transcriptNow(episodeId) ?: return
         if (!transcript.complete || !transcript.timed || transcript.adsChecked) return
         if (!checking.add(episodeId)) return
