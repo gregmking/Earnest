@@ -379,7 +379,8 @@ class PlaybackService : MediaLibraryService() {
     /** Plays the episode that's already loaded, keeping Up next and video as they are. False if it's another one. */
     private suspend fun playLoaded(id: Long, startMs: Long?): Boolean {
         if (currentId != id || player.currentMediaItem?.episodeId != id || player.playbackState == Player.STATE_ENDED) return false
-        if (startMs != null) player.seekTo(startMs)
+        // By index: a plain seek is ignored until the stream has loaded.
+        if (startMs != null) player.seekTo(player.currentMediaItemIndex, startMs)
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
         if (repository.episodeNow(id)?.played == true) repository.startAgain(id, startMs ?: player.currentPosition)

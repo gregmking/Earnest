@@ -13,7 +13,8 @@ fun Player.togglePlay() {
 
 /** Plays from a spot in the current episode (a chapter, a transcript line), loading it again if its stream had failed. */
 fun Player.playFrom(positionMs: Long) {
-    seekTo(positionMs)
+    // By index: a plain seek is ignored until the stream has loaded.
+    seekTo(currentMediaItemIndex, positionMs)
     if (playbackState == Player.STATE_IDLE) prepare()
     if (!playWhenReady) play()
 }
