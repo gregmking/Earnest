@@ -37,6 +37,7 @@ import com.gregmking.earnest.core.ui.NowPlayingBars
 import com.gregmking.earnest.core.ui.SegmentGap
 import com.gregmking.earnest.core.ui.clockTime
 import com.gregmking.earnest.core.ui.formatNumber
+import com.gregmking.earnest.core.ui.openSafely
 import com.gregmking.earnest.core.ui.segmentedColors
 import com.gregmking.earnest.data.db.ChapterEntity
 
@@ -88,7 +89,7 @@ fun ChapterRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 chapter.url?.let { url ->
                     val links = LocalUriHandler.current
-                    IconButton(onClick = { links.openUri(url) }, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(onClick = { links.openSafely(url) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(painterResource(AppIcons.OpenInNew), contentDescription = stringResource(R.string.chapter_link), tint = content)
                     }
                 }

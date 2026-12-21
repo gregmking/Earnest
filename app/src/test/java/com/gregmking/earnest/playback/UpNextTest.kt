@@ -29,6 +29,7 @@ class UpNextTest {
         // Fills in an item added by id alone, as the service does.
         player = object : ForwardingPlayer(ExoPlayer.Builder(ApplicationProvider.getApplicationContext<Context>()).build()) {
             override fun addMediaItem(index: Int, mediaItem: MediaItem) = super.addMediaItem(index, item(mediaItem.episodeId!!))
+            override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) = super.addMediaItems(index, mediaItems.map { item(it.episodeId!!) })
         }
         player.setMediaItems((1L..4L).map(::item))
         player.seekTo(1, 0)
@@ -86,6 +87,15 @@ class UpNextTest {
         player.insertUpNext(3, 0)
         player.insertUpNext(3, 0)
         assertEquals(listOf(3L, 4L), queue())
+    }
+
+    @Test fun `Clear can be undone, without doubling what was added since`() {
+        val cleared = player.clearUpNext()
+        assertTrue(queue().isEmpty())
+        player.addToUpNext(4)
+        player.restoreUpNext(cleared)
+        assertEquals(listOf(4L, 3L), queue())
+        assertEquals(2L, player.currentMediaItem?.episodeId)
     }
 
     @Test fun `tapping one skips to it`() {

@@ -97,8 +97,8 @@ class PlaybackServiceTest {
 
     private fun idle() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
 
-    private fun until(what: String, check: () -> Boolean) {
-        repeat(600) { if (check()) return; idle() }
+    private fun until(what: String, tries: Int = 600, check: () -> Boolean) {
+        repeat(tries) { if (check()) return; idle() }
         error("Never happened: $what")
     }
 
@@ -144,6 +144,113 @@ class PlaybackServiceTest {
         until("the queue") { queue() == listOf(ids[1], ids[2]) }
         assertEquals(600_000, browser.currentPosition)
         assertFalse(browser.playWhenReady)
+    }
+
+    /** An episode that isn't in New, so it's only in the queue when it was put there. */
+    private fun older(): Long = runBlocking {
+        db.episodes().insert(
+            listOf(
+                EpisodeEntity(
+                    showId = db.shows().followedNow().first().id, guid = "old", title = "Picked by hand", description = null,
+                    publishedAt = 1_000, durationMs = 2_400_000, audioUrl = "http://127.0.0.1:1/old.mp3", audioType = null, audioBytes = null,
+                    imageUrl = null, link = null, season = null, number = null, type = null, chaptersUrl = null,
+                    videoUrl = "http://127.0.0.1:1/old.m3u8", videoType = "application/x-mpegURL",
+                ),
+            ),
+        ).single()
+    }
+
+    private fun playFirstWithOnePicked(): Long {
+        val old = older()
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
+        until("the queue") { queue() == ids }
+        assertTrue(browser.addToUpNext(old))
+        // Its title comes from the service, so by then it's really there.
+        until("the picked one, last") { queue() == ids + old && browser.getMediaItemAt(3).mediaMetadata.title != null }
+        return old
+    }
+
+    @Test fun `an episode put in Up next by hand stays when another is played`() {
+        val old = playFirstWithOnePicked()
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("the picked one next, then New") { queue() == listOf(ids[1], old, ids[2]) }
+        send(Commands.PLAY_NEW)
+        until("the same with Play all") { queue() == listOf(ids[0], old, ids[1], ids[2]) }
+        browser.setMediaItem(MediaItem.Builder().setMediaId(ids[2].toString()).build())
+        until("and from the car") { queue() == listOf(ids[2], old) }
+        // Once it's the one playing, it's no longer still to come.
+        send(Commands.PLAY_EPISODE, Args.playEpisode(old, null))
+        until("just once") { queue() == listOf(old) + ids }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("New only") { queue() == listOf(ids[1], ids[2]) }
+    }
+
+    @Test fun `Play next on one that was following on makes it picked`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
+        until("the queue") { queue() == ids }
+        assertTrue(browser.playNext(ids[1]))
+        until("picked") { queue() == ids && browser.getMediaItemAt(1).mediaMetadata.run { isPicked && title != null } }
+        // On its own the last of New has nothing after it.
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[2], null))
+        until("still next") { queue() == listOf(ids[2], ids[1]) }
+    }
+
+    @Test fun `what you put in Up next is still yours after a restart`() {
+        val old = playFirstWithOnePicked()
+        until("saved") { runBlocking { settings.queue.first() == ids + old && settings.pickedInQueue.first() == setOf(old) } }
+        stop()
+        start()
+        send(Commands.RESTORE)
+        until("the queue") { queue() == ids + old }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("the picked one next") { queue() == listOf(ids[1], old, ids[2]) }
+    }
+
+    @Test fun `Clear can be undone, and what was picked stays picked`() {
+        val old = playFirstWithOnePicked()
+        val cleared = browser.clearUpNext()
+        until("cleared") { queue() == listOf(ids[0]) }
+        browser.restoreUpNext(cleared)
+        until("back in order") { queue() == ids + old && browser.getMediaItemAt(3).mediaMetadata.title != null }
+        assertEquals(listOf(false, false, false, true), List(4) { browser.getMediaItemAt(it).mediaMetadata.isPicked })
+    }
+
+    @Test fun `a chapter tap moves within the episode, keeping Up next and video`() {
+        val old = older()
+        send(Commands.PLAY_EPISODE, Args.playEpisode(old, 1_000))
+        until("loaded") { queue() == listOf(old) + ids }
+        browser.removeUpNext(ids[0])
+        until("one taken out") { queue() == listOf(old, ids[1], ids[2]) }
+        send(Commands.SET_VIDEO_MODE, Args.videoMode(true))
+        until("video") { browser.currentMediaItem?.mediaMetadata?.isVideo == true }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(old, 60_000))
+        until("moved") { browser.currentPosition == 60_000L }
+        assertEquals(listOf(old, ids[1], ids[2]), queue())
+        assertTrue(browser.currentMediaItem!!.mediaMetadata.isVideo)
+    }
+
+    @Test fun `Play all with the Started filter plays only what you've started`() {
+        send(Commands.PLAY_NEW, Args.playNew(startedOnly = true))
+        until("the one in progress") { queue() == listOf(ids[1]) && browser.currentPosition == 600_000L }
+    }
+
+    @Test fun `a dropped stream loads again by itself, and Play loads it at once`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
+        until("the stream failed", tries = 3_000) { browser.playerError != null && browser.playbackState == Player.STATE_IDLE }
+        until("another try", tries = 3_000) { browser.playbackState == Player.STATE_BUFFERING }
+        until("that failed too", tries = 3_000) { browser.playbackState == Player.STATE_IDLE }
+        // The button shows Play now, so that's what one tap does.
+        browser.togglePlay()
+        until("loading") { browser.playbackState == Player.STATE_BUFFERING }
+        assertTrue(browser.playWhenReady)
+        assertEquals(ids[0], browser.currentMediaItem?.episodeId)
+    }
+
+    @Test fun `a transcript or chapter tap after a failed stream loads it again`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
+        until("the stream failed", tries = 3_000) { browser.playerError != null && browser.playbackState == Player.STATE_IDLE }
+        browser.playFrom(30_000)
+        until("loading from there") { browser.playbackState == Player.STATE_BUFFERING && browser.currentPosition == 30_000L }
     }
 
     @Test fun `the car browses New, In progress, Shows and Downloads`() {

@@ -77,7 +77,8 @@ import okhttp3.OkHttpClient
  * Where you are in an episode is saved as it plays, so it picks up there next time, from here
  * or from any list. An episode that plays to its end (or, with that setting on, to its last
  * minute) is marked played, and with Keep playing on, the next one from New follows. The episodes
- * still to come are kept too, so a restart carries on where this left off.
+ * still to come are kept too, so a restart carries on where this left off, and those you put in
+ * Up next yourself stay there when you play something else.
  *
  * Android Auto browses and plays through the same session (see [CarLibrary]), and the home screen
  * widget shows what it's told from here.
@@ -187,6 +188,7 @@ class PlaybackService : MediaLibraryService() {
                 .build()
         }.getOrElse { localPlayer }
         player.addListener(listener)
+        player.addListener(StreamRecovery(player, scope, AndroidPhone(this)))
         adSkipper = AdSkipper(player, scope, ads, settings).also { it.start() }
 
         val open = PendingIntent.getActivity(
@@ -367,10 +369,40 @@ class PlaybackService : MediaLibraryService() {
 
     private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
         val start = startOf(queue.firstOrNull() ?: return, startMs)
+        val items = withPicked(queue)
         applyVideoTrackState(video = false)
-        player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
+        player.setMediaItems(items, 0, start)
         player.prepare()
         player.play()
+    }
+
+    /** Plays the episode that's already loaded, keeping Up next and video as they are. False if it's another one. */
+    private suspend fun playLoaded(id: Long, startMs: Long?): Boolean {
+        if (currentId != id || player.currentMediaItem?.episodeId != id || player.playbackState == Player.STATE_ENDED) return false
+        if (startMs != null) player.seekTo(startMs)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+        if (repository.episodeNow(id)?.played == true) repository.startAgain(id, startMs ?: player.currentPosition)
+        return true
+    }
+
+    /** [queue] with the episodes you put in Up next yourself right after its first. */
+    private suspend fun withPicked(queue: List<EpisodeWithShow>): List<MediaItem> {
+        val first = queue.firstOrNull() ?: return emptyList()
+        val picked = pickedUpNext().filter { it.episode.id != first.episode.id }
+        val pickedIds = picked.mapTo(HashSet()) { it.episode.id }
+        return listOf(first.toMediaItem()) + picked.map { it.toMediaItem(picked = true) } +
+            queue.drop(1).filter { it.episode.id !in pickedIds }.map { it.toMediaItem() }
+    }
+
+    /** The episodes still to come that you put there yourself; from the saved queue if nothing is loaded yet. */
+    private suspend fun pickedUpNext(): List<EpisodeWithShow> {
+        if (player.mediaItemCount > 0) {
+            return repository.episodesNow(player.upNext().filter { it.mediaMetadata.isPicked }.mapNotNull { it.episodeId })
+        }
+        val picked = settings.pickedInQueue.first()
+        val last = settings.lastEpisodeId.first()
+        return savedQueue().filter { it.episode.id in picked && it.episode.id != last }
     }
 
     /**
@@ -388,7 +420,7 @@ class PlaybackService : MediaLibraryService() {
         if (current.episodeId != id) return
         if (current.mediaMetadata.isVideo == video) return
         applyVideoTrackState(video)
-        val updated = episode.toMediaItem(video = video)
+        val updated = episode.toMediaItem(video = video, picked = current.mediaMetadata.isPicked)
         if (episode.episode.playbackUrl == episode.episode.videoUrl) {
             player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(updated.mediaMetadata).build())
         } else {
@@ -420,12 +452,19 @@ class PlaybackService : MediaLibraryService() {
         return resumeQueue(saved, last, repository.episodesNow((saved + last).distinct()))
     }
 
+    /** [savedQueue] for the player, with what you put there yourself still marked so. */
+    private suspend fun List<EpisodeWithShow>.toSavedItems(): List<MediaItem> {
+        val picked = settings.pickedInQueue.first()
+        return map { it.toMediaItem(picked = it.episode.id in picked) }
+    }
+
     /** Puts the last queue back, paused where you stopped, so the mini player shows it. */
     private suspend fun restore() {
         if (player.mediaItemCount > 0) return
         val queue = savedQueue()
-        if (queue.isEmpty() || player.mediaItemCount > 0) return
-        player.setMediaItems(queue.map { it.toMediaItem() }, 0, queue.first().episode.positionMs)
+        val items = queue.toSavedItems()
+        if (items.isEmpty() || player.mediaItemCount > 0) return
+        player.setMediaItems(items, 0, queue.first().episode.positionMs)
         player.prepare()
     }
 
@@ -650,8 +689,9 @@ class PlaybackService : MediaLibraryService() {
             // The next episode is made ready while this one still plays, so its length can arrive here.
             saveLength()
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
-            val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).episodeId }.filterNotNull()
-            scope.launch { settings.setQueue(ids) }
+            val items = List(player.mediaItemCount) { player.getMediaItemAt(it) }
+            val picked = items.filter { it.mediaMetadata.isPicked }.mapNotNull { it.episodeId }
+            scope.launch { settings.setQueue(items.mapNotNull { it.episodeId }, picked) }
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -687,8 +727,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // A stream that won't load (offline, moved, host down) stops where it is, so Play
-            // can try again; the episode and its position stay.
+            // A stream that won't load (offline, moved, host down) stops where it is, and the
+            // episode and its position stay. StreamRecovery tries again; so does Play.
             Log.w(TAG, "Playback stopped", error)
             saveCurrent()
         }
@@ -729,9 +769,12 @@ class PlaybackService : MediaLibraryService() {
                 Commands.PLAY_EPISODE -> {
                     val id = args.getLong(Args.EPISODE_ID)
                     val start = if (args.containsKey(Args.START_MS)) args.getLong(Args.START_MS) else null
-                    play(repository.playQueue(id, settings.keepPlaying.first()), start)
+                    if (!playLoaded(id, start)) play(repository.playQueue(id, settings.keepPlaying.first()), start)
                 }
-                Commands.PLAY_NEW -> play(repository.newQueue(), null)
+                Commands.PLAY_NEW -> {
+                    val startedOnly = args.getBoolean(Args.STARTED_ONLY)
+                    play(repository.newQueue().filter { !startedOnly || it.episode.positionMs > 0 }, null)
+                }
                 Commands.RESTORE -> restore()
                 Commands.SET_SLEEP_TIMER -> setSleepTimer(SleepArgs.minutes(args))
                 Commands.SET_VIDEO_MODE -> setVideoMode(args.getBoolean(Args.VIDEO_MODE))
@@ -747,7 +790,7 @@ class PlaybackService : MediaLibraryService() {
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             val queue = savedQueue().ifEmpty { throw IllegalStateException("Nothing to resume") }
-            MediaSession.MediaItemsWithStartPosition(queue.map { it.toMediaItem() }, 0, queue.first().episode.positionMs)
+            MediaSession.MediaItemsWithStartPosition(queue.toSavedItems(), 0, queue.first().episode.positionMs)
         }
 
         override fun onGetLibraryRoot(
@@ -825,10 +868,12 @@ class PlaybackService : MediaLibraryService() {
             val request = mediaItems.firstOrNull()
             val asked = request?.requestMetadata
             val id = request?.episodeId ?: asked?.searchQuery?.let { car.spoken(it, asked.extras) }
-            val queue = id?.let { repository.playQueue(it, settings.keepPlaying.first()) }.orEmpty()
-                .ifEmpty { savedQueue() }.ifEmpty { repository.newQueue() }
+            val chosen = id?.let { repository.playQueue(it, settings.keepPlaying.first()) }.orEmpty()
+            val saved = if (chosen.isEmpty()) savedQueue() else emptyList()
+            val queue = chosen.ifEmpty { saved }.ifEmpty { repository.newQueue() }
             val first = queue.firstOrNull() ?: throw IllegalStateException("Nothing to play")
-            MediaSession.MediaItemsWithStartPosition(queue.map { it.toMediaItem() }, 0, startOf(first, null))
+            val start = startOf(first, null)
+            MediaSession.MediaItemsWithStartPosition(if (saved.isEmpty()) withPicked(queue) else saved.toSavedItems(), 0, start)
         }
 
         /** Items a controller adds by id alone (as the system does) get their address and details from the database. */
@@ -839,7 +884,10 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<List<MediaItem>> = scope.future {
             if (!controller.isOurs() && !controller.isCar()) throw SecurityException("Not allowed to add episodes")
             val byId = repository.episodesNow(mediaItems.mapNotNull { it.episodeId }).associateBy { it.episode.id }
-            mediaItems.mapNotNull { item -> item.episodeId?.let(byId::get)?.toMediaItem() }
+            // Whatever is added is picked, unless it's only being put back (Undo) and wasn't.
+            mediaItems.mapNotNull { item ->
+                item.episodeId?.let(byId::get)?.toMediaItem(picked = item.mediaMetadata.extras?.getBoolean(Args.PICKED, true) ?: true)
+            }
         }
     }
 

@@ -104,7 +104,7 @@ fun NewTab(
             AppIcons.PlayArrowFilled,
             stringResource(R.string.play_all),
             enabled = s?.episodes?.any { !it.episode.played } == true,
-            onClick = actions.playNew,
+            onClick = { actions.playNew(s?.filter == NewFilter.Started) },
         ),
         controls = s?.takeIf { it.total > 0 }?.let { current ->
             {

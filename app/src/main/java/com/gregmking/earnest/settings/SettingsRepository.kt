@@ -173,8 +173,16 @@ class SettingsRepository @Inject constructor(
         .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
         .distinctUntilChanged()
 
-    suspend fun setQueue(ids: List<Long>) {
-        store.edit { it[QUEUE] = ids.joinToString(",") }
+    /** Those of [queue] put in Up next by hand, which stay there when something else is played. */
+    val pickedInQueue: Flow<Set<Long>> = store.data
+        .map { prefs -> prefs[QUEUE_PICKED].orEmpty().split(',').mapNotNullTo(HashSet()) { it.toLongOrNull() }.toSet() }
+        .distinctUntilChanged()
+
+    suspend fun setQueue(ids: List<Long>, picked: Collection<Long> = emptyList()) {
+        store.edit {
+            it[QUEUE] = ids.joinToString(",")
+            it[QUEUE_PICKED] = picked.joinToString(",")
+        }
     }
 
     /** The episode last in the player, to put back (paused) when the app starts. */
@@ -246,6 +254,7 @@ class SettingsRepository @Inject constructor(
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
         private val LAST_CHECKED = longPreferencesKey("last_checked")
         private val QUEUE = stringPreferencesKey("queue")
+        private val QUEUE_PICKED = stringPreferencesKey("queue_picked")
         private val LAST_EPISODE = longPreferencesKey("last_episode")
         private val THEME = stringPreferencesKey("theme")
         private val ADS = stringPreferencesKey("ads")
