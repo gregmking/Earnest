@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -181,6 +182,45 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setLastEpisodeId(id: Long?) {
         store.edit { if (id == null) it.remove(LAST_EPISODE) else it[LAST_EPISODE] = id }
+    }
+
+    /** User settings for a backup file (excluding transient queue/last-checked state). */
+    suspend fun choices(): Map<String, Any> {
+        val p = store.data.first()
+        return buildMap {
+            p[THEME]?.let { put(THEME.name, it) }
+            p[SPEED]?.let { put(SPEED.name, it.toDouble()) }
+            p[TRIM_SILENCE]?.let { put(TRIM_SILENCE.name, it) }
+            p[ENHANCE_DIALOGUE]?.let { put(ENHANCE_DIALOGUE.name, it) }
+            p[SKIP_BACK]?.let { put(SKIP_BACK.name, normalizeSkip(it, DEFAULT_SKIP_BACK)) }
+            p[SKIP_FORWARD]?.let { put(SKIP_FORWARD.name, normalizeSkip(it, DEFAULT_SKIP_FORWARD)) }
+            p[KEEP_PLAYING]?.let { put(KEEP_PLAYING.name, it) }
+            put(SKIP_AD_BUTTON.name, p.skipAdButton())
+            p[AUTO_DOWNLOAD]?.let { put(AUTO_DOWNLOAD.name, it) }
+            p[DOWNLOAD_WIFI_ONLY]?.let { put(DOWNLOAD_WIFI_ONLY.name, it) }
+            p[REMOVE_PLAYED_DOWNLOADS]?.let { put(REMOVE_PLAYED_DOWNLOADS.name, it) }
+            p[SHOWS_SORT]?.let { put(SHOWS_SORT.name, it) }
+            p[SHOWS_GRID]?.let { put(SHOWS_GRID.name, it) }
+        }
+    }
+
+    /** Applies settings from a backup file; unknown or out-of-range values are ignored. */
+    suspend fun restoreChoices(values: Map<String, Any>) {
+        store.edit { p ->
+            (values[THEME.name] as? String)?.takeIf { n -> ThemeMode.entries.any { it.name == n } }?.let { p[THEME] = it }
+            (values[SPEED.name] as? Number)?.toFloat()?.takeIf { it in 0.5f..3f }?.let { p[SPEED] = it }
+            (values[TRIM_SILENCE.name] as? Boolean)?.let { p[TRIM_SILENCE] = it }
+            (values[ENHANCE_DIALOGUE.name] as? Boolean)?.let { p[ENHANCE_DIALOGUE] = it }
+            (values[SKIP_BACK.name] as? Number)?.toInt()?.let { p[SKIP_BACK] = normalizeSkip(it, DEFAULT_SKIP_BACK) }
+            (values[SKIP_FORWARD.name] as? Number)?.toInt()?.let { p[SKIP_FORWARD] = normalizeSkip(it, DEFAULT_SKIP_FORWARD) }
+            (values[KEEP_PLAYING.name] as? Boolean)?.let { p[KEEP_PLAYING] = it }
+            (values[SKIP_AD_BUTTON.name] as? Boolean)?.let { p[SKIP_AD_BUTTON] = it }
+            (values[AUTO_DOWNLOAD.name] as? Boolean)?.let { p[AUTO_DOWNLOAD] = it }
+            (values[DOWNLOAD_WIFI_ONLY.name] as? Boolean)?.let { p[DOWNLOAD_WIFI_ONLY] = it }
+            (values[REMOVE_PLAYED_DOWNLOADS.name] as? Boolean)?.let { p[REMOVE_PLAYED_DOWNLOADS] = it }
+            (values[SHOWS_SORT.name] as? String)?.takeIf { n -> ShowsSort.entries.any { it.name == n } }?.let { p[SHOWS_SORT] = it }
+            (values[SHOWS_GRID.name] as? Boolean)?.let { p[SHOWS_GRID] = it }
+        }
     }
 
     companion object {

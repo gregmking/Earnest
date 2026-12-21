@@ -214,8 +214,21 @@
     <string name="welcome_import">Import from another app</string>
     <string name="welcome_import_summary">Brings your shows over from an OPML file.</string>
 
-    <!-- OPML -->
+    <!-- Backup & OPML -->
     <string name="settings_your_shows">Your shows</string>
+    <string name="back_up">Back up to a file</string>
+    <string name="back_up_summary">Shows, progress, saved episodes, listening history and settings in one file</string>
+    <string name="backing_up">Saving backup…</string>
+    <string name="restore">Restore from a backup</string>
+    <string name="restore_summary">Add back what an Earnest backup holds. Nothing here is removed.</string>
+    <string name="restoring">Restoring backup…</string>
+    <string name="backed_up">Backed up <xliff:g id="what" example="12 shows · 48 episodes">%1$s</xliff:g></string>
+    <string name="backed_up_settings">Backed up your settings</string>
+    <string name="back_up_failed">Couldn\'t save the backup</string>
+    <string name="restored">Restored <xliff:g id="what" example="12 shows · 48 episodes">%1$s</xliff:g></string>
+    <string name="restored_settings_only">Settings restored. Everything else in that backup is already here.</string>
+    <string name="restore_nothing_new">Everything in that backup is already here</string>
+    <string name="restore_failed">Couldn\'t read that file. Pick a backup Earnest made.</string>
     <string name="import_opml">Import OPML</string>
     <string name="import_opml_summary">Bring shows over from another app</string>
     <string name="export_opml">Export OPML</string>

@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.refresh.EpisodeNotifier
 import com.gregmking.earnest.data.refresh.RefreshWorker
 import com.gregmking.earnest.di.ApplicationScope
@@ -22,6 +23,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     @Inject lateinit var imageLoader: Provider<ImageLoader>
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var audioCleanup: AudioCleanup
+    @Inject lateinit var downloads: DownloadRepository
     @Inject lateinit var notifier: EpisodeNotifier
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
@@ -33,6 +35,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
         // (or the playback service, when that's what started the process) isn't held up by
         // system calls, drawing the shortcut icons and starting WorkManager.
         scope.launch {
+            downloads.reconcile()
             notifier.ensureChannel()
             RefreshWorker.schedule(this@EarnestApplication)
             AppShortcuts.publish(this@EarnestApplication)

@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Only the user's settings are backed up and carried to a new phone (theme, playback options:
-  the "settings" store). Shows, episodes and listening history stay on this phone.
+  Backs up and transfers your settings (datastore/settings.preferences_pb) and your library
+  database (followed shows, played states, playback positions, saved episodes and listening stats).
+  Private feed credentials (private_feeds), downloaded audio, artwork cache and speech models stay
+  on this phone.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="datastore/settings.preferences_pb" />
+        <include domain="database" path="earnest.db" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="datastore/settings.preferences_pb" />
+        <include domain="database" path="earnest.db" />
     </device-transfer>
 </data-extraction-rules>

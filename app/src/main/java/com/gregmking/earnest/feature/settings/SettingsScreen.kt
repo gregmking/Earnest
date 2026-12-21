@@ -134,6 +134,7 @@ fun SettingsScreen(
     var confirmClearAudio by rememberSaveable { mutableStateOf(false) }
 
     val opml = rememberOpmlActions()
+    val backup = rememberBackupActions()
 
     SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
         // Only if the screen opens before the app's first read of the store: rather than defaults, nothing, for a frame.
@@ -167,15 +168,29 @@ fun SettingsScreen(
         group(R.string.settings_your_shows)
         item {
             SettingRow(
+                icon = AppIcons.Save, title = stringResource(R.string.back_up),
+                subtitle = stringResource(if (backup.busy) R.string.backing_up else R.string.back_up_summary),
+                index = 0, count = 4, onClick = backup.export.takeIf { !backup.busy },
+            )
+        }
+        item {
+            SettingRow(
+                icon = AppIcons.Restore, title = stringResource(R.string.restore),
+                subtitle = stringResource(if (backup.busy) R.string.restoring else R.string.restore_summary),
+                index = 1, count = 4, onClick = backup.restore.takeIf { !backup.busy },
+            )
+        }
+        item {
+            SettingRow(
                 icon = AppIcons.UploadFile, title = stringResource(R.string.import_opml),
                 subtitle = stringResource(if (opml.importing) R.string.opml_importing else R.string.import_opml_summary),
-                index = 0, count = 2, onClick = opml.import.takeIf { !opml.importing },
+                index = 2, count = 4, onClick = opml.import.takeIf { !opml.importing },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.Download, title = stringResource(R.string.export_opml),
-                subtitle = stringResource(R.string.export_opml_summary), index = 1, count = 2, onClick = opml.export,
+                subtitle = stringResource(R.string.export_opml_summary), index = 3, count = 4, onClick = opml.export,
             )
         }
 
