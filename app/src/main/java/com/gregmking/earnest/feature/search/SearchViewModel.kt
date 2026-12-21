@@ -133,7 +133,7 @@ class SearchViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchState.Idle)
 
     /** Feeds you follow, so results can show a check. */
-    val followed: StateFlow<Set<String>> = repository.followedFeedUrls().map { it.toSet() }
+    val followed: StateFlow<Set<String>> = repository.followedFeedUrls()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** The feed being opened or followed from a result, for its row's progress. */

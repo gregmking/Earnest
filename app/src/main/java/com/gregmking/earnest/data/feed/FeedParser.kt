@@ -38,7 +38,7 @@ object FeedParser {
     fun parse(input: InputStream, parser: XmlPullParser, encoding: String? = null): Feed {
         try {
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-            parser.setInput(input, encoding)
+            parser.setInput(HtmlCodes(input), encoding)
             while (parser.next() != XmlPullParser.END_DOCUMENT) {
                 if (parser.eventType == XmlPullParser.START_TAG && parser.name == "channel") return readChannel(parser)
             }
@@ -112,6 +112,7 @@ object FeedParser {
         var audioUrl: String? = null
         var audioType: String? = null
         var audioBytes: Long? = null
+        var audioSure = false
         var video: VideoCandidate? = null
         var itunesImage: String? = null
         var fallbackImage: String? = null
@@ -134,7 +135,8 @@ object FeedParser {
                 ns.isEmpty() && p.name == "pubDate" -> pubDate = text(p)
                 ns.isEmpty() && p.name == "link" -> link = text(p)
                 ns.isEmpty() && p.name == "image" -> fallbackImage = fallbackImage ?: readRssImage(p)
-                // The first audio enclosure wins; video enclosures are captured too.
+                // The first enclosure that says it's audio wins, or else the first that could be; video
+                // enclosures are captured too.
                 ns.isEmpty() && p.name == "enclosure" -> {
                     val url = p.attr("url")
                     val mime = p.attr("type")
@@ -143,7 +145,8 @@ object FeedParser {
                             isVideoMime(mime) || (!isAudioMime(mime) && isHlsMime(mime, url)) -> {
                                 video = pickVideo(video, VideoCandidate(url, mime, isHls = isHlsMime(mime, url), height = 0, bitrate = 0))
                             }
-                            audioUrl == null && (mime == null || !mime.startsWith("text", ignoreCase = true)) -> {
+                            !audioSure && (isAudio(mime, url) || (audioUrl == null && couldBeAudio(mime, url))) -> {
+                                audioSure = isAudio(mime, url)
                                 audioUrl = url
                                 audioType = mime
                                 audioBytes = p.attr("length")?.toLongOrNull()?.takeIf { it > 0 }
@@ -325,6 +328,20 @@ object FeedParser {
     }
 
     private fun isAudioMime(mime: String?): Boolean = mime?.startsWith("audio/", ignoreCase = true) == true
+
+    /** Says it's audio, by its type or by its file name when the type is missing or wrong. */
+    private fun isAudio(mime: String?, url: String): Boolean = isAudioMime(mime) || extension(url) in AUDIO_FILES
+
+    /** Doesn't say it's something else: artwork, a transcript or a document. */
+    private fun couldBeAudio(mime: String?, url: String): Boolean =
+        extension(url) !in OTHER_FILES && OTHER_TYPES.none { mime?.trim()?.startsWith(it, ignoreCase = true) == true }
+
+    private fun extension(url: String): String =
+        url.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+    private val AUDIO_FILES = setOf("mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "flac", "wav")
+    private val OTHER_FILES = setOf("jpg", "jpeg", "png", "gif", "webp", "svg", "pdf", "epub", "zip", "txt", "htm", "html", "srt", "vtt", "json")
+    private val OTHER_TYPES = listOf("image/", "text", "application/pdf", "application/epub", "application/zip", "application/json", "application/srt")
 
     private fun isVideoMime(mime: String?): Boolean = mime?.startsWith("video/", ignoreCase = true) == true
 

@@ -242,4 +242,38 @@ class FeedParserTest {
         assertEquals("https://media.example.com/ep1-1080p.mp4", ep.videoUrl)
         assertEquals("https://img.example.com/mg-thumb.jpg", ep.imageUrl)
     }
+
+    private fun episode(item: String, title: String = "A") = parse(
+        """<rss version="2.0"><channel><title>T</title><item><title>$title</title>$item</item></channel></rss>""",
+    ).episodes.single()
+
+    private val mp3 = """<enclosure url="https://example.com/e.mp3" type="audio/mpeg"/>"""
+
+    @Test fun `HTML's named codes don't make a feed unreadable`() {
+        val e = episode("<description>one&nbsp;two &amp; three&hellip; &frac12;</description>$mp3", title = "Caf&eacute; &lt;live&gt;")
+        assertEquals("Caf\u00e9 <live>", e.title)
+        assertEquals("one\u00a0two & three\u2026 \u00bd", e.description)
+        // Attributes too, and accented letters written out are left alone.
+        assertEquals("https://example.com/\u00e9.jpg", episode("""<enclosure url="https://example.com/a.mp3" type="audio/mpeg"/><media:thumbnail xmlns:media="http://search.yahoo.com/mrss/" url="https://example.com/&eacute;.jpg"/>""", title = "\u00e9").imageUrl)
+    }
+
+    @Test fun `codes inside CDATA are left as text`() {
+        assertEquals("<p>a&nbsp;b ]] &eacute;</p>", episode("<description><![CDATA[<p>a&nbsp;b ]] &eacute;</p>]]></description>$mp3").description)
+        // And it's over where it ends.
+        assertEquals("a\u00a0b", episode("<description><![CDATA[x]]]></description><link>a&nbsp;b</link>$mp3").link)
+    }
+
+    @Test fun `a picture or document before the audio isn't taken for it`() {
+        fun of(vararg enclosures: Pair<String, String?>) = episode(
+            enclosures.joinToString("") { (file, type) -> """<enclosure url="https://example.com/$file"${type?.let { " type=\"$it\"" }.orEmpty()}/>""" },
+        ).audioUrl.substringAfterLast('/')
+        assertEquals("e.mp3", of("cover.jpg" to "image/jpeg", "e.mp3" to "audio/mpeg"))
+        assertEquals("e.mp3", of("cover.jpg" to null, "e.mp3" to null))
+        assertEquals("e.mp3", of("notes.pdf" to "application/pdf", "e.mp3?x=1" to "application/octet-stream").substringBefore('?'))
+        // One that might be audio gives way to one that says so, but will do alone.
+        assertEquals("e.mp3", of("listen" to null, "e.mp3" to "audio/mpeg"))
+        assertEquals("listen", of("listen" to null))
+        assertEquals("first.mp3", of("first.mp3" to "audio/mpeg", "second.mp3" to "audio/mpeg"))
+        assertEquals(0, parse("""<rss version="2.0"><channel><title>T</title><item><title>A</title><enclosure url="https://example.com/a.png" type="image/png"/></item></channel></rss>""").episodes.size)
+    }
 }
