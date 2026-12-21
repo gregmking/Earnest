@@ -35,8 +35,8 @@ sealed interface TranscriptState {
     data object Loading : TranscriptState
     /** The show's transcript couldn't be fetched: no connection. */
     data object Offline : TranscriptState
-    /** The show's transcript couldn't be read. */
-    data object Failed : TranscriptState
+    /** The show's transcript couldn't be read. It can be transcribed on the phone instead, as in [None]. */
+    data class Failed(val modelDownloadBytes: Long?, val lastRun: TranscriptionStatus.Failed? = null) : TranscriptState
     /**
      * No transcript yet: it can be transcribed on the phone. [modelDownloadBytes] is the speech
      * model's download when it isn't here yet; [lastRun] says if the last try failed.
@@ -83,7 +83,7 @@ class TranscriptViewModel @Inject constructor(
                 episode == null -> TranscriptState.Loading
                 episode.transcriptUrl != null && (outcome == null || outcome == FetchOutcome.Saved) -> TranscriptState.Loading
                 episode.transcriptUrl != null && outcome == FetchOutcome.Offline -> TranscriptState.Offline
-                episode.transcriptUrl != null && outcome == FetchOutcome.Failed -> TranscriptState.Failed
+                episode.transcriptUrl != null && outcome == FetchOutcome.Failed -> TranscriptState.Failed(download, run as? TranscriptionStatus.Failed)
                 else -> TranscriptState.None(download, run as? TranscriptionStatus.Failed)
             }
         }.onEach { shown ->

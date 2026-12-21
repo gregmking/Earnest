@@ -125,8 +125,8 @@ fun TranscriptView(
     when (state) {
         TranscriptState.Loading -> Centered(modifier) { Message(loading = true) }
         TranscriptState.Offline -> Centered(modifier) { Message(R.string.transcript_offline, R.string.transcript_offline_detail, onRetry) }
-        TranscriptState.Failed -> Centered(modifier) {
-            Message(R.string.transcript_failed, R.string.transcript_failed_detail, onRetry) { TranscribeButton(null, null, onTranscribe) }
+        is TranscriptState.Failed -> Centered(modifier) {
+            Message(R.string.transcript_failed, R.string.transcript_failed_detail, onRetry) { TranscribeButton(state.modelDownloadBytes, state.lastRun, onTranscribe) }
         }
         is TranscriptState.None -> Centered(modifier) {
             Message(R.string.transcript_none, R.string.transcribe_detail) { TranscribeButton(state.modelDownloadBytes, state.lastRun, onTranscribe) }

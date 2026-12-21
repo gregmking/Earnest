@@ -13,6 +13,7 @@ import com.gregmking.earnest.data.ai.TranscriptAnalyzer
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.playback.PlayerConnection
@@ -132,6 +133,15 @@ class PlayerViewModel @Inject constructor(
 
     fun setSaved(episodeId: Long, saved: Boolean, onDone: (EpisodeEntity) -> Unit = {}) {
         viewModelScope.launch { repository.setSaved(episodeId, saved)?.let(onDone) }
+    }
+
+    /** Unfollows a show; [onDone] gets it as it was, for [undoUnfollow]. */
+    fun unfollow(showId: Long, onDone: (ShowEntity) -> Unit) {
+        viewModelScope.launch { repository.unfollow(showId)?.takeIf { it.followed }?.let(onDone) }
+    }
+
+    fun undoUnfollow(before: ShowEntity) {
+        viewModelScope.launch { repository.restoreFollow(before) }
     }
 
     fun undoSaved(before: EpisodeEntity) {

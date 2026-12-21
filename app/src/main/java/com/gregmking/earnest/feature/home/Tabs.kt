@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -87,6 +89,7 @@ fun NewTab(
     onSettings: () -> Unit,
     onFindShow: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
     vm: NewViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -100,6 +103,8 @@ fun NewTab(
         subtitle = s?.takeIf { it.total > 0 }?.let { count(R.plurals.episode_count, it.total) + " · " + count(R.plurals.show_count, it.showCount) },
         contentPadding = padding,
         onSettings = onSettings,
+        listState = listState,
+        loading = s == null,
         action = HeaderAction(
             AppIcons.PlayArrowFilled,
             stringResource(R.string.play_all),
@@ -137,6 +142,7 @@ fun ShowsTab(
     onOpenShow: (Long) -> Unit,
     onOpenSaved: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     vm: ShowsViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -156,6 +162,8 @@ fun ShowsTab(
             },
             contentPadding = padding,
             onSettings = onSettings,
+            listState = listState,
+            loading = s == null,
             action = HeaderAction(AppIcons.Add, stringResource(R.string.add_show), onClick = onFindShow),
             controls = s?.takeIf { it.shows.isNotEmpty() }?.let { current -> { ShowsControls(current.sort, current.grid, vm::setSort, vm::setGrid) } },
             refreshing = refreshing,
@@ -264,6 +272,7 @@ fun HistoryTab(
     onSettings: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
     onOpenStats: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
     vm: HistoryViewModel = hiltViewModel(),
     statsVm: ListeningRowViewModel = hiltViewModel(),
 ) {
@@ -280,6 +289,8 @@ fun HistoryTab(
         subtitle = null,
         contentPadding = padding,
         onSettings = onSettings,
+        listState = listState,
+        loading = s == null,
         action = if (s == null || emptyHistory) null else HeaderAction(AppIcons.DeleteSweep, stringResource(R.string.clear_history), tonal = true) { confirmClear = true },
         empty = when {
             s == null -> Blank
@@ -495,7 +506,7 @@ private fun statusColor(summary: ShowSummary) =
 
 /** Shows a pull to refresh's problem once, in the app's snackbar. */
 @Composable
-private fun RefreshProblems(vm: RefreshingViewModel) {
+internal fun RefreshProblems(vm: RefreshingViewModel) {
     val problem by vm.problem.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     val message = when (problem) {
@@ -503,10 +514,10 @@ private fun RefreshProblems(vm: RefreshingViewModel) {
         RefreshProblem.Offline -> stringResource(R.string.refresh_offline)
         null -> null
     }
-    LaunchedEffect(message) {
-        if (message != null) {
-            vm.problemShown()
-            snackbar.showSnackbar(message)
-        }
+    LaunchedEffect(problem) {
+        val shown = problem ?: return@LaunchedEffect
+        // Cleared only afterwards: clearing it restarts this effect, which takes the message down.
+        snackbar.showSnackbar(message.orEmpty())
+        vm.problemShown(shown)
     }
 }

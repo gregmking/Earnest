@@ -107,6 +107,7 @@ import com.gregmking.earnest.core.ui.rememberMagneticStackState
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.feature.episodes.EpisodeRow
+import com.gregmking.earnest.feature.home.EmptyState
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 import kotlinx.coroutines.launch
 
@@ -304,7 +305,7 @@ fun ShowScreen(
                                     ) { haptics.toggle(!autoOn); vm.setAutoDownload(!autoOn) }.takeIf { show.followed },
                                 ),
                                 listOfNotNull(show.link?.let { link -> MenuAction(R.string.open_website, AppIcons.OpenInNew) { uriHandler.openSafely(link) } }),
-                                listOfNotNull(MenuAction(R.string.unfollow, AppIcons.Remove) { vm.setFollowed(false) }.takeIf { show.followed }),
+                                listOfNotNull(MenuAction(R.string.unfollow, AppIcons.Remove) { playerActions.unfollow(showId) }.takeIf { show.followed }),
                             ).filter { it.isNotEmpty() },
                         )
                     }
@@ -314,6 +315,10 @@ fun ShowScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
         )
         val current = state
+        if (current != null && current.show == null) {
+            EmptyState(stringResource(R.string.show_missing_title), stringResource(R.string.show_missing_message))
+            return@Column
+        }
         if (current?.show == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             return@Column
@@ -329,7 +334,7 @@ fun ShowScreen(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 ) {
                     item(key = "header", contentType = "header") {
-                        Header(current.show, current, vm::setFollowed, titleInBar) { titleBottom = it }
+                        Header(current.show, current, { if (it) vm.follow() else playerActions.unfollow(showId) }, titleInBar) { titleBottom = it }
                     }
                     if (refreshFailed) item(key = "failed") {
                         Text(

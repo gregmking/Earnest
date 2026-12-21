@@ -83,6 +83,16 @@ interface ShowDao {
     )
     suspend fun setFollowed(id: Long, followed: Boolean, now: Long)
 
+    /** Follows a show again as if it had never been unfollowed, with the choices made for it. */
+    @Query(
+        """
+        UPDATE shows SET followed = 1, followedAt = :followedAt, notifyNew = :notifyNew,
+            autoDownload = :autoDownload, autoDownloadPaused = :autoDownloadPaused
+        WHERE id = :id
+        """,
+    )
+    suspend fun restoreFollowed(id: Long, followedAt: Long?, notifyNew: Boolean, autoDownload: Boolean?, autoDownloadPaused: Boolean)
+
     @Query("UPDATE shows SET followedAt = :followedAt WHERE id = :id")
     suspend fun setFollowedAt(id: Long, followedAt: Long)
 

@@ -157,6 +157,11 @@
     <string name="refresh">Check for new episodes</string>
     <string name="refresh_failed">Couldn\'t reach some of your shows. Try again later.</string>
     <string name="refresh_offline">You\'re offline. Showing what was saved.</string>
+    <string name="unfollowed">Unfollowed <xliff:g id="show" example="Paper Trail">%1$s</xliff:g></string>
+    <string name="show_missing_title">Show not found</string>
+    <string name="show_missing_message">This show is no longer in Earnest. Search for it to follow it again.</string>
+    <string name="episode_missing_title">Episode not found</string>
+    <string name="episode_missing_message">This episode is no longer in Earnest.</string>
     <string name="nothing_matches">No matching episodes.</string>
     <string name="continue_listening">Continue listening</string>
     <string name="clear_history">Clear</string>

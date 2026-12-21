@@ -106,6 +106,7 @@ class PagesTest {
             play = { id, at -> done += "play ${ids.indexOf(id)} $at" }, togglePause = { done += "pause" }, playNew = {}, playNext = { done += "next ${ids.indexOf(it)}" },
             addToUpNext = {}, removeFromUpNext = {},
             setPlayed = { _, _ -> }, openShow = {}, positionOf = { id -> 1_300_000L.takeIf { id == loaded } },
+            unfollow = { done += "unfollow" },
         )
         rule.setContent {
             EarnestTheme {
@@ -121,17 +122,17 @@ class PagesTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText(waitFor).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun showPage() = set(waitFor = "Mapping the old post roads") {
+    private fun showPage(id: Long = show, waitFor: String = "Mapping the old post roads") = set(waitFor = waitFor) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = androidx.compose.runtime.remember {
             val settings = SettingsRepository(PreferenceDataStoreFactory.create { File(context.cacheDir, "pages-show-${System.nanoTime()}.preferences_pb") })
             val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, MainScope())
-            ShowViewModel(show, repository, settings, downloads)
+            ShowViewModel(id, repository, settings, downloads)
         }
-        ShowScreen(show, PaddingValues(), onBack = {}, onOpenEpisode = {}, vm = vm)
+        ShowScreen(id, PaddingValues(), onBack = {}, onOpenEpisode = {}, vm = vm)
     }
 
-    private fun episodePage(loaded: Long? = null) = set(loaded, waitFor = "Afterword") {
+    private fun episodePage(loaded: Long? = null, id: Long = ids[0], waitFor: String = "Afterword") = set(loaded, waitFor) {
         val vm = androidx.compose.runtime.remember {
             val client = OkHttpClient()
             val transcripts = TranscriptRepository(db.transcripts(), client)
@@ -140,9 +141,9 @@ class PagesTest {
             val ai = object : OnDeviceAi() { override suspend fun available() = false }
             val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel(ai), settings)
             val analyzer = TranscriptAnalyzer(repository, db.transcripts(), ads, ChapterModel(ai), settings)
-            EpisodeViewModel(ids[0], repository, transcripts, analyzer)
+            EpisodeViewModel(id, repository, transcripts, analyzer)
         }
-        EpisodeScreen(ids[0], PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = vm)
+        EpisodeScreen(id, PaddingValues(), onBack = {}, onOpenShow = { done += "show" }, onOpenTranscript = { _, _ -> done += "transcript" }, vm = vm)
     }
 
     @Test fun `a show says how often it comes out, and plays its latest`() {
@@ -153,6 +154,16 @@ class PagesTest {
         rule.onNodeWithText("Latest").performClick()
         assertEquals(listOf("play 0 null"), done)
     }
+
+    @Test fun `Following goes through the unfollow that can be undone`() {
+        showPage()
+        rule.onNodeWithText("Following").performClick()
+        assertEquals(listOf("unfollow"), done)
+    }
+
+    @Test fun `a show that's gone says so`() = showPage(id = 999, waitFor = "Show not found")
+
+    @Test fun `an episode that's gone says so`() = episodePage(id = 999, waitFor = "Episode not found")
 
     @Test fun `hiding played episodes takes them out of the list`() {
         showPage()

@@ -248,7 +248,14 @@ class PodcastRepository @Inject constructor(
         }
     }
 
-    suspend fun unfollow(showId: Long) = shows.setFollowed(showId, false, System.currentTimeMillis())
+    /** Unfollows a show. Returns it as it was, for [restoreFollow] (Undo). */
+    suspend fun unfollow(showId: Long): ShowEntity? = db.withTransaction {
+        shows.showNow(showId).also { shows.setFollowed(showId, false, System.currentTimeMillis()) }
+    }
+
+    /** Follows a show again, with its notification and auto-download choices from [before]. */
+    suspend fun restoreFollow(before: ShowEntity) =
+        shows.restoreFollowed(before.id, before.followedAt, before.notifyNew, before.autoDownload, before.autoDownloadPaused)
 
     suspend fun setNotifyNew(showId: Long, notify: Boolean) = shows.setNotifyNew(showId, notify)
 

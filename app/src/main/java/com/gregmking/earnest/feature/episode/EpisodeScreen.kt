@@ -92,6 +92,7 @@ import com.gregmking.earnest.feature.episodes.ChapterRow
 import com.gregmking.earnest.feature.episodes.EpisodeProgress
 import com.gregmking.earnest.feature.episodes.sectionHeader
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.home.EmptyState
 import com.gregmking.earnest.feature.player.LocalPlayerActions
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -118,6 +119,9 @@ class EpisodeViewModel @AssistedInject constructor(
 ) : ViewModel() {
     val episode: StateFlow<EpisodeWithShow?> = repository.episodeWithShow(episodeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** The episode was looked for and isn't there, rather than still loading. */
+    val missing: StateFlow<Boolean> = repository.episodeWithShow(episodeId).map { it == null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val chapters: StateFlow<List<ChapterEntity>> = repository.chapters(episodeId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val transcript: StateFlow<TranscriptEntity?> = transcripts.transcriptRecord(episodeId)
@@ -165,6 +169,7 @@ fun EpisodeScreen(
     vm: EpisodeViewModel = hiltViewModel<EpisodeViewModel, EpisodeViewModel.Factory>(key = "episode-$episodeId") { it.create(episodeId) },
 ) {
     val item by vm.episode.collectAsStateWithLifecycle()
+    val missing by vm.missing.collectAsStateWithLifecycle()
     val allChapters by vm.chapters.collectAsStateWithLifecycle()
     val chapters = remember(allChapters) { allChapters.filter { it.toc } }
     val hasChapterArt = remember(chapters) { chapters.any { !it.imageUrl.isNullOrBlank() } }
@@ -312,6 +317,10 @@ fun EpisodeScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = page, scrolledContainerColor = page),
         )
         val e = item
+        if (e == null && missing) {
+            EmptyState(stringResource(R.string.episode_missing_title), stringResource(R.string.episode_missing_message))
+            return@Column
+        }
         if (e == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             return@Column

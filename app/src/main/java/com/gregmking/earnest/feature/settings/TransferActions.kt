@@ -5,6 +5,7 @@ import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -49,9 +50,11 @@ class TransferActions(
 )
 
 @Composable
-fun rememberTransferActions(vm: TransfersViewModel = hiltViewModel()): TransferActions {
+fun rememberTransferActions(
+    vm: TransfersViewModel = hiltViewModel(),
+    snackbar: SnackbarHostState = LocalSnackbarHostState.current,
+): TransferActions {
     val running by vm.running.collectAsStateWithLifecycle()
-    val snackbar = LocalSnackbarHostState.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupFile.MIME)) { uri -> uri?.let(vm::backUp) }
@@ -87,7 +90,8 @@ internal fun Resources.message(result: TransferResult): String = when (result) {
     }
     is TransferResult.Restored -> restored(result.result)
     is TransferResult.Imported -> listOfNotNull(
-        getQuantityString(R.plurals.opml_imported, result.followed, formatNumber(result.followed)),
+        if (result.followed == 0 && result.failed > 0) null
+        else getQuantityString(R.plurals.opml_imported, result.followed, formatNumber(result.followed)),
         unread(result.failed),
     ).joinToString(". ")
     TransferResult.NoFeeds -> getString(R.string.opml_empty)
