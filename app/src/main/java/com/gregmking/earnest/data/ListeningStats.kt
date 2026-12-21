@@ -162,7 +162,16 @@ class ListeningStats @Inject constructor(private val db: EarnestDatabase) {
 
     suspend fun summary(range: StatsRange, zone: ZoneId, top: Int = TOP): ListeningSummary = ListeningSummary(
         totals = dao.totals(range.from, range.to),
-        topShows = dao.topShows(range.from, range.to, top),
+        topShows = dao.topShowAggregates(range.from, range.to, top).map { agg ->
+            val match = dao.matchShow(agg.feedUrl, agg.showId, agg.title)
+            TopShow(
+                title = agg.title,
+                ms = agg.ms,
+                episodes = agg.episodes,
+                showId = match?.id,
+                imageUrl = match?.imageUrl,
+            )
+        },
         patterns = ListenPatterns.of(dao.times(range.from, range.to), zone),
         newShows = dao.newShows(range.from, range.to),
     )

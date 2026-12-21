@@ -11,6 +11,7 @@ import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.ListenSessionEntity
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -317,7 +318,9 @@ class Backup @Inject constructor(
             val episodes = db.episodes().episodesWithStateNow().map {
                 BackupEpisodeState(it.feedUrl, it.guid, it.played, it.positionMs, it.lastPlayedAt, it.savedAt)
             }
-            val refs = if (allIds.isEmpty()) emptyMap() else db.episodes().queueRefs(allIds).associate { it.id to BackupQueueRef(it.feedUrl, it.guid) }
+            val refs = if (allIds.isEmpty()) emptyMap() else allIds.chunked(900)
+                .flatMap { db.episodes().queueRefs(it) }
+                .associate { it.id to BackupQueueRef(it.feedUrl, it.guid) }
             val listens = db.stats().allNow().map {
                 BackupListen(it.playedAt, it.feedUrl, it.showTitle, it.episodeGuid, it.episodeTitle, it.msPlayed, it.trimmedMs, it.adsSkippedMs)
             }
@@ -355,7 +358,7 @@ class Backup @Inject constructor(
             b.shows.map { show ->
                 async {
                     gate.withPermit {
-                        runCatching {
+                        try {
                             val existing = db.shows().byFeedUrl(show.feedUrl)
                             val id = if (existing != null) {
                                 if (!existing.followed) podcasts.follow(existing.id)
@@ -365,7 +368,11 @@ class Backup @Inject constructor(
                             }
                             podcasts.setNotifyNew(id, show.notifyNew)
                             podcasts.setShowAutoDownload(id, show.autoDownload)
-                            id
+                            Result.success(id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Result.failure(e)
                         }
                     }
                 }

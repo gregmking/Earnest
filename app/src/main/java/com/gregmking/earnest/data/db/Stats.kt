@@ -26,6 +26,18 @@ data class TopShow(
     val imageUrl: String?,
 )
 
+/** Raw aggregated listening per show before resolving the best matching [ShowEntity]. */
+data class TopShowAggregate(
+    val title: String,
+    val feedUrl: String?,
+    val showId: Long?,
+    val ms: Long,
+    val episodes: Int,
+)
+
+/** Resolved show id and artwork for a [TopShow]. */
+data class ShowMatch(val id: Long, val imageUrl: String?)
+
 /** When a listening stretch happened, and how long it ran. */
 data class ListenTime(val playedAt: Long, val ms: Long)
 
@@ -60,21 +72,32 @@ interface StatsDao {
     suspend fun totals(from: Long, to: Long): ListenTotals
 
     @Query(
-        """SELECT l.showTitle AS title,
-             SUM(l.msPlayed) AS ms,
-             COUNT(DISTINCT COALESCE(l.episodeGuid, CAST(l.episodeId AS TEXT), l.episodeTitle)) AS episodes,
-             MAX(s.id) AS showId,
-             MAX(s.imageUrl) AS imageUrl
-           FROM listening_sessions l
-           LEFT JOIN shows s ON (l.feedUrl IS NOT NULL AND s.feedUrl = l.feedUrl)
-             OR (l.showId IS NOT NULL AND s.id = l.showId)
-             OR s.title = l.showTitle COLLATE NOCASE
-           WHERE l.playedAt >= :from AND l.playedAt < :to AND l.msPlayed > 0 AND l.showTitle != ''
-           GROUP BY l.showTitle COLLATE NOCASE
+        """SELECT MAX(showTitle) AS title,
+             MAX(feedUrl) AS feedUrl,
+             MAX(showId) AS showId,
+             SUM(msPlayed) AS ms,
+             COUNT(DISTINCT COALESCE(episodeGuid, CAST(episodeId AS TEXT), episodeTitle)) AS episodes
+           FROM listening_sessions
+           WHERE playedAt >= :from AND playedAt < :to AND msPlayed > 0 AND showTitle != ''
+           GROUP BY showTitle COLLATE NOCASE
            ORDER BY ms DESC, episodes DESC
            LIMIT :limit""",
     )
-    suspend fun topShows(from: Long, to: Long, limit: Int): List<TopShow>
+    suspend fun topShowAggregates(from: Long, to: Long, limit: Int): List<TopShowAggregate>
+
+    @Query(
+        """SELECT id, imageUrl FROM shows
+           WHERE (:feedUrl IS NOT NULL AND feedUrl = :feedUrl)
+              OR (:showId IS NOT NULL AND id = :showId)
+              OR title = :title COLLATE NOCASE
+           ORDER BY CASE
+             WHEN :feedUrl IS NOT NULL AND feedUrl = :feedUrl THEN 0
+             WHEN :showId IS NOT NULL AND id = :showId THEN 1
+             ELSE 2
+           END, followed DESC, id DESC
+           LIMIT 1""",
+    )
+    suspend fun matchShow(feedUrl: String?, showId: Long?, title: String): ShowMatch?
 
     @Query(
         """SELECT playedAt, msPlayed AS ms FROM listening_sessions

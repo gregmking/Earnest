@@ -95,6 +95,42 @@ class ListeningStatsTest {
         assertEquals(LocalDate.of(2026, 3, 15), summary.patterns.busiestDay)
     }
 
+    @Test fun `topShows does not double-count when multiple shows share a title`() = runBlocking {
+        val zone = ZoneId.of("UTC")
+        val showA = db.shows().insert(
+            ShowEntity(
+                feedUrl = "https://example.com/old", title = "Duplicate Name", author = null, description = null,
+                imageUrl = "https://example.com/old.jpg", link = null, categories = "", followed = false,
+                followedAt = null, etag = null, lastModified = null, refreshedAt = 1L,
+            ),
+        )
+        val showB = db.shows().insert(
+            ShowEntity(
+                feedUrl = "https://example.com/new", title = "Duplicate Name", author = null, description = null,
+                imageUrl = "https://example.com/new.jpg", link = null, categories = "", followed = true,
+                followedAt = 2L, etag = null, lastModified = null, refreshedAt = 2L,
+            ),
+        )
+        val ep = db.episodes().insert(
+            listOf(
+                EpisodeEntity(
+                    showId = showB, guid = "g-dup", title = "Ep", description = null, publishedAt = 1L,
+                    durationMs = 3_600_000, audioUrl = "https://example.com/dup.mp3", audioType = null,
+                    audioBytes = null, imageUrl = null, link = null, season = null, number = null,
+                    type = null, chaptersUrl = null,
+                ),
+            ),
+        ).single()
+        val at = ZonedDateTime.of(2026, 4, 1, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        stats.recordListening(ep, "Duplicate Name", elapsedMs = 10 * 60_000L, playedAt = at)
+
+        val top = stats.summary(StatsRange.year(2026, zone), zone).topShows.single()
+        assertEquals(10 * 60_000L, top.ms)
+        assertEquals(showB, top.showId)
+        assertEquals("https://example.com/new.jpg", top.imageUrl)
+        assertEquals(true, showA != showB)
+    }
+
     @Test fun `recapYears unlocks current year in December`() {
         val zone = ZoneId.of("UTC")
         val first = ZonedDateTime.of(2025, 5, 1, 12, 0, 0, 0, zone).toInstant().toEpochMilli()

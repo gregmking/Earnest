@@ -229,6 +229,10 @@
     <string name="restored_settings_only">Settings restored. Everything else in that backup is already here.</string>
     <string name="restore_nothing_new">Everything in that backup is already here</string>
     <string name="restore_failed">Couldn\'t read that file. Pick a backup Earnest made.</string>
+    <plurals name="backup_listens">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> listen</item>
+        <item quantity="other"><xliff:g id="count" example="42">%1$s</xliff:g> listens</item>
+    </plurals>
     <string name="import_opml">Import OPML</string>
     <string name="import_opml_summary">Bring shows over from another app</string>
     <string name="export_opml">Export OPML</string>

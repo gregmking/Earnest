@@ -110,6 +110,7 @@ class BackupTest {
         val restored = backup.restore(parsed)
         assertEquals(1, restored.shows)
         assertEquals(1, restored.episodes)
+        assertEquals(0, restored.listens)
         assertTrue(restored.settings)
         val after = db.episodes().episodeNow(epId)!!
         assertEquals(420_000L, after.positionMs)
@@ -119,5 +120,18 @@ class BackupTest {
         assertEquals(false, settings.skipAdButton.first())
         assertEquals(listOf(epId), settings.queue.first())
         assertEquals(epId, settings.lastEpisodeId.first())
+
+        // Restoring a backup with a new listen session imports and counts it without duplicating existing ones.
+        val withNewListen = parsed.copy(
+            shows = emptyList(),
+            episodes = emptyList(),
+            settings = emptyMap(),
+            listens = parsed.listens + parsed.listens.single().copy(playedAt = 800L, msPlayed = 120_000L),
+        )
+        val listensOnly = backup.restore(withNewListen)
+        assertEquals(0, listensOnly.shows)
+        assertEquals(0, listensOnly.episodes)
+        assertEquals(1, listensOnly.listens)
+        assertEquals(2, db.stats().allNow().size)
     }
 }

@@ -2,6 +2,7 @@ package com.gregmking.earnest.feature.player
 
 import com.gregmking.earnest.data.downloads.DownloadStatus
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -277,6 +278,8 @@ fun NowPlayingScreen(
             throw e
         }
     }
+    // Close transcript search before dismissing the transcript itself.
+    BackHandler(enabled = showTranscript && transcriptSearchOpen) { transcriptSearchOpen = false }
 
     val chapterArt by remember(allChapters) {
         derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
@@ -497,7 +500,7 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     ) {
-                        VolumeSlider(Modifier.weight(1f))
+                        VolumeSlider(player = player, modifier = Modifier.weight(1f))
                         OutputChip(player)
                     }
                 }

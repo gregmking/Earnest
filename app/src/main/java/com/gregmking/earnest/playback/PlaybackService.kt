@@ -110,6 +110,8 @@ class PlaybackService : MediaLibraryService() {
     /** Marked played for being near its end; going back from there puts it in progress again. */
     private var nearEndId: Long? = null
     private var trimSilence = false
+    private var skipBackMs = SettingsRepository.DEFAULT_SKIP_BACK * 1_000L
+    private var skipForwardMs = SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L
 
     private var listeningSince = 0L
     private var listeningPosition = 0L
@@ -193,14 +195,38 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // Skip forward inside an ad goes to its end, from the app, the notification, earbuds or a car.
+        // Also keeps custom skip intervals working while casting remotely.
         val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun getSeekBackIncrement(): Long =
+                if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) skipBackMs else super.getSeekBackIncrement()
+
+            override fun getSeekForwardIncrement(): Long =
+                if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) skipForwardMs else super.getSeekForwardIncrement()
+
+            override fun seekBack() {
+                if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+                    player.seekTo((player.currentPosition - skipBackMs).coerceAtLeast(0L))
+                } else {
+                    super.seekBack()
+                }
+            }
+
             override fun seekForward() {
                 val ad = adSkipper.adAt(player.currentPosition)
-                if (ad == null) return super.seekForward()
-                val skipped = ad.endMs - player.currentPosition
-                val epId = player.currentMediaItem?.episodeId
-                player.seekTo(ad.endMs)
-                appScope.launch { stats.recordAdSkip(epId, skipped) }
+                if (ad != null) {
+                    val skipped = ad.endMs - player.currentPosition
+                    val epId = player.currentMediaItem?.episodeId
+                    player.seekTo(ad.endMs)
+                    appScope.launch { stats.recordAdSkip(epId, skipped) }
+                    return
+                }
+                if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+                    val dur = player.duration
+                    val target = player.currentPosition + skipForwardMs
+                    player.seekTo(if (dur > 0L) target.coerceAtMost(dur) else target)
+                } else {
+                    super.seekForward()
+                }
             }
         }
         session = MediaLibrarySession.Builder(this, sessionPlayer, Callback())
@@ -225,8 +251,10 @@ class PlaybackService : MediaLibraryService() {
         // The skip lengths apply at once, in the app and on the system's controls.
         scope.launch {
             combine(settings.skipBackSeconds, settings.skipForwardSeconds, ::Pair).collect { (back, forward) ->
-                localPlayer.setSeekBackIncrementMs(back * 1_000L)
-                localPlayer.setSeekForwardIncrementMs(forward * 1_000L)
+                skipBackMs = back * 1_000L
+                skipForwardMs = forward * 1_000L
+                localPlayer.setSeekBackIncrementMs(skipBackMs)
+                localPlayer.setSeekForwardIncrementMs(skipForwardMs)
                 session?.setMediaButtonPreferences(skipButtons(back, forward))
                 if (widget != null) updateWidget()
             }
@@ -258,12 +286,10 @@ class PlaybackService : MediaLibraryService() {
             val context = applicationContext
             appScope.launch(Dispatchers.IO) { EarnestWidget.updateAll(context, last.copy(playing = false), covers.saved(last.artUrl)) }
         }
-        session?.run {
-            player.release()
-            if (player !== localPlayer) localPlayer.release()
-            release()
-        }
+        session?.release()
         session = null
+        player.release()
+        if (player !== localPlayer) localPlayer.release()
         scope.cancel()
         super.onDestroy()
     }
@@ -498,19 +524,24 @@ class PlaybackService : MediaLibraryService() {
                 if (left <= 0) break
                 delay(left.coerceAtMost(30_000))
             }
-            // Fade out over a few seconds rather than cut off mid-sentence.
-            val volume = player.volume
-            try {
-                if (player.isPlaying) {
-                    for (step in 1..FADE_STEPS) {
-                        player.volume = volume * (1f - step.toFloat() / FADE_STEPS)
-                        delay(FADE_MS / FADE_STEPS)
+            // Fade out locally over a few seconds rather than cut off mid-sentence;
+            // while casting remotely, pause directly without spamming Cast volume RPCs.
+            if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_LOCAL) {
+                val volume = player.volume
+                try {
+                    if (player.isPlaying) {
+                        for (step in 1..FADE_STEPS) {
+                            player.volume = volume * (1f - step.toFloat() / FADE_STEPS)
+                            delay(FADE_MS / FADE_STEPS)
+                        }
                     }
+                    player.pause()
+                } finally {
+                    // Also when the timer is cancelled or changed mid-fade: never leave it near silent.
+                    player.volume = volume
                 }
+            } else {
                 player.pause()
-            } finally {
-                // Also when the timer is cancelled or changed mid-fade: never leave it near silent.
-                player.volume = volume
             }
             sleeping = null
             sleepTimer = SleepTimer.OFF
@@ -574,7 +605,13 @@ class PlaybackService : MediaLibraryService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val previous = currentId
             if (previous != mediaItem?.episodeId) {
-                if (sleepTimer.endOfChapter) setSleepTimer(SleepArgs.OFF)
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && (sleepTimer.endOfEpisode || sleepTimer.endOfChapter)) {
+                    // Remote Cast players don't expose pauseAtEndOfMediaItems, so stop on auto-advance.
+                    player.pause()
+                    setSleepTimer(SleepArgs.OFF)
+                } else if (sleepTimer.endOfChapter) {
+                    setSleepTimer(SleepArgs.OFF)
+                }
                 recordListening(player.isPlaying, discontinuity = true)
             }
             if (previous != null && previous != mediaItem?.episodeId) {
