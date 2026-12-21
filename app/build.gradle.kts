@@ -215,3 +215,14 @@ dependencies {
     testImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// Audit branch only: run just the tests that check the audit's findings, and print what they saw.
+tasks.withType<Test>().configureEach {
+    filter { includeTestsMatching("com.gregmking.earnest.audit.*") }
+    ignoreFailures = false
+    testLogging {
+        events("passed", "failed", "skipped")
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}

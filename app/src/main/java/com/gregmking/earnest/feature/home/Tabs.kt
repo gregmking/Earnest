@@ -495,7 +495,7 @@ private fun statusColor(summary: ShowSummary) =
 
 /** Shows a pull to refresh's problem once, in the app's snackbar. */
 @Composable
-private fun RefreshProblems(vm: RefreshingViewModel) {
+internal fun RefreshProblems(vm: RefreshingViewModel) {
     val problem by vm.problem.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbarHostState.current
     val message = when (problem) {
