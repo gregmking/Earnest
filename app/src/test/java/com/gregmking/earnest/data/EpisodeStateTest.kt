@@ -94,4 +94,20 @@ class EpisodeStateTest {
         assertEquals(null, authorIfNotTitle("The MacRumors Show ", "The MacRumors show"))
         assertEquals("The New York Times", authorIfNotTitle("The New York Times", "Hard Fork"))
     }
+
+    @Test fun `clearing History still lets a played download be removed`() = runBlocking {
+        db.episodes().setDownloaded(id, 1_000L, 10L, false)
+        repository.finish(id)
+        val clearedAt = System.currentTimeMillis() + 1
+        assertEquals(emptyList<Long>(), repository.history(clearedAt).first().map { it.episode.id })
+        assertEquals(listOf(id), db.episodes().playedAutoRemovableDownloads().first().map { it.id })
+    }
+
+    @Test fun `History leaves out an episode put back to unplayed`() = runBlocking {
+        assertEquals(listOf(id), repository.history(0L).first().map { it.episode.id })
+        repository.setPlayed(id, true)
+        assertEquals(listOf(id), repository.history(0L).first().map { it.episode.id })
+        repository.setPlayed(id, false)
+        assertEquals(emptyList<Long>(), repository.history(0L).first().map { it.episode.id })
+    }
 }

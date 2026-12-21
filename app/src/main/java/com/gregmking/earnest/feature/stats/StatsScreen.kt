@@ -207,7 +207,13 @@ internal fun StatsContent(
                 }
                 item(key = "hero", contentType = "hero") {
                     val fade = Motion.fade<Float>()
-                    AnimatedContent(s, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "stats-hero") { shown ->
+                    AnimatedContent(
+                        s,
+                        transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+                        // Another period fades in; minutes going up as you listen just change.
+                        contentKey = { it.range to it.isEmpty },
+                        label = "stats-hero",
+                    ) { shown ->
                         Hero(shown, showNewShows = period != StatsPeriod.AllTime)
                     }
                 }

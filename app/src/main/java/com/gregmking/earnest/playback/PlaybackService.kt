@@ -42,6 +42,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.gregmking.earnest.MainActivity
 import com.gregmking.earnest.R
 import com.gregmking.earnest.data.ListeningStats
+import com.gregmking.earnest.data.listeningTime
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
@@ -125,9 +126,10 @@ class PlaybackService : MediaLibraryService() {
         val position = player.currentPosition
         if (listeningSince != 0L && now > listeningSince) {
             val elapsed = now - listeningSince
-            val extra = position - listeningPosition - (elapsed * player.playbackParameters.speed).toLong()
+            val speed = player.playbackParameters.speed
+            val extra = position - listeningPosition - (elapsed * speed).toLong()
             val isLocal = player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_LOCAL
-            val trimmed = if (!discontinuity && isLocal && localPlayer.skipSilenceEnabled && extra > 100) extra else 0L
+            val trimmed = if (!discontinuity && isLocal && localPlayer.skipSilenceEnabled && extra > 100) listeningTime(extra, speed) else 0L
             val show = listeningShow
             val epId = listeningEpisodeId
             appScope.launch { stats.recordListening(epId, show, elapsed, trimmed) }
@@ -217,7 +219,7 @@ class PlaybackService : MediaLibraryService() {
             override fun seekForward() {
                 val ad = adSkipper.adAt(player.currentPosition)
                 if (ad != null) {
-                    val skipped = ad.endMs - player.currentPosition
+                    val skipped = listeningTime(ad.endMs - player.currentPosition, player.playbackParameters.speed)
                     val epId = player.currentMediaItem?.episodeId
                     player.seekTo(ad.endMs)
                     appScope.launch { stats.recordAdSkip(epId, skipped) }

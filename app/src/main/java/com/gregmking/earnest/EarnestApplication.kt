@@ -10,6 +10,8 @@ import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.gregmking.earnest.data.backup.LibrarySnapshot
+import com.gregmking.earnest.data.backup.RestoreLibraryWorker
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.refresh.EpisodeNotifier
 import com.gregmking.earnest.data.refresh.RefreshWorker
@@ -29,6 +31,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     @Inject lateinit var audioCleanup: AudioCleanup
     @Inject lateinit var downloads: DownloadRepository
     @Inject lateinit var notifier: EpisodeNotifier
+    @Inject lateinit var library: LibrarySnapshot
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     @OptIn(UnstableApi::class)
@@ -56,6 +59,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
             downloads.reconcile()
             notifier.ensureChannel()
             RefreshWorker.schedule(this@EarnestApplication)
+            if (library.begin()) RestoreLibraryWorker.schedule(this@EarnestApplication)
             AppShortcuts.publish(this@EarnestApplication)
         }
     }

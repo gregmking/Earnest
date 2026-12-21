@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.ThemeMode
+import com.gregmking.earnest.data.backup.LibrarySnapshot
 import com.gregmking.earnest.navigation.AppShell
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var settings: SettingsRepository
 
     @Inject lateinit var playback: PlayerConnection
+
+    @Inject lateinit var library: LibrarySnapshot
 
     /** Goes up by one each time Now Playing should open (from the notification, the widget or a shortcut). */
     private var openNowPlaying by mutableIntStateOf(0)
@@ -75,6 +78,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (floating) playback.setVideoMode(false)
         super.onStop()
+        // Android backs the app up while it's closed.
+        if (!isChangingConfigurations) library.saveSoon()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

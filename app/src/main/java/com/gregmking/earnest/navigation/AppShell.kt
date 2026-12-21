@@ -89,6 +89,8 @@ import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
+import com.gregmking.earnest.data.backup.Transfer
+import com.gregmking.earnest.data.backup.TransferResult
 import com.gregmking.earnest.feature.episode.EpisodeScreen
 import com.gregmking.earnest.feature.home.DownloadsScreen
 import com.gregmking.earnest.feature.home.HistoryTab
@@ -106,7 +108,9 @@ import com.gregmking.earnest.feature.search.PodcastSearch
 import com.gregmking.earnest.feature.search.PodcastSearchView
 import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
-import com.gregmking.earnest.feature.settings.rememberOpmlActions
+import com.gregmking.earnest.feature.settings.TransfersViewModel
+import com.gregmking.earnest.feature.settings.message
+import com.gregmking.earnest.feature.settings.rememberTransferActions
 import com.gregmking.earnest.feature.show.ShowScreen
 import com.gregmking.earnest.feature.stats.RecapScreen
 import com.gregmking.earnest.feature.stats.StatsScreen
@@ -140,6 +144,7 @@ fun AppShell(
     openEpisode: Pair<Int, Long>? = null,
     welcome: WelcomeViewModel = hiltViewModel(),
     playerVm: PlayerViewModel = hiltViewModel(),
+    transfers: TransfersViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(playerVm) { playerVm.connect() }
     val player by playerVm.player.collectAsStateWithLifecycle()
@@ -557,13 +562,20 @@ fun AppShell(
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.
     val welcomed by welcome.welcomed.collectAsStateWithLifecycle()
-    val imports: com.gregmking.earnest.feature.settings.OpmlViewModel = hiltViewModel()
-    val opml = rememberOpmlActions(onImported = welcome::done, vm = imports)
+    val files = rememberTransferActions(transfers)
+    // A backup, restore or import can finish long after you've left the screen that started it.
+    LaunchedEffect(transfers, resources) {
+        transfers.results.collect { result ->
+            if (result is TransferResult.Imported) welcome.done()
+            // Not waited for, so a message that's still up doesn't hold back the next result.
+            scope.launch { (if (playerOpen) playerSnackbar else snackbar).showSnackbar(resources.message(result)) }
+        }
+    }
     if (document != null) androidx.compose.material3.AlertDialog(
         onDismissRequest = consumed,
         title = { androidx.compose.material3.Text(stringResource(R.string.import_opml)) },
         text = { androidx.compose.material3.Text(stringResource(R.string.confirm_import)) },
-        confirmButton = { androidx.compose.material3.TextButton({ imports.import(document); consumed() }) {
+        confirmButton = { androidx.compose.material3.TextButton({ transfers.importOpml(document); consumed() }) {
             androidx.compose.material3.Text(stringResource(R.string.import_opml))
         } },
         dismissButton = { androidx.compose.material3.TextButton(consumed) { androidx.compose.material3.Text(stringResource(R.string.cancel)) } },
@@ -571,9 +583,9 @@ fun AppShell(
     AnimatedVisibility(visible = welcomed == false, enter = fadeIn(), exit = fadeOut(Motion.fade())) {
         BackHandler { welcome.done() }
         WelcomeScreen(
-            importing = opml.importing,
+            importing = files.running == Transfer.ImportOpml,
             onFindShow = { welcome.done(); findShow() },
-            onImport = opml.import,
+            onImport = files.importOpml,
         )
     }
     }

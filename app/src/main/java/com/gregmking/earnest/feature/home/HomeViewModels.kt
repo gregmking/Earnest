@@ -12,11 +12,13 @@ import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.settings.ShowsSort
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -131,12 +133,16 @@ class ShowsViewModel @Inject constructor(
 
 data class HistoryState(val inProgress: List<EpisodeWithShow>, val played: List<EpisodeWithShow>)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HistoryViewModel @Inject constructor(private val repository: PodcastRepository) : ViewModel() {
-    val state: StateFlow<HistoryState?> = repository.history().map { all ->
-        val (inProgress, played) = all.partition { !it.episode.played && it.episode.positionMs > 0 }
+class HistoryViewModel @Inject constructor(
+    private val repository: PodcastRepository,
+    private val settings: SettingsRepository,
+) : ViewModel() {
+    val state: StateFlow<HistoryState?> = settings.historyClearedAt.flatMapLatest { repository.history(it) }.map { all ->
+        val (played, inProgress) = all.partition { it.episode.played }
         HistoryState(inProgress, played)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun clear() { viewModelScope.launch { repository.clearHistory() } }
+    fun clear() { viewModelScope.launch { settings.setHistoryClearedAt(System.currentTimeMillis()) } }
 }

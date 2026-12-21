@@ -85,7 +85,8 @@ class PodcastRepository @Inject constructor(
     fun episodeList(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShowList(showId)
     fun episode(id: Long): Flow<EpisodeEntity?> = episodes.episode(id)
     fun chapters(episodeId: Long) = chapters.forEpisode(episodeId)
-    fun history(): Flow<List<EpisodeWithShow>> = episodes.history()
+    /** What you've played since History was cleared (see SettingsRepository.historyClearedAt). */
+    fun history(clearedAt: Long): Flow<List<EpisodeWithShow>> = episodes.history(clearedAt)
     fun savedEpisodes(): Flow<List<EpisodeWithShow>> = episodes.savedEpisodes()
     fun savedCount(): Flow<Int> = episodes.savedCount()
     fun downloadedEpisodes(): Flow<List<EpisodeWithShow>> = episodes.downloadedEpisodes()
@@ -263,8 +264,6 @@ class PodcastRepository @Inject constructor(
     /** Puts your state on an episode back to what it was in [before]. */
     suspend fun restoreState(before: EpisodeEntity) =
         episodes.setState(before.id, before.played, before.positionMs, before.lastPlayedAt)
-
-    suspend fun clearHistory() = episodes.clearHistory()
 
     /** Follows every show in an OPML file, a few at a time. Shows already followed count as followed. */
     suspend fun importOpml(feeds: List<OpmlFeed>): ImportSummary = coroutineScope {

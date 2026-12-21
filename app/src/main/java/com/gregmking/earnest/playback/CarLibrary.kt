@@ -16,6 +16,7 @@ import androidx.media3.session.MediaConstants
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.text.spokenKey
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -30,6 +31,7 @@ import javax.inject.Inject
 class CarLibrary @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: PodcastRepository,
+    private val settings: SettingsRepository,
 ) {
     /** One page of what's inside [parentId]. */
     suspend fun children(parentId: String, page: Int, pageSize: Int): List<MediaItem> {
@@ -40,7 +42,7 @@ class CarLibrary @Inject constructor(
     private suspend fun all(parentId: String): List<MediaItem> = when (parentId) {
         ROOT -> listOf(tab(TAB_NEW), tab(TAB_PROGRESS), tab(TAB_SHOWS), tab(TAB_DOWNLOADS))
         TAB_NEW -> repository.newQueue().map(::episode)
-        TAB_PROGRESS -> repository.history().first().filter { it.episode.positionMs > 0 && !it.episode.played }.take(MOST).map(::episode)
+        TAB_PROGRESS -> repository.history(settings.historyClearedAt.first()).first().filter { !it.episode.played }.take(MOST).map(::episode)
         TAB_SHOWS -> repository.followedShows().first().sortedByDescending { it.latestAt ?: 0 }.map {
             folder("$SHOW${it.show.id}", it.show.title, it.show.author, CarArtProvider.show(context, it.show.id).takeIf { _ -> it.show.imageUrl != null })
         }

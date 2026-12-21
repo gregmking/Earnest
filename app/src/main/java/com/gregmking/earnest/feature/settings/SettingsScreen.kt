@@ -94,6 +94,7 @@ import com.gregmking.earnest.core.ui.formatNumber
 import com.gregmking.earnest.core.ui.openSafely
 import com.gregmking.earnest.core.ui.segmentShape
 import com.gregmking.earnest.core.ui.segmentedColors
+import com.gregmking.earnest.data.backup.Transfer
 import com.gregmking.earnest.settings.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -133,8 +134,8 @@ fun SettingsScreen(
     val haptics = rememberHaptics()
     var confirmClearAudio by rememberSaveable { mutableStateOf(false) }
 
-    val opml = rememberOpmlActions()
-    val backup = rememberBackupActions()
+    val files = rememberTransferActions()
+    val idle = files.running == null
 
     SubScreen(stringResource(R.string.settings), contentPadding, onBack) {
         // Only if the screen opens before the app's first read of the store: rather than defaults, nothing, for a frame.
@@ -169,28 +170,28 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = AppIcons.Save, title = stringResource(R.string.back_up),
-                subtitle = stringResource(if (backup.busy) R.string.backing_up else R.string.back_up_summary),
-                index = 0, count = 4, onClick = backup.export.takeIf { !backup.busy },
+                subtitle = stringResource(if (files.running == Transfer.BackUp) R.string.backing_up else R.string.back_up_summary),
+                index = 0, count = 4, onClick = files.backUp.takeIf { idle },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.Restore, title = stringResource(R.string.restore),
-                subtitle = stringResource(if (backup.busy) R.string.restoring else R.string.restore_summary),
-                index = 1, count = 4, onClick = backup.restore.takeIf { !backup.busy },
+                subtitle = stringResource(if (files.running == Transfer.Restore) R.string.restoring else R.string.restore_summary),
+                index = 1, count = 4, onClick = files.restore.takeIf { idle },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.UploadFile, title = stringResource(R.string.import_opml),
-                subtitle = stringResource(if (opml.importing) R.string.opml_importing else R.string.import_opml_summary),
-                index = 2, count = 4, onClick = opml.import.takeIf { !opml.importing },
+                subtitle = stringResource(if (files.running == Transfer.ImportOpml) R.string.opml_importing else R.string.import_opml_summary),
+                index = 2, count = 4, onClick = files.importOpml.takeIf { idle },
             )
         }
         item {
             SettingRow(
                 icon = AppIcons.Download, title = stringResource(R.string.export_opml),
-                subtitle = stringResource(R.string.export_opml_summary), index = 3, count = 4, onClick = opml.export,
+                subtitle = stringResource(R.string.export_opml_summary), index = 3, count = 4, onClick = files.exportOpml.takeIf { idle },
             )
         }
 

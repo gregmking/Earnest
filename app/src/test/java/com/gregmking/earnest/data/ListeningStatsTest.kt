@@ -8,6 +8,7 @@ import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.feature.stats.recapYears
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -136,5 +137,53 @@ class ListeningStatsTest {
         val first = ZonedDateTime.of(2025, 5, 1, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
         assertEquals(listOf(2025), recapYears(first, LocalDate.of(2026, 11, 30), zone))
         assertEquals(listOf(2026, 2025), recapYears(first, LocalDate.of(2026, 12, 1), zone))
+    }
+
+    private suspend fun episode(): Long {
+        val show = db.shows().insert(
+            ShowEntity(
+                feedUrl = "https://example.com/s", title = "Show", author = null, description = null, imageUrl = null, link = null,
+                categories = "", followed = true, followedAt = 1L, etag = null, lastModified = null, refreshedAt = 1L,
+            ),
+        )
+        return db.episodes().insert(
+            listOf(
+                EpisodeEntity(
+                    showId = show, guid = "s", title = "Ep", description = null, publishedAt = 1L, durationMs = null,
+                    audioUrl = "https://example.com/s.mp3", audioType = null, audioBytes = null, imageUrl = null, link = null,
+                    season = null, number = null, type = null, chaptersUrl = null,
+                ),
+            ),
+        ).single()
+    }
+
+    @Test fun `an hour of listening is one row, and the next hour another`() = runBlocking {
+        val ep = episode()
+        val nine = ZonedDateTime.of(2026, 3, 14, 9, 0, 0, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val before = stats.changes.first()
+        // Every ten seconds from 9:00:10 to 10:00:00.
+        for (i in 1..360) stats.recordListening(ep, "Show", elapsedMs = 10_000L, trimmedMs = 100L, playedAt = nine + i * 10_000L)
+        stats.recordAdSkip(ep, skippedMs = 5_000L, playedAt = nine + 3_600_000L)
+
+        val rows = db.stats().allNow()
+        assertEquals(listOf(359 * 10_000L, 10_000L), rows.map { it.msPlayed })
+        assertEquals(360 * 100L, rows.sumOf { it.trimmedMs })
+        assertEquals(5_000L, rows.last().adsSkippedMs)
+        assertEquals(true, stats.changes.first() > before)
+    }
+
+    @Test fun `stats hear about a row that goes on`() = runBlocking {
+        val ep = episode()
+        stats.recordListening(ep, "Show", elapsedMs = 10_000L, playedAt = 1_000L)
+        val first = stats.changes.first()
+        stats.recordListening(ep, "Show", elapsedMs = 10_000L, playedAt = 11_000L)
+        assertEquals(1, db.stats().allNow().size)
+        assertEquals(true, stats.changes.first() > first)
+    }
+
+    @Test fun `skipped audio counts as the time it would have taken to hear`() {
+        assertEquals(60_000L, listeningTime(60_000L, 1f))
+        assertEquals(30_000L, listeningTime(60_000L, 2f))
+        assertEquals(120_000L, listeningTime(60_000L, 0.5f))
     }
 }
