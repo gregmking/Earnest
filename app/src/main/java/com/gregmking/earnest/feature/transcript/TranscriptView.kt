@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
@@ -243,6 +244,19 @@ fun TranscriptView(
 @Composable
 private fun Centered(modifier: Modifier, content: @Composable () -> Unit) =
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+
+/** Asks before transcribing downloads anything over mobile data. */
+@Composable
+fun MeteredTranscribeDialog(vm: TranscriptViewModel) {
+    val ask by vm.askMetered.collectAsStateWithLifecycle()
+    if (ask) androidx.compose.material3.AlertDialog(
+        onDismissRequest = vm::dismissMetered,
+        title = { Text(stringResource(R.string.metered_transcribe)) },
+        text = { Text(stringResource(R.string.metered_transcribe_detail)) },
+        confirmButton = { TextButton(onClick = { vm.transcribe(anyway = true) }) { Text(stringResource(R.string.transcribe)) } },
+        dismissButton = { TextButton(onClick = vm::dismissMetered) { Text(stringResource(R.string.cancel)) } },
+    )
+}
 
 /** Transcribe, with what it will download the first time and why the last try failed. */
 @Composable

@@ -1,13 +1,26 @@
 package com.gregmking.earnest.data
 
 import android.app.Application
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.ShowEntity
+import com.gregmking.earnest.data.downloads.DownloadRepository
+import com.gregmking.earnest.settings.SettingsRepository
+import com.gregmking.earnest.transcription.EpisodeAudio
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,7 +29,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -24,6 +39,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class DownloadsAndSavedTest {
+    @get:Rule val temp = TemporaryFolder()
 
     private lateinit var db: EarnestDatabase
     private lateinit var repo: PodcastRepository
@@ -152,6 +168,38 @@ class DownloadsAndSavedTest {
         db.episodes().setDownloaded(downloaded, 1000L, 5000L, autoDownloaded = false)
 
         assertEquals(listOf("https://example.com/other.mp3"), db.episodes().playedTransientAudioUrls().first())
+    }
+
+    @Test fun `leaving during a refresh still sees to auto-downloads`() = runBlocking {
+        val showId = insertShow(followed = true)
+        db.shows().setAutoDownload(showId, true)
+        // Five left unplayed: the next one pauses the show rather than downloading, which shows it was looked at.
+        repeat(5) { db.episodes().setDownloaded(insertEpisode(showId, "old$it", "Old $it"), 1_000L + it, 5_000L, autoDownloaded = true) }
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { temp.root.resolve("s.preferences_pb") }, scope)
+        val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, scope)
+        val reading = CompletableDeferred<Unit>()
+        val feed = CompletableDeferred<Unit>()
+        val screen = launch(Dispatchers.Default) {
+            downloads.autoDownloadAfter({ ids: List<Long> -> ids }) {
+                reading.complete(Unit)
+                feed.await()
+                listOf(insertEpisode(showId, "new", "New"))
+            }
+        }
+        reading.await()
+        screen.cancelAndJoin()
+        feed.complete(Unit)
+        withTimeout(5_000) { while (!db.shows().showNow(showId)!!.autoDownloadPaused) delay(10) }
+        scope.cancel()
+    }
+
+    @Test fun `an episode that's only a playlist can't be downloaded`() = runBlocking {
+        val episode = db.episodes().episodeNow(insertEpisode(insertShow(followed = true), "g1", "Episode"))!!
+        assertTrue(episode.canDownload)
+        assertFalse(episode.copy(audioUrl = "https://example.com/live.M3U8?token=1").canDownload)
+        assertFalse(episode.copy(audioType = "application/x-mpegURL").canDownload)
     }
 
     private suspend fun insertShow(

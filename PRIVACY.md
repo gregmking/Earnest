@@ -28,7 +28,7 @@ A podcast player has to use the internet. Earnest connects only to:
 - **[Podcast Index](https://podcastindex.org), when you search.** Opening Search requests trending shows and categories. Selecting a category requests shows in that category. Directory searches send your search terms. Direct feed URLs and searches within a show, your episodes or a transcript stay out of directory queries. Podcast Index is a free, open podcast directory. It sees your search and your IP address, under its own terms at podcastindex.org.
 - **[GitHub](https://github.com/k2-fsa/sherpa-onnx), if you transcribe on your phone.** The first time you transcribe an episode on your device, Earnest downloads an open-source Moonshine speech model from sherpa-onnx's GitHub releases (verified by SHA-256). Transcription itself runs entirely on your phone, and no audio or transcript text is sent anywhere.
 
-All of these connections are encrypted (HTTPS) whenever the publisher supports it.
+All of these connections are encrypted (HTTPS) whenever the publisher supports it. Where a show only offers an unencrypted address, Earnest uses that, so others on the same network could see what is loaded. Private feed passwords are only ever sent over HTTPS.
 
 Earnest doesn't send the list of shows you follow, what you listen to, or anything that identifies you to the developer or anyone else.
 

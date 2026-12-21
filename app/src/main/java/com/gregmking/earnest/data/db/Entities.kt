@@ -104,6 +104,11 @@ data class EpisodeEntity(
     val isSaved: Boolean get() = savedAt != null
     val isDownloaded: Boolean get() = downloadedAt != null
     val playbackUrl: String get() = downloadedUrl ?: audioUrl
+
+    /** False for an episode that's only a live playlist (HLS): there's no single file to keep. */
+    val canDownload: Boolean
+        get() = !audioUrl.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true) &&
+            audioType?.contains("mpegurl", ignoreCase = true) != true
 }
 
 /**

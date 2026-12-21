@@ -7,6 +7,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.gregmking.earnest.data.network.onMeteredNetwork
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,6 +26,8 @@ class Transcriptions @Inject constructor(@ApplicationContext private val context
     private val work get() = WorkManager.getInstance(context)
 
     private fun name(episodeId: Long) = "transcribe-$episodeId"
+
+    fun onMeteredNetwork() = context.onMeteredNetwork()
 
     fun start(episodeId: Long) {
         val request = OneTimeWorkRequestBuilder<TranscriptionWorker>()

@@ -46,6 +46,7 @@ import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
 import com.gregmking.earnest.data.db.EpisodeWithShow
+import com.gregmking.earnest.data.network.NetworkModule
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.playback.widget.EarnestWidget
@@ -149,7 +150,7 @@ class PlaybackService : MediaLibraryService() {
      * kept for its transcript, so the transcript's times match what's heard.
      */
     private fun episodeAudioSource(): DataSource.Factory =
-        ResolvingDataSource.Factory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(client))) { spec ->
+        ResolvingDataSource.Factory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(NetworkModule.uncached(client)))) { spec ->
             val scheme = spec.uri.scheme
             if (scheme != "http" && scheme != "https") spec
             else audio.copyOf(spec.uri.toString())?.let { spec.withUri(Uri.fromFile(it)) } ?: spec

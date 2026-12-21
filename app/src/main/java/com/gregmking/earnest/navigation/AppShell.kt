@@ -254,11 +254,21 @@ fun AppShell(
                 }
             },
             download = { id ->
-                playerVm.download(id)
-                scope.launch {
-                    val host = if (playerOpen) playerSnackbar else snackbar
-                    host.currentSnackbarData?.dismiss()
-                    host.showSnackbar(resources.getString(R.string.download_started), duration = SnackbarDuration.Short)
+                playerVm.download(id) { waiting ->
+                    scope.launch {
+                        val host = if (playerOpen) playerSnackbar else snackbar
+                        host.currentSnackbarData?.dismiss()
+                        if (!waiting) {
+                            host.showSnackbar(resources.getString(R.string.download_started), duration = SnackbarDuration.Short)
+                        } else {
+                            val result = host.showSnackbar(
+                                resources.getString(R.string.download_waiting),
+                                actionLabel = resources.getString(R.string.download_now),
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) playerVm.downloadAnyway(id)
+                        }
+                    }
                 }
             },
             cancelDownload = { id -> playerVm.cancelDownload(id) },

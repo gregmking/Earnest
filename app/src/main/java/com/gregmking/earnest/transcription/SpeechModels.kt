@@ -1,6 +1,7 @@
 package com.gregmking.earnest.transcription
 
 import android.content.Context
+import com.gregmking.earnest.data.network.NetworkModule
 import com.gregmking.earnest.data.network.await
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -12,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,8 +49,12 @@ enum class SpeechModel(
 @Singleton
 class SpeechModels @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
 ) {
+    private val client = NetworkModule.uncached(client)
+
+    /** One at a time: two transcriptions started together share the download. */
+    private val installing = Mutex()
     private val root get() = File(context.noBackupFilesDir, "speech")
 
     fun dir(model: SpeechModel) = File(root, model.folder)
@@ -67,7 +74,11 @@ class SpeechModels @Inject constructor(
      * if the download fails or doesn't match its checksum; a partial download is never used.
      */
     suspend fun ensure(model: SpeechModel, onProgress: (Float) -> Unit, onUnpack: () -> Unit) = withContext(Dispatchers.IO) {
-        if (isReady(model)) return@withContext
+        installing.withLock { install(model, onProgress, onUnpack) }
+    }
+
+    private suspend fun install(model: SpeechModel, onProgress: (Float) -> Unit, onUnpack: () -> Unit) {
+        if (isReady(model)) return
         root.mkdirs()
         val archive = File(context.cacheDir, "${model.folder}.tar.bz2")
         try {

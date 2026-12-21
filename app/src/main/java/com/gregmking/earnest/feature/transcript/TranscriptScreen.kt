@@ -69,6 +69,7 @@ fun TranscriptScreen(
     val ads by vm.ads.collectAsStateWithLifecycle()
     var searchOpen by rememberSaveable(episodeId) { mutableStateOf(false) }
     BackHandler(enabled = searchOpen) { searchOpen = false }
+    MeteredTranscribeDialog(vm)
     val layoutDirection = LocalLayoutDirection.current
     Column(
         Modifier.fillMaxSize().padding(
@@ -109,7 +110,7 @@ fun TranscriptScreen(
             positionMs = if (current) ({ position }) else null,
             onSeek = { ms -> actions.play(episodeId, ms) },
             onRetry = vm::retry,
-            onTranscribe = vm::transcribe,
+            onTranscribe = { vm.transcribe() },
             onStop = vm::stop,
             modifier = Modifier.fillMaxSize(),
             ads = ads,

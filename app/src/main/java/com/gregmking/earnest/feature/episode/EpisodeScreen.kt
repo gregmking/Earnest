@@ -257,7 +257,7 @@ fun EpisodeScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        else -> IconButton(
+                        ep.canDownload -> IconButton(
                             onClick = { haptics.press(); actions.download(ep.id) },
                             shapes = IconButtonDefaults.shapes(),
                         ) {

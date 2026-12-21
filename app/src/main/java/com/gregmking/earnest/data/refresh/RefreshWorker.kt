@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.RefreshSummary
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.assisted.Assisted
@@ -29,11 +30,11 @@ class RefreshWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val summary = repository.refreshAll()
-        if (!summary.allFailed) settings.setLastChecked(System.currentTimeMillis())
-        if (summary.newEpisodeIds.isNotEmpty()) {
-            downloads.enqueueAutoDownloads(summary.newEpisodeIds)
-            notifier.notifyNewEpisodes(summary.newEpisodeIds)
+        val summary = downloads.autoDownloadAfter(RefreshSummary::newEpisodeIds) {
+            repository.refreshAll().also {
+                if (!it.allFailed) settings.setLastChecked(System.currentTimeMillis())
+                notifier.notifyNewEpisodes(it.newEpisodeIds)
+            }
         }
         // Some feeds failing is normal (a host is down). All of them failing is more likely the
         // connection, so try again later.
