@@ -44,8 +44,21 @@ interface ShowDao {
     @Query("SELECT * FROM shows WHERE feedUrl = :feedUrl")
     suspend fun byFeedUrl(feedUrl: String): ShowEntity?
 
-    @Query("SELECT feedUrl FROM shows WHERE followed = 1")
-    fun followedFeedUrls(): Flow<List<String>>
+    /** The show at [feedUrl] now, or else the one that moved from there. */
+    @Query(
+        """
+        SELECT * FROM shows
+        WHERE feedUrl = :feedUrl OR instr(char(10) || formerUrls || char(10), char(10) || :feedUrl || char(10)) > 0
+        ORDER BY feedUrl = :feedUrl DESC, followed DESC, id LIMIT 1
+        """,
+    )
+    suspend fun byAnyFeedUrl(feedUrl: String): ShowEntity?
+
+    @Query("UPDATE shows SET formerUrls = :formerUrls WHERE id = :id")
+    suspend fun setFormerUrls(id: Long, formerUrls: String)
+
+    @Query("SELECT feedUrl, formerUrls FROM shows WHERE followed = 1")
+    fun followedAddresses(): Flow<List<FeedAddresses>>
 
     @Insert
     suspend fun insert(show: ShowEntity): Long
@@ -94,6 +107,9 @@ interface ShowDao {
     )
     suspend fun deleteUnused(before: Long)
 }
+
+/** Where a show's feed is, and where it has been (see [ShowEntity.formerUrls]). */
+data class FeedAddresses(val feedUrl: String, val formerUrls: String?)
 
 data class PlayedDownload(val id: Long, val playedAt: Long)
 

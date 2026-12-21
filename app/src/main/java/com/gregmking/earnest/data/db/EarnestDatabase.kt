@@ -24,8 +24,8 @@ import javax.inject.Singleton
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
         ListenSessionEntity::class,
     ],
-    version = 9,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 7, to = 8)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications, 6->7 ShowPreferences, 8->9 AddListeningSessions
+    version = 10,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 7, to = 8)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications, 6->7 ShowPreferences, 8->9 AddListeningSessions, 9->10 AddFormerUrls
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao
@@ -126,6 +126,17 @@ internal val AddListeningSessions = object : Migration(8, 9) {
     }
 }
 
+/**
+ * Version 10 remembers the addresses a show's feed has moved from. Clearing feed validators re-reads
+ * followed feeds once, so episodes stored with a picture for their audio get the right address.
+ */
+internal val AddFormerUrls = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE shows ADD COLUMN formerUrls TEXT")
+        db.execSQL("UPDATE shows SET etag = NULL, lastModified = NULL")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -135,6 +146,7 @@ object DatabaseModule {
             .addMigrations(
                 ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters,
                 AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions,
+                AddFormerUrls,
             )
             .build()
 

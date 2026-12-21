@@ -40,6 +40,8 @@ data class ShowEntity(
     val speedOverride: Float? = null,
     @ColumnInfo(defaultValue = "0") val introSeconds: Int = 0,
     @ColumnInfo(defaultValue = "0") val outroSeconds: Int = 0,
+    /** Addresses the feed has moved from, one per line, which directories may still list it by. */
+    val formerUrls: String? = null,
 ) {
     val categoryList: List<String> get() = categories.lines().filter { it.isNotBlank() }
 }

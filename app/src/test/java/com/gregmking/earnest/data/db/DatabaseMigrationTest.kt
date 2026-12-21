@@ -32,7 +32,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 3)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
+                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions, AddFormerUrls)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -78,7 +78,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 4)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
+                .addMigrations(AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions, AddFormerUrls)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -103,7 +103,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 5)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
+                .addMigrations(AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions, AddFormerUrls)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -124,6 +124,29 @@ class DatabaseMigrationTest {
 
                 migrated.episodes().setSaved(10L, 5000L)
                 assertEquals(1, migrated.episodes().savedCount().first())
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test fun `migrates v9 to v10, keeping shows and reading their feeds afresh`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "migration-v9-v10-test.db").apply { delete() }
+        try {
+            createSchemaDatabase(dbFile, version = 9)
+            val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
+                .addMigrations(AddFormerUrls)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val show = migrated.shows().showNow(1L)!!
+                assertEquals("Primary Technology", show.title)
+                assertNull(show.formerUrls)
+                assertNull(show.etag)
+                assertNull(show.lastModified)
             } finally {
                 migrated.close()
             }

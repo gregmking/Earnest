@@ -382,8 +382,8 @@ class Backup @Inject constructor(
                 async {
                     gate.withPermit {
                         try {
-                            val existing = db.shows().byFeedUrl(show.feedUrl)
-                            val id = existing?.id ?: podcasts.openShow(show.feedUrl)
+                            val id = podcasts.openShow(show.feedUrl)
+                            val existing = db.shows().showNow(id)
                             if (show.followed) {
                                 if (existing?.followed != true) {
                                     podcasts.follow(id)
@@ -412,7 +412,7 @@ class Backup @Inject constructor(
             var epUpdates = 0
             var epMissing = 0
             for (e in b.episodes) {
-                val showId = showByFeed[e.feedUrl] ?: db.shows().byFeedUrl(e.feedUrl)?.id
+                val showId = showByFeed[e.feedUrl] ?: db.shows().byAnyFeedUrl(e.feedUrl)?.id
                 val existing = showId?.let { db.episodes().byShowAndGuid(it, e.guid) }
                 if (existing == null) {
                     // A show that couldn't be read is counted as that, not episode by episode.
@@ -438,7 +438,7 @@ class Backup @Inject constructor(
             val newListens = b.listens.mapNotNull { l ->
                 val key = ListenKey(l.playedAt, l.showTitle, l.msPlayed, l.trimmedMs, l.adsSkippedMs)
                 if (!existingKeys.add(key)) return@mapNotNull null
-                val showId = l.feedUrl?.let { showByFeed[it] ?: db.shows().byFeedUrl(it)?.id }
+                val showId = l.feedUrl?.let { showByFeed[it] ?: db.shows().byAnyFeedUrl(it)?.id }
                 val epId = if (showId != null && l.episodeGuid != null) db.episodes().byShowAndGuid(showId, l.episodeGuid)?.id else null
                 ListenSessionEntity(
                     playedAt = l.playedAt,
@@ -456,7 +456,7 @@ class Backup @Inject constructor(
             if (newListens.isNotEmpty()) db.stats().insertAll(newListens)
 
             suspend fun resolveRef(ref: BackupQueueRef): Long? {
-                val showId = showByFeed[ref.feedUrl] ?: db.shows().byFeedUrl(ref.feedUrl)?.id ?: return null
+                val showId = showByFeed[ref.feedUrl] ?: db.shows().byAnyFeedUrl(ref.feedUrl)?.id ?: return null
                 return db.episodes().byShowAndGuid(showId, ref.guid)?.id
             }
             val queueIds = b.queue.mapNotNull { resolveRef(it) }
