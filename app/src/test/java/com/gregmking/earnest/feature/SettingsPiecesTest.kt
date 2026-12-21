@@ -4,8 +4,10 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.material3.Button
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
@@ -21,9 +23,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.design.isDark
+import com.gregmking.earnest.data.backup.TransferResult
 import com.gregmking.earnest.feature.player.SpeedSheet
+import com.gregmking.earnest.feature.settings.message
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +74,21 @@ class SettingsPiecesTest {
         rule.onNodeWithText("Find a show").assertIsDisplayed().performClick()
         rule.onNodeWithText("Import from another app").assertIsDisplayed().performClick()
         assertEquals(listOf("find", "import"), chosen)
+    }
+
+    @Test fun `the welcome says why an import didn't work`() {
+        val snackbar = SnackbarHostState()
+        rule.setContent {
+            LaunchedEffect(Unit) { snackbar.showSnackbar("That file has no podcast feeds in it.") }
+            EarnestTheme { WelcomeScreen(importing = false, onFindShow = {}, onImport = {}, snackbar = snackbar) }
+        }
+        rule.onNodeWithText("That file has no podcast feeds in it.").assertIsDisplayed()
+    }
+
+    @Test fun `an import that followed nothing only says what failed`() {
+        val resources = ApplicationProvider.getApplicationContext<Application>().resources
+        assertEquals("3 shows couldn't be read", resources.message(TransferResult.Imported(followed = 0, failed = 3)))
+        assertEquals("Following 2 shows. 1 show couldn't be read", resources.message(TransferResult.Imported(followed = 2, failed = 1)))
     }
 
     @Test fun `a cover counts as dark by its average`() {

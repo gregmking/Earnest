@@ -2,6 +2,7 @@ package com.gregmking.earnest.navigation
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
@@ -56,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -216,6 +218,19 @@ fun AppShell(
                 }
             },
             markBefore = playerVm::markBefore,
+            unfollow = { id ->
+                playerVm.unfollow(id) { before ->
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val result = snackbar.showSnackbar(
+                            resources.getString(R.string.unfollowed, before.title),
+                            actionLabel = resources.getString(R.string.undo),
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) playerVm.undoUnfollow(before)
+                    }
+                }
+            },
             setPlayed = { id, played ->
                 playerVm.setPlayed(id, played) { before ->
                     // The row may have just left the list, so there has to be a way back.
@@ -290,6 +305,8 @@ fun AppShell(
     LaunchedEffect(openNowPlaying) {
         if (openNowPlaying == 0) return@LaunchedEffect
         playerOpen = true
+        // Search is a window of its own, over the player.
+        if (searchState.currentValue == SearchBarValue.Expanded) searchState.animateToCollapsed()
         // Nothing came to play (Play new, with nothing new): don't open over a later episode.
         delay(5_000)
         if (playerVm.player.value?.currentMediaItem == null) playerOpen = false
@@ -307,10 +324,16 @@ fun AppShell(
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
+    // Each tab's place in its list, kept while the tab itself is off the stack.
+    val lists = Tab.entries.map { key(it) { rememberLazyListState() } }
     // Like Google's own apps: New is the start destination, so back from another tab returns to
     // New before leaving the app.
     fun selectTab(tab: Tab) {
-        if (backStack.lastOrNull() == tab.route) return
+        if (backStack.lastOrNull() == tab.route) {
+            // Already there: back to the top.
+            scope.launch { lists[tab.ordinal].animateScrollToItem(0) }
+            return
+        }
         haptics.tick()
         resultsUnder = 0
         searchField.clearText()
@@ -338,7 +361,14 @@ fun AppShell(
     LaunchedEffect(openEpisode) {
         val id = openEpisode?.second ?: return@LaunchedEffect
         playerOpen = false
-        if (backStack.lastOrNull() != EpisodeRoute(id)) push(EpisodeRoute(id))
+        val searching = searchState.currentValue == SearchBarValue.Expanded
+        if (backStack.lastOrNull() != EpisodeRoute(id)) {
+            // Back returns to the search, as from one of its results.
+            if (searching) resultsUnder = backStack.size
+            push(EpisodeRoute(id))
+        }
+        // The page opens under search.
+        if (searching) searchState.animateToCollapsed()
     }
 
     // Leaving search starts the next one afresh, unless it was to look at a result.
@@ -448,7 +478,7 @@ fun AppShell(
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
                 entryProvider = entryProvider {
-                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenEpisode = { push(EpisodeRoute(it)) }) }
+                    entry<NewRoute> { NewTab(padding, onSettings = { push(SettingsRoute) }, onFindShow = ::findShow, onOpenEpisode = { push(EpisodeRoute(it)) }, listState = lists[Tab.New.ordinal]) }
                     entry<ShowsRoute> {
                         ShowsTab(
                             padding,
@@ -457,6 +487,7 @@ fun AppShell(
                             onOpenShow = { push(ShowRoute(it)) },
                             onOpenSaved = { push(SavedRoute) },
                             onOpenDownloads = { push(DownloadsRoute) },
+                            listState = lists[Tab.Shows.ordinal],
                         )
                     }
                     entry<SavedRoute> { SavedScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
@@ -467,6 +498,7 @@ fun AppShell(
                             onSettings = { push(SettingsRoute) },
                             onOpenEpisode = { push(EpisodeRoute(it)) },
                             onOpenStats = { push(StatsRoute) },
+                            listState = lists[Tab.History.ordinal],
                         )
                     }
                     entry<StatsRoute> {
@@ -562,13 +594,18 @@ fun AppShell(
     // First launch: the welcome covers the app until you pick a way in. Importing stays on it
     // until the shows are followed, then lands on New with their episodes.
     val welcomed by welcome.welcomed.collectAsStateWithLifecycle()
-    val files = rememberTransferActions(transfers)
+    // The welcome covers the app's snackbars, so it has its own.
+    val welcomeSnackbar = remember { SnackbarHostState() }
+    val files = rememberTransferActions(transfers, welcomeSnackbar)
     // A backup, restore or import can finish long after you've left the screen that started it.
     LaunchedEffect(transfers, resources) {
         transfers.results.collect { result ->
-            if (result is TransferResult.Imported) welcome.done()
+            // An import that followed nothing leaves you on the welcome, to try another way in.
+            val stays = welcomed == false && !(result is TransferResult.Imported && result.followed > 0)
+            if (result is TransferResult.Imported && !stays) welcome.done()
+            val host = if (stays) welcomeSnackbar else if (playerOpen) playerSnackbar else snackbar
             // Not waited for, so a message that's still up doesn't hold back the next result.
-            scope.launch { (if (playerOpen) playerSnackbar else snackbar).showSnackbar(resources.message(result)) }
+            scope.launch { host.showSnackbar(resources.message(result)) }
         }
     }
     if (document != null) androidx.compose.material3.AlertDialog(
@@ -586,6 +623,7 @@ fun AppShell(
             importing = files.running == Transfer.ImportOpml,
             onFindShow = { welcome.done(); findShow() },
             onImport = files.importOpml,
+            snackbar = welcomeSnackbar,
         )
     }
     }

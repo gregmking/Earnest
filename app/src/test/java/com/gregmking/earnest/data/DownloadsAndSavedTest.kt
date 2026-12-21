@@ -132,6 +132,20 @@ class DownloadsAndSavedTest {
         assertFalse(show.autoDownloadPaused)
     }
 
+    @Test fun `undoing an unfollow brings back the show's choices`() = runBlocking {
+        val showId = insertShow(followed = true)
+        db.shows().setNotifyNew(showId, true)
+        db.shows().setAutoDownload(showId, false)
+        db.shows().setAutoDownloadPaused(showId, true)
+        val before = db.shows().showNow(showId)!!
+
+        assertEquals(before, repo.unfollow(showId))
+        assertFalse(db.shows().showNow(showId)!!.followed)
+
+        repo.restoreFollow(before)
+        assertEquals(before, db.shows().showNow(showId))
+    }
+
     @Test fun `playedAutoRemovableDownloads excludes saved episodes`() = runBlocking {
         val showId = insertShow(followed = true)
         val epNormal = insertEpisode(showId, "g1", "Normal")

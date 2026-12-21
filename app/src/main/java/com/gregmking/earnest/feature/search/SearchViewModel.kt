@@ -53,6 +53,8 @@ sealed interface SearchState {
 /** One-off results of tapping a show: open it, or say why it couldn't be. */
 sealed interface SearchEvent {
     data class Open(val showId: Long) : SearchEvent
+    /** The show to unfollow, found by its address. */
+    data class Unfollow(val showId: Long) : SearchEvent
     data class Failed(val notAFeed: Boolean) : SearchEvent
 }
 
@@ -203,7 +205,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun setFollowed(feedUrl: String, follow: Boolean) = withBusy(feedUrl, follow) {
-        if (follow) repository.follow(feedUrl) else repository.openShow(feedUrl).let { repository.unfollow(it) }
+        if (follow) repository.follow(feedUrl) else events.send(SearchEvent.Unfollow(repository.openShow(feedUrl)))
     }
 
     private fun withBusy(feedUrl: String, follow: Boolean, block: suspend () -> Unit) {

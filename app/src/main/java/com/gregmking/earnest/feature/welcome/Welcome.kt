@@ -35,10 +35,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -57,6 +59,7 @@ import com.gregmking.earnest.R
 import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.ui.AppIcons
+import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -79,7 +82,13 @@ class WelcomeViewModel @Inject constructor(private val settings: SettingsReposit
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun WelcomeScreen(importing: Boolean, onFindShow: () -> Unit, onImport: () -> Unit) {
+fun WelcomeScreen(
+    importing: Boolean,
+    onFindShow: () -> Unit,
+    onImport: () -> Unit,
+    /** Says why an import didn't work. The app's own messages are underneath. */
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+) {
     val haptics = rememberHaptics()
     Surface(color = MaterialTheme.colorScheme.page, modifier = Modifier.fillMaxSize()) {
         // Scrolls when the screen is short (landscape, large text), so the buttons are always reachable.
@@ -134,6 +143,7 @@ fun WelcomeScreen(importing: Boolean, onFindShow: () -> Unit, onImport: () -> Un
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 16.dp),
                 )
             }
+            EarnestSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         }
     }
 }

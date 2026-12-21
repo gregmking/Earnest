@@ -90,6 +90,7 @@ import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.search.SearchResult
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 import com.gregmking.earnest.feature.episodes.sectionHeader
+import com.gregmking.earnest.feature.player.LocalPlayerActions
 import kotlinx.coroutines.launch
 
 /**
@@ -157,6 +158,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
     val listState = rememberLazyListState()
     val haptics = rememberHaptics()
     var problem by remember { mutableStateOf<Int?>(null) }
+    val actions = LocalPlayerActions.current
 
     LaunchedEffect(search.field) {
         var query = search.field.text.toString()
@@ -178,6 +180,7 @@ fun PodcastSearchView(onOpenShow: (Long) -> Unit, onOpenEpisode: (Long) -> Unit,
                     onOpenShow(event.showId)
                     search.state.animateToCollapsed()
                 }
+                is SearchEvent.Unfollow -> actions.unfollow(event.showId)
                 is SearchEvent.Failed -> problem = if (event.notAFeed) R.string.not_a_feed else R.string.show_load_failed
             }
         }

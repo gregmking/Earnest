@@ -32,6 +32,8 @@ class PlayerActions(
     val cancelDownload: (episodeId: Long) -> Unit = {},
     /** Deletes an episode's downloaded audio copy. */
     val removeDownload: (episodeId: Long) -> Unit = {},
+    /** Unfollows a show, with a moment to undo it. */
+    val unfollow: (showId: Long) -> Unit = {},
     val markBefore: (showId: Long, before: Long) -> Unit = { _, _ -> },
 )
 

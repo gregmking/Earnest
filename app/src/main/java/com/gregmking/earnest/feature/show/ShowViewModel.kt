@@ -119,8 +119,8 @@ class ShowViewModel @AssistedInject constructor(
         }
     }
 
-    fun setFollowed(follow: Boolean) {
-        viewModelScope.launch { if (follow) repository.follow(showId) else repository.unfollow(showId) }
+    fun follow() {
+        viewModelScope.launch { repository.follow(showId) }
     }
 
     fun setNotifyNew(notify: Boolean) {
