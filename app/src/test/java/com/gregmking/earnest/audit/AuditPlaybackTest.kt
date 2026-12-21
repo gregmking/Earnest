@@ -183,16 +183,23 @@ class AuditPlaybackTest {
         println("AUDIT F03 second tap: loading")
     }
 
-    @Test fun `S2 quick speed changes`() {
+    private fun spaced(gapMs: Long): Pair<Int, Set<Float>> {
+        val seen = mutableListOf<Float>()
+        val player = service.get().onGetSession(androidx.media3.session.MediaSession.ControllerInfo.createTestOnlyControllerInfo(context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true))!!.player
+        val listener = object : Player.Listener { override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) { seen += p.speed } }
+        fun real(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2)); Thread.sleep(2) } }
+        browser.setPlaybackSpeed(1f); real(500)
+        player.addListener(listener)
+        for (s in listOf(1.1f, 1.2f, 1.3f, 1.4f, 1.5f)) { browser.setPlaybackSpeed(s); real(gapMs) }
+        real(1_000); val before = seen.size; seen.clear(); real(2_000)
+        println("AUDIT S2 gap=${gapMs}ms: changes until 1 s after the last tap=$before, in the next 2 s=${seen.size} ${seen.toSet()} now=${player.playbackParameters.speed}")
+        player.removeListener(listener)
+        return seen.size to seen.toSet()
+    }
+
+    @Test fun `S2 speed taps at human pace`() {
         send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
         until("loaded") { browser.currentMediaItem?.episodeId == ids[0] }
-        val seen = mutableListOf<Float>()
-        service.get().onGetSession(androidx.media3.session.MediaSession.ControllerInfo.createTestOnlyControllerInfo(context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true))!!
-            .player.addListener(object : Player.Listener {
-                override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) { seen += p.speed }
-            })
-        for (s in listOf(1.1f, 1.2f, 1.3f, 1.4f, 1.5f)) { browser.setPlaybackSpeed(s); idle() }
-        repeat(400) { idle() }
-        println("AUDIT S2 speeds seen by the player = " + seen.size + " " + seen.take(60) + " final=" + browser.playbackParameters.speed)
+        println("AUDIT S2 " + listOf(200L, 120L, 80L, 40L, 20L, 10L, 5L).associateWith { spaced(it).first })
     }
 }

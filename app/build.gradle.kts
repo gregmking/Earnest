@@ -218,7 +218,7 @@ dependencies {
 
 // Audit branch only: run just the tests that check the audit's findings, and print what they saw.
 tasks.withType<Test>().configureEach {
-    filter { includeTestsMatching("com.gregmking.earnest.audit.*") }
+    filter { includeTestsMatching("com.gregmking.earnest.audit.*F24*"); includeTestsMatching("com.gregmking.earnest.audit.*S2*") }
     ignoreFailures = false
     testLogging {
         events("passed", "failed", "skipped")

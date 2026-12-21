@@ -287,7 +287,7 @@ class AuditDataTest {
     @Test fun `F24 two transcriptions started together break each other's model download`() = runBlocking {
         val bytes = ByteArrayOutputStream().also { o -> TarArchiveOutputStream(BZip2CompressorOutputStream(o)).use { tar ->
             for (n in SpeechModel.FILES) { val data = java.util.Random(n.hashCode().toLong()).let { r -> ByteArray(400_000).also(r::nextBytes) }
-                tar.putArchiveEntry(TarArchiveEntry("m/$n").apply { size = data.size.toLong() }); tar.write(data); tar.closeArchiveEntry() }
+                (tar as org.apache.commons.compress.archivers.ArchiveOutputStream<TarArchiveEntry>).putArchiveEntry(TarArchiveEntry("m/$n").apply { size = data.size.toLong() }); tar.write(data, 0, data.size); (tar as org.apache.commons.compress.archivers.ArchiveOutputStream<TarArchiveEntry>).closeArchiveEntry() }
         } }.toByteArray()
         SpeechModel::class.java.getDeclaredField("sha256").apply { isAccessible = true }
             .set(SpeechModel.Small, MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
