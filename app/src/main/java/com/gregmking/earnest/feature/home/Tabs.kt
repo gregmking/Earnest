@@ -310,7 +310,7 @@ fun HistoryTab(
                     Icon(
                         painterResource(if (recap) AppIcons.Recap else AppIcons.Insights),
                         contentDescription = null,
-                        tint = if (recap) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        tint = if (recap) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp),
                     )
                     Column(Modifier.weight(1f)) {

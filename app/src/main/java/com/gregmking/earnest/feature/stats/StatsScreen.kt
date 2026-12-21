@@ -243,7 +243,7 @@ private fun Hero(s: ListeningSummary, showNewShows: Boolean) {
                 Text(stringResource(R.string.stats_empty), style = MaterialTheme.typography.bodyLarge)
                 return@Column
             }
-            val minutes = (s.totals.ms / 60_000).toInt()
+            val minutes = roundedMinutes(s.totals.ms)
             Text(
                 formatNumber(minutes),
                 style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),

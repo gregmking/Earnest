@@ -381,7 +381,7 @@ fun AppShell(
             snackbarHost = { EarnestSnackbarHost(snackbar) },
             bottomBar = {
                 Column {
-                    player?.let { p ->
+                    if (current !is RecapRoute) player?.let { p ->
                         // Without the bar below it, the card keeps clear of the system navigation itself.
                         MiniPlayer(
                             p, expanded = playerOpen, onOpen = { playerOpen = true },

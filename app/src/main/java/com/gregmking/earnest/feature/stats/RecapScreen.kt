@@ -284,8 +284,8 @@ private fun Eyebrow(text: String) {
 @Composable
 private fun IntroCard(year: Int) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        TurningShape(MaterialShapes.Cookie12Sided.toShape(), 300.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        TurningShape(MaterialShapes.Cookie12Sided.toShape(), 320.dp)
+        Column(Modifier.padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 year.toString(),
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize * 1.6f),
@@ -294,8 +294,9 @@ private fun IntroCard(year: Int) {
             )
             Text(
                 stringResource(R.string.recap_intro),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -548,7 +549,10 @@ private fun BigName(text: String) {
     )
 }
 
-private fun minutes(ms: Long): Int = (ms / 60_000).toInt()
+internal fun roundedMinutes(ms: Long): Int =
+    if (ms <= 0L) 0 else ((ms + 30_000L) / 60_000L).toInt().coerceAtLeast(1)
+
+private fun minutes(ms: Long): Int = roundedMinutes(ms)
 
 private suspend fun shareImage(context: Context, layer: GraphicsLayer, name: String, title: String) {
     val bitmap = layer.toImageBitmap().asAndroidBitmap()

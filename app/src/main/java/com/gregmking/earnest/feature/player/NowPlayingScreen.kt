@@ -136,6 +136,7 @@ import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.transcript.TranscriptState
 import com.gregmking.earnest.feature.transcript.TranscriptView
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
@@ -221,6 +222,9 @@ fun NowPlayingScreen(
         if (showTranscript && episodeId != null) transcriptVm.show(episodeId)
     }
     val transcript by transcriptVm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(transcript) {
+        if (transcript !is TranscriptState.Ready) transcriptSearchOpen = false
+    }
     // Preload chapter artwork into Coil's cache so transitions happen instantly without a blank frame.
     val preloadContext = LocalContext.current
     LaunchedEffect(allChapters) {
@@ -329,7 +333,7 @@ fun NowPlayingScreen(
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        if (hasCoverRoom && showTranscript) IconToggleButton(
+                        if (hasCoverRoom && showTranscript && transcript is TranscriptState.Ready) IconToggleButton(
                             checked = transcriptSearchOpen,
                             onCheckedChange = { haptics.toggle(it); transcriptSearchOpen = it },
                             shapes = IconButtonDefaults.toggleableShapes(),

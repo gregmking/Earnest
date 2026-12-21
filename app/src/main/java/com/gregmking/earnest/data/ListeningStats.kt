@@ -176,7 +176,10 @@ class ListeningStats @Inject constructor(private val db: EarnestDatabase) {
         newShows = dao.newShows(range.from, range.to),
     )
 
-    suspend fun minutes(range: StatsRange): Long = dao.totals(range.from, range.to).ms / 60_000
+    suspend fun minutes(range: StatsRange): Long {
+        val ms = dao.totals(range.from, range.to).ms
+        return if (ms <= 0L) 0L else ((ms + 30_000L) / 60_000L).coerceAtLeast(1L)
+    }
 
     private companion object {
         const val TOP = 5
