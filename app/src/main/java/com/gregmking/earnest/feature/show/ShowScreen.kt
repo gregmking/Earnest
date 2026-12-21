@@ -146,11 +146,11 @@ fun ShowScreen(
     val playerActions = LocalPlayerActions.current
     var mark by remember { mutableStateOf<Long?>(null) }
     var searching by rememberSaveable(showId) { mutableStateOf(false) }
-    val searchField = rememberTextFieldState(initialText = vm.search.value)
-    val searchFocus = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
     val search by vm.search.collectAsStateWithLifecycle()
     val season by vm.season.collectAsStateWithLifecycle()
+    val searchField = rememberTextFieldState(initialText = search)
+    val searchFocus = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
     LaunchedEffect(searchField.text) { vm.search.value = searchField.text.toString() }
     LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
     fun closeSearch() {
