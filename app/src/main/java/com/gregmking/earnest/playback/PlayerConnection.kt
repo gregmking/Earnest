@@ -37,6 +37,7 @@ class PlayerConnection @Inject constructor(
     private val _player = MutableStateFlow<MediaController?>(null)
     val player: StateFlow<Player?> = _player.asStateFlow()
     private var connecting = false // touched on the main thread only
+    private var pendingPlays = 0
 
     private val _sleepTimer = MutableStateFlow(SleepTimer.OFF)
     val sleepTimer: StateFlow<SleepTimer> = _sleepTimer.asStateFlow()
@@ -71,7 +72,8 @@ class PlayerConnection @Inject constructor(
                         })
                         .buildAsync().await()
                     _sleepTimer.value = SleepTimer.from(controller.sessionExtras)
-                    if (controller.mediaItemCount == 0) {
+                    // Direct play supplies its own queue. Up next still needs the saved one.
+                    if (controller.mediaItemCount == 0 && pendingPlays == 0) {
                         // Waited for, so Up next asked for right after launch joins the restored queue
                         // instead of finding it empty and starting the episode.
                         runCatching { controller.sendCustomCommand(SessionCommand(Commands.RESTORE, Bundle.EMPTY), Bundle.EMPTY).await() }
@@ -90,8 +92,18 @@ class PlayerConnection @Inject constructor(
     }
 
     /** Plays an episode from where you left it, or from [startMs] (a chapter). */
-    fun playEpisode(episodeId: Long, startMs: Long? = null) =
-        send(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
+    fun playEpisode(episodeId: Long, startMs: Long? = null) {
+        scope.launch(Dispatchers.Main.immediate) {
+            pendingPlays++
+            try {
+                connect()
+                _player.filterNotNull().first()
+                    .sendCustomCommand(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
+            } finally {
+                pendingPlays--
+            }
+        }
+    }
 
     /** Plays New's unplayed episodes. */
     fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)

@@ -22,6 +22,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -141,12 +142,15 @@ class PlaybackService : MediaLibraryService() {
      * Streams through the app's HTTP client, but plays the phone's copy of an episode when one was
      * kept for its transcript, so the transcript's times match what's heard.
      */
-    private fun episodeAudioSource(): DataSource.Factory =
-        ResolvingDataSource.Factory(DefaultDataSource.Factory(this, OkHttpDataSource.Factory(client))) { spec ->
+    private fun episodeAudioSource(): DataSource.Factory {
+        val http = OkHttpDataSource.Factory(client)
+        val sources = DefaultDataSource.Factory(this) { SeekDataSource(http.createDataSource()) }
+        return ResolvingDataSource.Factory(sources) { spec ->
             val scheme = spec.uri.scheme
             if (scheme != "http" && scheme != "https") spec
             else audio.copyOf(spec.uri.toString())?.let { spec.withUri(Uri.fromFile(it)) } ?: spec
         }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -163,6 +167,17 @@ class PlaybackService : MediaLibraryService() {
         }
         player = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(episodeAudioSource()))
+            // Start after a short head start, retaining the normal read-ahead and stall recovery.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMsForStreaming(
+                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                        350,
+                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    )
+                    .build(),
+            )
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
             .setWakeMode(C.WAKE_MODE_NETWORK) // streaming: keep Wi-Fi up with the screen off
@@ -326,7 +341,23 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun play(queue: List<EpisodeWithShow>, startMs: Long?) {
         val start = startOf(queue.firstOrNull() ?: return, startMs)
         applyVideoTrackState(video = false)
-        player.setMediaItems(queue.map { it.toMediaItem() }, 0, start)
+        val items = queue.map { it.toMediaItem() }
+        val current = player.currentMediaItem
+        // The paused item restored at launch may already have buffered the requested audio.
+        if (current != null && current.mediaId == items.first().mediaId &&
+            current.localConfiguration == items.first().localConfiguration && !current.mediaMetadata.isVideo &&
+            player.playbackState != Player.STATE_ENDED
+        ) {
+            val index = player.currentMediaItemIndex
+            if (index > 0) player.removeMediaItems(0, index)
+            if (current.mediaMetadata != items.first().mediaMetadata) player.replaceMediaItem(0, items.first())
+            if (player.mediaItemCount != items.size || (1 until items.size).any { player.getMediaItemAt(it) != items[it] }) {
+                player.replaceMediaItems(1, player.mediaItemCount, items.drop(1))
+            }
+            if (startMs != null || (player.currentPosition == 0L && start > 0L)) player.seekTo(start)
+        } else {
+            player.setMediaItems(items, 0, start)
+        }
         player.prepare()
         player.play()
     }

@@ -149,6 +149,16 @@ class PlaybackServiceTest {
         until("the queue") { queue() == listOf(ids[1], ids[2]) }
         assertEquals(600_000, browser.currentPosition)
         assertFalse(browser.playWhenReady)
+        var transitions = 0
+        browser.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { transitions++ }
+        })
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("resumed") { browser.playWhenReady }
+        assertEquals(600_000, browser.currentPosition)
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], 120_000))
+        until("chapter") { browser.currentPosition == 120_000L }
+        assertEquals(0, transitions)
     }
 
     @Test fun `the car browses New, In progress and Shows`() {
@@ -227,6 +237,7 @@ class PlaybackServiceTest {
         until("audio loaded") { browser.currentMediaItem?.episodeId == videoEpId }
         assertTrue(browser.currentMediaItem!!.mediaMetadata.hasVideo)
         assertFalse(browser.currentMediaItem!!.mediaMetadata.isVideo)
+        val originalQueue = queue()
 
         val audioMetadata = browser.currentMediaItem!!.mediaMetadata
         send(Commands.SET_VIDEO_MODE, Args.videoMode(true))
@@ -236,11 +247,15 @@ class PlaybackServiceTest {
         assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
         assertEquals(420_000L, browser.currentPosition)
         assertTrue(browser.playWhenReady)
+        assertEquals(originalQueue, queue())
 
+        browser.pause()
         send(Commands.SET_VIDEO_MODE, Args.videoMode(false))
         until("switched back to audio") { browser.currentMediaItem?.mediaMetadata?.isVideo == false }
         assertEquals(videoEpId, browser.currentMediaItem?.episodeId)
         assertEquals(420_000L, browser.currentPosition)
+        assertFalse(browser.playWhenReady)
+        assertEquals(originalQueue, queue())
     }
 
     @Test fun `starting playback automatically fetches publisher chapters and transcript`() {
