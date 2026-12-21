@@ -93,8 +93,8 @@ class PlayerConnection @Inject constructor(
     fun playEpisode(episodeId: Long, startMs: Long? = null) =
         send(SessionCommand(Commands.PLAY_EPISODE, Bundle.EMPTY), Args.playEpisode(episodeId, startMs))
 
-    /** Plays New's unplayed episodes. */
-    fun playNew() = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Bundle.EMPTY)
+    /** Plays New's unplayed episodes, or just the [startedOnly] ones. */
+    fun playNew(startedOnly: Boolean = false) = send(SessionCommand(Commands.PLAY_NEW, Bundle.EMPTY), Args.playNew(startedOnly))
 
     /** Plays what was asked for by voice: a show, an episode, or (with no words) where you left off. */
     fun playFromSearch(query: String, extras: Bundle) {

@@ -60,6 +60,7 @@ import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.moveUpNext
 import com.gregmking.earnest.playback.playUpNext
 import com.gregmking.earnest.playback.removeUpNext
+import com.gregmking.earnest.playback.restoreUpNext
 import com.gregmking.earnest.playback.upNext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -92,6 +93,8 @@ fun UpNextSheet(player: Player, onDismiss: () -> Unit) {
     var shown by remember { mutableStateOf(queue) }
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(queue, dragging) { if (!dragging) shown = queue }
+    // What Clear took out, to put back with Undo while the sheet is open.
+    var cleared by remember { mutableStateOf(emptyList<MediaItem>()) }
     val listState = rememberLazyListState()
     val stack = rememberMagneticStackState()
     val reorder = rememberReorderableLazyListState(listState) { from, to ->
@@ -110,7 +113,11 @@ fun UpNextSheet(player: Player, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            if (shown.isNotEmpty()) TextButton(onClick = { haptics.press(); player.clearUpNext() }) { Text(stringResource(R.string.clear_up_next)) }
+            if (shown.isNotEmpty()) {
+                TextButton(onClick = { haptics.press(); cleared = player.clearUpNext() }) { Text(stringResource(R.string.clear_up_next)) }
+            } else if (cleared.isNotEmpty()) {
+                TextButton(onClick = { haptics.press(); player.restoreUpNext(cleared); cleared = emptyList() }) { Text(stringResource(R.string.undo)) }
+            }
         }
         LazyColumn(state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
             itemsIndexed(shown, key = { _, item -> item.mediaId }) { i, item ->

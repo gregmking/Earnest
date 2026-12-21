@@ -1,6 +1,8 @@
 package com.gregmking.earnest.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 
 /** The episodes that play after the current one, in order. */
@@ -16,7 +18,13 @@ fun Player.playNext(episodeId: Long): Boolean {
     if (currentMediaItem?.episodeId == episodeId) return false
     val next = currentMediaItemIndex + 1
     val from = upcomingIndexOf(episodeId)
-    if (from == null) addMediaItem(next, bareItem(episodeId)) else moveMediaItem(from, next)
+    if (from != null && getMediaItemAt(from).mediaMetadata.isPicked) {
+        moveMediaItem(from, next)
+    } else {
+        // One that was only following on is added anew, so it counts as picked from now on.
+        if (from != null) removeMediaItem(from)
+        addMediaItem(next, bareItem(episodeId))
+    }
     return true
 }
 
@@ -52,7 +60,10 @@ fun Player.insertUpNext(episodeId: Long, at: Int) {
 }
 
 /** An episode by id alone: the service fills in the address and details. */
-private fun bareItem(episodeId: Long) = MediaItem.Builder().setMediaId(episodeId.toString()).build()
+private fun bareItem(episodeId: Long, picked: Boolean = true) = MediaItem.Builder()
+    .setMediaId(episodeId.toString())
+    .setMediaMetadata(MediaMetadata.Builder().setExtras(Bundle().apply { putBoolean(Args.PICKED, picked) }).build())
+    .build()
 
 /** Bulk marks should have the same effect as individual marks. Keep the loaded item and
  * remove contiguous runs in reverse so indices stay valid and long serials use few commands. */
@@ -68,13 +79,25 @@ internal fun Player.removePlayedFromQueue(ids: Set<Long>) {
     }
 }
 
-fun Player.clearUpNext() {
-    if (currentMediaItemIndex + 1 < mediaItemCount) removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
+/** Empties Up next. Returns what was in it, for [restoreUpNext] (Undo). */
+fun Player.clearUpNext(): List<MediaItem> {
+    val cleared = upNext()
+    if (cleared.isNotEmpty()) removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
+    return cleared
+}
+
+/** Puts back what [clearUpNext] took out, in the same order. */
+fun Player.restoreUpNext(cleared: List<MediaItem>) {
+    if (mediaItemCount == 0) return
+    val here = upNextIds() + setOfNotNull(currentMediaItem?.episodeId)
+    val back = cleared.mapNotNull { item -> item.episodeId?.takeIf { it !in here }?.let { bareItem(it, item.mediaMetadata.isPicked) } }
+    if (back.isNotEmpty()) addMediaItems(mediaItemCount, back)
 }
 
 /** Skips to an episode that's coming up, and plays it. */
 fun Player.playUpNext(episodeId: Long) {
     val index = upcomingIndexOf(episodeId) ?: return
     seekTo(index, 0)
+    if (playbackState == Player.STATE_IDLE) prepare()
     play()
 }

@@ -79,7 +79,8 @@ object AdRules {
 
     /**
      * All the ad breaks found, overlapping ones joined, without any you said weren't ads. Chapters
-     * win: when a chapter marks an ad, its edges are kept.
+     * win: when a chapter marks an ad, its edges are kept, though one sponsor chapter right after
+     * another makes a single break.
      */
     fun merge(found: List<AdBreak>, notAds: List<AdBreak>): List<AdBreak> {
         val sorted = found.filter { ad -> notAds.none { it.overlaps(ad) } }.sortedBy { it.startMs }
@@ -88,6 +89,7 @@ object AdRules {
             val prev = out.lastOrNull()
             if (prev != null && ad.startMs <= prev.endMs + JOIN_MS) {
                 out[out.lastIndex] = when {
+                    prev.source == AdBreak.FROM_CHAPTERS && ad.source == AdBreak.FROM_CHAPTERS -> prev.copy(endMs = maxOf(prev.endMs, ad.endMs))
                     prev.source == AdBreak.FROM_CHAPTERS -> prev
                     ad.source == AdBreak.FROM_CHAPTERS -> ad
                     else -> prev.copy(endMs = maxOf(prev.endMs, ad.endMs))

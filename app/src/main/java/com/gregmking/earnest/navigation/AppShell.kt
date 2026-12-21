@@ -115,6 +115,7 @@ import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
 import com.gregmking.earnest.feature.welcome.WelcomeViewModel
 import com.gregmking.earnest.playback.episodeId
+import com.gregmking.earnest.playback.togglePlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.drop
@@ -177,7 +178,7 @@ fun AppShell(
     val playerActions = remember(playerVm, resources, backStack, searchState) {
         PlayerActions(
             play = { id, start -> playerVm.play(id, start) },
-            togglePause = { playerVm.player.value?.let { if (it.playWhenReady) it.pause() else it.play() } },
+            togglePause = { playerVm.player.value?.togglePlay() },
             playNew = playerVm::playNew,
             playNext = { id ->
                 if (playerVm.playNext(id)) scope.launch {

@@ -13,7 +13,7 @@ object Commands {
     /** Play an episode ([Args.EPISODE_ID], optionally from [Args.START_MS]), then New after it. */
     const val PLAY_EPISODE = "com.gregmking.earnest.PLAY_EPISODE"
 
-    /** Play New's unplayed episodes, newest first. */
+    /** Play New's unplayed episodes, newest first; with [Args.STARTED_ONLY], just those in progress. */
     const val PLAY_NEW = "com.gregmking.earnest.PLAY_NEW"
 
     /** Put the last episode back, paused where you left it, if nothing is loaded. */
@@ -34,10 +34,18 @@ object Args {
     const val HAS_VIDEO = "has_video"
     const val IS_VIDEO = "is_video"
     const val REMOTE_URL = "remote_url"
+    const val STARTED_ONLY = "started_only"
+
+    /** Put in Up next by hand, rather than following on from New or a show. */
+    const val PICKED = "picked"
 
     fun playEpisode(episodeId: Long, startMs: Long?) = Bundle().apply {
         putLong(EPISODE_ID, episodeId)
         if (startMs != null) putLong(START_MS, startMs)
+    }
+
+    fun playNew(startedOnly: Boolean) = Bundle().apply {
+        putBoolean(STARTED_ONLY, startedOnly)
     }
 
     fun videoMode(video: Boolean) = Bundle().apply {
@@ -55,8 +63,8 @@ private fun mediaMimeType(rawMime: String?, url: String, video: Boolean): String
     return clean?.takeIf { it.startsWith("audio/") }
 }
 
-/** An episode as the player and the system's media controls see it. */
-fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
+/** An episode as the player and the system's media controls see it. [picked]: see [Args.PICKED]. */
+fun EpisodeWithShow.toMediaItem(video: Boolean = false, picked: Boolean = false): MediaItem {
     val videoUrl = episode.videoUrl?.takeIf { it.isNotBlank() }
     val playVideo = video && videoUrl != null
     val uri = if (playVideo) videoUrl else episode.playbackUrl
@@ -80,6 +88,7 @@ fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
                         putLong(Args.SHOW_ID, episode.showId)
                         putBoolean(Args.HAS_VIDEO, videoUrl != null)
                         putBoolean(Args.IS_VIDEO, playVideo)
+                        putBoolean(Args.PICKED, picked)
                         putString(Args.REMOTE_URL, if (playVideo) videoUrl else episode.audioUrl)
                     },
                 )
@@ -92,3 +101,4 @@ val MediaItem.episodeId: Long? get() = mediaId.toLongOrNull()
 val MediaMetadata.showId: Long? get() = extras?.getLong(Args.SHOW_ID)?.takeIf { it != 0L }
 val MediaMetadata.hasVideo: Boolean get() = extras?.getBoolean(Args.HAS_VIDEO) == true
 val MediaMetadata.isVideo: Boolean get() = extras?.getBoolean(Args.IS_VIDEO) == true
+val MediaMetadata.isPicked: Boolean get() = extras?.getBoolean(Args.PICKED) == true

@@ -75,6 +75,16 @@ class AdRulesTest {
         )
     }
 
+    @Test fun `sponsor chapters back to back are one break to the end of the last`() {
+        val chapters = listOf(
+            ChapterEntity(1, 60_000, "Sponsor: Acme", null, null),
+            ChapterEntity(1, 120_000, "Sponsor: Harbor Boots", null, null),
+            ChapterEntity(1, 180_000, "The interview", null, null),
+        )
+        val found = AdRules.fromChapters(chapters, durationMs = 3_000_000)
+        assertEquals(listOf(AdBreak(60_000, 180_000, AdBreak.FROM_CHAPTERS)), AdRules.merge(found, notAds = emptyList()))
+    }
+
     @Test fun `reads the model's answer as times`() {
         val window = (0 until 10).map { line(it, it * 10L, "line $it") }
         assertEquals(listOf(AdBreak(20_000, 58_000, AdBreak.FROM_MODEL)), AdModel.parse("2-5", window))

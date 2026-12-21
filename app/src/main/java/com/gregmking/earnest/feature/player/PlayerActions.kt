@@ -10,7 +10,8 @@ class PlayerActions(
     val play: (episodeId: Long, startMs: Long?) -> Unit,
     /** Pauses or resumes whatever is loaded. */
     val togglePause: () -> Unit,
-    val playNew: () -> Unit,
+    /** Plays New's unplayed episodes, or just the ones you've started. */
+    val playNew: (startedOnly: Boolean) -> Unit,
     /** Puts an episode right after the current one. */
     val playNext: (episodeId: Long) -> Unit,
     /** Puts an episode at the end of Up next. */

@@ -94,7 +94,7 @@ class PlayerViewModel @Inject constructor(
     /** Plays [episodeId] from where you left it, or from [startMs]. */
     fun play(episodeId: Long, startMs: Long? = null) = connection.playEpisode(episodeId, startMs)
 
-    fun playNew() = connection.playNew()
+    fun playNew(startedOnly: Boolean) = connection.playNew(startedOnly)
 
     /** Plays [episodeId] after the current episode, or now if nothing is loaded. True if it was queued. */
     fun playNext(episodeId: Long): Boolean {

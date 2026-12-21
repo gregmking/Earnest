@@ -142,6 +142,7 @@ import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
 import com.gregmking.earnest.playback.hasVideo
 import com.gregmking.earnest.playback.isVideo
+import com.gregmking.earnest.playback.playFrom
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
 import kotlinx.coroutines.CancellationException
@@ -368,7 +369,7 @@ fun NowPlayingScreen(
                         state = transcript,
                         episode = episode,
                         positionMs = { progress.currentPositionMs },
-                        onSeek = { player.seekTo(it); if (!player.playWhenReady) player.play() },
+                        onSeek = { player.playFrom(it) },
                         onRetry = transcriptVm::retry,
                         onTranscribe = transcriptVm::transcribe,
                         onStop = transcriptVm::stop,
@@ -577,7 +578,7 @@ fun NowPlayingScreen(
                 positionMs = progress.currentPositionMs,
                 durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
                 playing = player.playWhenReady,
-                onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
+                onChapter = { player.playFrom(it.startMs) },
                 onDismiss = { sheet = null },
                 fallbackArtUrl = artUrl,
             )
