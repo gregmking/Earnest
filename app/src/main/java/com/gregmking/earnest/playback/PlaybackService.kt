@@ -410,7 +410,13 @@ class PlaybackService : MediaLibraryService() {
         // Automatically fetch any publisher-provided chapters and transcript so ad detection works immediately.
         scope.launch { repository.loadChapters(saved) }
         if (saved.transcriptUrl != null) scope.launch { transcripts.ensureShowTranscript(saved) }
-        if (fromQueue && !saved.played && player.currentPosition < saved.positionMs) player.seekTo(saved.positionMs)
+        if (fromQueue && !saved.played && player.currentPosition < saved.positionMs) {
+            if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_LOCAL) {
+                localPlayer.seekTo(saved.positionMs)
+            } else {
+                player.seekTo(player.currentMediaItemIndex, saved.positionMs)
+            }
+        }
         if (!player.playWhenReady) return
         if (saved.played) repository.startAgain(id, player.currentPosition) else repository.savePosition(id, player.currentPosition)
     }

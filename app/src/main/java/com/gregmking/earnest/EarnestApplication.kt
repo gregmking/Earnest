@@ -35,7 +35,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     override fun onCreate() {
         super.onCreate()
         // Initialize Media3 Google Cast cleanly when Google Play Services is available.
-        runCatching {
+        try {
             val cast = Cast.getSingletonInstance(this)
             if (cast.needsInitialization()) {
                 cast.initialize(
@@ -45,6 +45,7 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
                         .build(),
                 )
             }
+        } catch (_: Throwable) {
         }
         audioCleanup.start()
         EarnestWidget.refreshPreview(this)
