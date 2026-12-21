@@ -4,6 +4,7 @@ import com.gregmking.earnest.data.downloads.DownloadTask
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import com.gregmking.earnest.data.ListeningStats
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.ads.AdRepository
@@ -45,6 +46,7 @@ class PlayerViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val ads: AdRepository,
     private val downloads: DownloadRepository,
+    private val stats: ListeningStats,
 ) : ViewModel() {
     val player: StateFlow<Player?> = connection.player
 
@@ -73,8 +75,9 @@ class PlayerViewModel @Inject constructor(
     fun skipAd(ad: AdBreak) {
         val current = player.value ?: return
         val skipped = ad.endMs - current.currentPosition
+        val epId = current.currentMediaItem?.episodeId
         current.seekTo(ad.endMs)
-        viewModelScope.launch { settings.recordAd(skipped) }
+        viewModelScope.launch { stats.recordAdSkip(epId, skipped) }
     }
 
     fun notAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.notAnAd(episodeId, ad) } }

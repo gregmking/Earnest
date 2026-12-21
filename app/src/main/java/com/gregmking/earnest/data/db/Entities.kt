@@ -229,3 +229,29 @@ data class AdMarkEntity(
         const val KIND_NOT_AD = "not_ad"
     }
 }
+
+/**
+ * One stretch of podcast listening, kept independently of whether the show is still followed so
+ * listening stats and yearly recaps stay accurate over time.
+ */
+@Entity(
+    tableName = "listening_sessions",
+    indices = [Index(value = ["playedAt"]), Index(value = ["showId"])],
+)
+data class ListenSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Epoch ms when this listening stretch was recorded. */
+    val playedAt: Long,
+    val showId: Long? = null,
+    val feedUrl: String? = null,
+    val showTitle: String,
+    val episodeId: Long? = null,
+    val episodeGuid: String? = null,
+    val episodeTitle: String? = null,
+    /** Real listening time in milliseconds. */
+    val msPlayed: Long,
+    /** Estimated time saved by Trim silence during this stretch. */
+    val trimmedMs: Long = 0,
+    /** Time saved by skipping ads during this stretch. */
+    val adsSkippedMs: Long = 0,
+)

@@ -108,6 +108,8 @@ import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
 import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
+import com.gregmking.earnest.feature.stats.RecapScreen
+import com.gregmking.earnest.feature.stats.StatsScreen
 import com.gregmking.earnest.feature.transcript.TranscriptScreen
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
@@ -159,8 +161,8 @@ fun AppShell(
     // The newest tab root in the stack is the selected tab.
     val currentTab = backStack.asReversed().firstNotNullOfOrNull { key -> Tab.entries.firstOrNull { it.route == key } }
         ?: Tab.New
-    // The bar stays on tabs and their pages; full-screen pages (Settings) hide it.
-    val showNav = current !is SettingsRoute && current !is LicensesRoute
+    // The bar stays on tabs and their pages; full-screen pages (Settings, Recap) hide it.
+    val showNav = current !is SettingsRoute && current !is LicensesRoute && current !is RecapRoute
     val searchState = rememberSearchBarState()
     val searchField = rememberTextFieldState()
     val search = remember(searchState, searchField) { PodcastSearch(searchState, searchField) }
@@ -443,7 +445,29 @@ fun AppShell(
                     }
                     entry<SavedRoute> { SavedScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<DownloadsRoute> { DownloadsScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
-                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
+                    entry<HistoryRoute> {
+                        HistoryTab(
+                            padding,
+                            onSettings = { push(SettingsRoute) },
+                            onOpenEpisode = { push(EpisodeRoute(it)) },
+                            onOpenStats = { push(StatsRoute) },
+                        )
+                    }
+                    entry<StatsRoute> {
+                        StatsScreen(
+                            padding,
+                            onBack = ::pop,
+                            onOpenShow = { push(ShowRoute(it)) },
+                            onRecap = { push(RecapRoute(it)) },
+                        )
+                    }
+                    entry<RecapRoute> {
+                        RecapScreen(
+                            year = it.year,
+                            onClose = ::pop,
+                            onOpenShow = { id -> pop(); push(ShowRoute(id)) },
+                        )
+                    }
                     entry<ShowRoute> { route ->
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val split = showAlongsideLibrary(maxWidth, maxHeight,

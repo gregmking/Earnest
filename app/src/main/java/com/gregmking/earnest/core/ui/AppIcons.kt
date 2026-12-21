@@ -75,4 +75,8 @@ object AppIcons {
     @DrawableRes val NotificationsActive = R.drawable.ic_notifications_active
     @DrawableRes val EnhanceDialogue = R.drawable.ic_graphic_eq
     @DrawableRes val Wifi = R.drawable.ic_wifi
+    @DrawableRes val Insights = R.drawable.ic_insights
+    @DrawableRes val Recap = R.drawable.ic_auto_awesome
+    @DrawableRes val Save = R.drawable.ic_save
+    @DrawableRes val Restore = R.drawable.ic_settings_backup_restore
 }

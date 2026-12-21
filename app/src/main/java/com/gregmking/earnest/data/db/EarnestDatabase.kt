@@ -22,9 +22,10 @@ import javax.inject.Singleton
     entities = [
         ShowEntity::class, EpisodeEntity::class, ChapterEntity::class,
         TranscriptEntity::class, TranscriptLineEntity::class, AdMarkEntity::class,
+        ListenSessionEntity::class,
     ],
-    version = 8,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 7, to = 8)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications
+    version = 9,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 7, to = 8)], // 2->3 ReadFeedsAfresh, 3->4 AddVideoAndChapterArtwork, 4->5 AddAutoChapters, 5->6 AddDownloadsSavedNotifications, 6->7 ShowPreferences, 8->9 AddListeningSessions
 )
 abstract class EarnestDatabase : RoomDatabase() {
     abstract fun shows(): ShowDao
@@ -32,6 +33,7 @@ abstract class EarnestDatabase : RoomDatabase() {
     abstract fun chapters(): ChapterDao
     abstract fun transcripts(): TranscriptDao
     abstract fun ads(): AdDao
+    abstract fun stats(): StatsDao
 }
 
 /**
@@ -101,13 +103,39 @@ internal val ShowPreferences = object : Migration(6, 7) {
     }
 }
 
+/** Version 9 adds timestamped listening sessions for Your listening stats and yearly recaps. */
+internal val AddListeningSessions = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `listening_sessions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `playedAt` INTEGER NOT NULL,
+                `showId` INTEGER,
+                `feedUrl` TEXT,
+                `showTitle` TEXT NOT NULL,
+                `episodeId` INTEGER,
+                `episodeGuid` TEXT,
+                `episodeTitle` TEXT,
+                `msPlayed` INTEGER NOT NULL,
+                `trimmedMs` INTEGER NOT NULL,
+                `adsSkippedMs` INTEGER NOT NULL
+            )""",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_playedAt` ON `listening_sessions` (`playedAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_listening_sessions_showId` ON `listening_sessions` (`showId`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): EarnestDatabase =
         Room.databaseBuilder(context, EarnestDatabase::class.java, "earnest.db")
-            .addMigrations(ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences)
+            .addMigrations(
+                ReadFeedsAfresh, AddVideoAndChapterArtwork, AddAutoChapters,
+                AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions,
+            )
             .build()
 
     @Provides fun shows(db: EarnestDatabase) = db.shows()
@@ -115,4 +143,5 @@ object DatabaseModule {
     @Provides fun chapters(db: EarnestDatabase) = db.chapters()
     @Provides fun transcripts(db: EarnestDatabase) = db.transcripts()
     @Provides fun ads(db: EarnestDatabase) = db.ads()
+    @Provides fun stats(db: EarnestDatabase) = db.stats()
 }

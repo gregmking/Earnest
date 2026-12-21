@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -76,6 +77,7 @@ import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.feature.episodes.EpisodeRow
 import com.gregmking.earnest.feature.episodes.sectionHeader
 import com.gregmking.earnest.feature.player.LocalPlayerActions
+import com.gregmking.earnest.feature.stats.ListeningRowViewModel
 import com.gregmking.earnest.settings.ShowsSort
 
 /** New: new episodes from the shows you follow, newest first, grouped by day. */
@@ -255,25 +257,30 @@ private fun LibraryCard(
     }
 }
 
-/** History: episodes in progress, then the ones you've played. */
+/** History: Your listening stats & yearly recap entry, then episodes in progress and played. */
 @Composable
 fun HistoryTab(
     padding: PaddingValues,
     onSettings: () -> Unit,
     onOpenEpisode: (Long) -> Unit,
+    onOpenStats: () -> Unit = {},
     vm: HistoryViewModel = hiltViewModel(),
+    statsVm: ListeningRowViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val statsLine by statsVm.line.collectAsStateWithLifecycle()
     val s = state
     val stacks = rememberMagneticStacks()
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    val empty = s != null && s.inProgress.isEmpty() && s.played.isEmpty()
+    val hasStats = statsLine != null && statsLine !is ListeningRowViewModel.Line.Nothing
+    val emptyHistory = s != null && s.inProgress.isEmpty() && s.played.isEmpty()
+    val empty = emptyHistory && !hasStats
     TabScaffold(
         title = stringResource(R.string.tab_history),
         subtitle = null,
         contentPadding = padding,
         onSettings = onSettings,
-        action = if (s == null || empty) null else HeaderAction(AppIcons.DeleteSweep, stringResource(R.string.clear_history), tonal = true) { confirmClear = true },
+        action = if (s == null || emptyHistory) null else HeaderAction(AppIcons.DeleteSweep, stringResource(R.string.clear_history), tonal = true) { confirmClear = true },
         empty = when {
             s == null -> Blank
             empty -> emptyState(R.string.history_empty_title, R.string.history_empty_message)
@@ -281,6 +288,49 @@ fun HistoryTab(
         },
     ) {
         if (s == null) return@TabScaffold
+        item(key = "your-listening", contentType = "listening-card") {
+            val subtitle = when (val line = statsLine) {
+                is ListeningRowViewModel.Line.RecapReady -> stringResource(R.string.recap_ready, line.year)
+                is ListeningRowViewModel.Line.Minutes -> pluralStringResource(R.plurals.minutes_this_week, line.minutes.toInt(), formatNumber(line.minutes.toInt()))
+                else -> stringResource(R.string.stats_summary_empty)
+            }
+            val recap = statsLine is ListeningRowViewModel.Line.RecapReady
+            Surface(
+                onClick = onOpenStats,
+                shape = RoundedCornerShape(24.dp),
+                color = if (recap) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.listItem,
+                contentColor = if (recap) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        painterResource(if (recap) AppIcons.Recap else AppIcons.Insights),
+                        contentDescription = null,
+                        tint = if (recap) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.listening), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (recap) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        painterResource(AppIcons.ChevronRight),
+                        contentDescription = null,
+                        tint = if (recap) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         if (s.inProgress.isNotEmpty()) {
             sectionHeader("in-progress") { stringResource(R.string.continue_listening) }
             episodes(s.inProgress, stacks.of("in-progress"), onOpenEpisode)

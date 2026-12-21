@@ -346,7 +346,6 @@
     <string name="transcript_search">Search transcript</string>
     <string name="share_quote">Share quote</string>
     <string name="listening">Your listening</string>
-    <string name="listened">%1$s listened</string>
     <string name="confirm_import">Follow the shows listed in this subscription file?</string>
     <string name="metered_video">Watch on a metered connection?</string>
     <string name="metered_detail">Streaming video can use a lot of mobile data.</string>
@@ -367,8 +366,72 @@
     <string name="back_to_live">Current line</string>
     <string name="invalid_user">Usernames cannot contain a colon</string>
     <string name="stats_top">Top shows</string>
-    <string name="stats_trim">Silence trimmed (estimated) · %1$s</string>
-    <string name="stats_ads">Ads skipped · %1$s</string>
+    <string name="stats_week">Week</string>
+    <string name="stats_month">Month</string>
+    <string name="stats_year">Year</string>
+    <string name="stats_all_time">All time</string>
+    <plurals name="minutes_listened">
+        <item quantity="one">minute listened</item>
+        <item quantity="other">minutes listened</item>
+    </plurals>
+    <plurals name="new_show_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> new show</item>
+        <item quantity="other"><xliff:g id="count" example="4">%1$s</xliff:g> new shows</item>
+    </plurals>
+    <string name="stats_time_saved">Time saved</string>
+    <string name="stats_ads_skipped">Ads skipped</string>
+    <string name="stats_saved_pill"><xliff:g id="time" example="42 min">%1$s</xliff:g> saved</string>
+    <string name="when_you_listen">When you listen</string>
+    <string name="stats_peak_hour">Most often around <xliff:g id="hour" example="10 PM">%1$s</xliff:g></string>
+    <string name="stats_by_weekday">By day of the week</string>
+    <plurals name="stats_longest_streak">
+        <item quantity="one">Longest streak: <xliff:g id="days" example="1">%1$s</xliff:g> day</item>
+        <item quantity="other">Longest streak: <xliff:g id="days" example="12">%1$s</xliff:g> days in a row</item>
+    </plurals>
+    <string name="stats_busiest_day">Busiest day: <xliff:g id="day" example="Sat, Mar 14">%1$s</xliff:g> · <xliff:g id="time" example="3 hr 10 min">%2$s</xliff:g></string>
+    <string name="stats_empty">Nothing listened to in this time yet. Play an episode and your listening will show up here.</string>
+    <plurals name="minutes_this_week">
+        <item quantity="one"><xliff:g id="minutes" example="1">%1$s</xliff:g> minute this week</item>
+        <item quantity="other"><xliff:g id="minutes" example="240">%1$s</xliff:g> minutes this week</item>
+    </plurals>
+    <string name="stats_summary_empty">Stats and your yearly recap</string>
+    <string name="recap_ready">Your <xliff:g id="year" example="2026">%1$d</xliff:g> Recap is ready</string>
+    <string name="recap_title">Your <xliff:g id="year" example="2026">%1$d</xliff:g> Recap</string>
+    <string name="recap_card_summary">Your year in podcasts, in a few cards</string>
+    <string name="recap_intro">Your year in podcasts</string>
+    <string name="recap_you_listened_for">You listened for</string>
+    <plurals name="recap_minutes">
+        <item quantity="one">minute</item>
+        <item quantity="other">minutes</item>
+    </plurals>
+    <plurals name="recap_hours_equivalent">
+        <item quantity="one">That\'s about <xliff:g id="hours" example="1">%1$s</xliff:g> hour of podcasts</item>
+        <item quantity="other">That\'s about <xliff:g id="hours" example="120">%1$s</xliff:g> hours of podcasts</item>
+    </plurals>
+    <plurals name="recap_days_equivalent">
+        <item quantity="one">That\'s more than <xliff:g id="days" example="1">%1$s</xliff:g> whole day of podcasts</item>
+        <item quantity="other">That\'s more than <xliff:g id="days" example="5">%1$s</xliff:g> whole days of podcasts</item>
+    </plurals>
+    <string name="recap_top_show">Your top show</string>
+    <plurals name="recap_minutes_short">
+        <item quantity="one"><xliff:g id="minutes" example="1">%1$s</xliff:g> minute</item>
+        <item quantity="other"><xliff:g id="minutes" example="1,204">%1$s</xliff:g> minutes</item>
+    </plurals>
+    <string name="recap_time_saved">Time saved</string>
+    <string name="recap_saved_trim"><xliff:g id="time" example="3 hr 12 min">%1$s</xliff:g> by trimming silence</string>
+    <string name="recap_saved_ads"><xliff:g id="time" example="1 hr 5 min">%1$s</xliff:g> by skipping ads</string>
+    <string name="recap_clock_early">You\'re an early riser</string>
+    <string name="recap_clock_afternoon">You\'re an afternoon listener</string>
+    <string name="recap_clock_evening">You\'re an evening listener</string>
+    <string name="recap_clock_night">You\'re a night owl</string>
+    <string name="recap_biggest_month"><xliff:g id="month" example="March">%1$s</xliff:g> was your biggest month</string>
+    <string name="recap_share">Share</string>
+    <string name="recap_share_title">My <xliff:g id="year" example="2026">%1$d</xliff:g> in podcasts</string>
+    <string name="recap_next">Next</string>
+    <string name="recap_previous">Previous</string>
+    <string name="recap_close">Close recap</string>
+    <string name="recap_card_position">Card <xliff:g id="position" example="3">%1$d</xliff:g> of <xliff:g id="count" example="8">%2$d</xliff:g></string>
+    <string name="recap_empty">Nothing listened to in <xliff:g id="year" example="2026">%1$d</xliff:g>.</string>
     <string name="download_queued">Queued</string>
     <string name="download_waiting">Waiting for an unmetered connection</string>
     <string name="download_offline">Waiting for a connection</string>

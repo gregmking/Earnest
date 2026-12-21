@@ -38,6 +38,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 import com.gregmking.earnest.MainActivity
 import com.gregmking.earnest.R
+import com.gregmking.earnest.data.ListeningStats
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.art.CoverFiles
@@ -90,6 +91,7 @@ class PlaybackService : MediaLibraryService() {
     @Inject lateinit var audio: EpisodeAudio
     @Inject lateinit var transcripts: TranscriptRepository
     @Inject lateinit var ads: AdRepository
+    @Inject lateinit var stats: ListeningStats
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
@@ -108,6 +110,7 @@ class PlaybackService : MediaLibraryService() {
     private var listeningSince = 0L
     private var listeningPosition = 0L
     private var listeningShow = ""
+    private var listeningEpisodeId: Long? = null
 
     private fun recordListening(continuePlaying: Boolean, discontinuity: Boolean = false) {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -117,11 +120,13 @@ class PlaybackService : MediaLibraryService() {
             val extra = position - listeningPosition - (elapsed * player.playbackParameters.speed).toLong()
             val trimmed = if (!discontinuity && player.skipSilenceEnabled && extra > 100) extra else 0L
             val show = listeningShow
-            appScope.launch { settings.recordListening(show, elapsed, trimmed) }
+            val epId = listeningEpisodeId
+            appScope.launch { stats.recordListening(epId, show, elapsed, trimmed) }
         }
         listeningSince = if (continuePlaying) now else 0L
         listeningPosition = position
         listeningShow = player.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+        listeningEpisodeId = player.currentMediaItem?.episodeId
     }
 
     private val activelyPlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -177,8 +182,9 @@ class PlaybackService : MediaLibraryService() {
                 val ad = adSkipper.adAt(player.currentPosition)
                 if (ad == null) return super.seekForward()
                 val skipped = ad.endMs - player.currentPosition
+                val epId = player.currentMediaItem?.episodeId
                 player.seekTo(ad.endMs)
-                appScope.launch { settings.recordAd(skipped) }
+                appScope.launch { stats.recordAdSkip(epId, skipped) }
             }
         }
         session = MediaLibrarySession.Builder(this, sessionPlayer, Callback())

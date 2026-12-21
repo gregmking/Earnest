@@ -26,6 +26,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gregmking.earnest.core.design.EarnestTheme
 import com.gregmking.earnest.core.ui.LocalSnackbarHostState
+import com.gregmking.earnest.data.ListeningStats
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdModel
 import com.gregmking.earnest.data.ads.AdRepository
@@ -113,7 +114,7 @@ class NowPlayingScreenTest {
         val ads = AdRepository(db.chapters(), db.transcripts(), db.episodes(), db.ads(), AdModel(ai), settings)
         val analyzer = TranscriptAnalyzer(podcasts, db.transcripts(), ads, ChapterModel(ai), settings)
         val downloads = DownloadRepository(context, db.episodes(), db.shows(), EpisodeAudio(context, OkHttpClient()), settings, MainScope())
-        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, transcripts, analyzer, settings, ads, downloads)
+        val vm = PlayerViewModel(PlayerConnection(context, MainScope()), podcasts, transcripts, analyzer, settings, ads, downloads, ListeningStats(db))
         val transcriptVm = TranscriptViewModel(
             transcripts, podcasts, Transcriptions(context), SpeechModels(context, OkHttpClient()), settings, ads, analyzer,
         )
