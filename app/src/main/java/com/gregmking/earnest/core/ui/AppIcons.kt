@@ -79,4 +79,5 @@ object AppIcons {
     @DrawableRes val Recap = R.drawable.ic_auto_awesome
     @DrawableRes val Save = R.drawable.ic_save
     @DrawableRes val Restore = R.drawable.ic_settings_backup_restore
+    @DrawableRes val CastConnected = R.drawable.ic_cast_connected
 }

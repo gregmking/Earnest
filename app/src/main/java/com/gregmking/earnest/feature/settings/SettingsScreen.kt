@@ -379,7 +379,7 @@ private enum class License(val title: String, @param:RawRes val text: Int) {
 /** Everything bundled in the app, and its license. */
 private val Libraries = listOf(
     "Android Jetpack: Compose, Material 3, Navigation 3, Lifecycle, DataStore, Room, WorkManager" to "Apache License 2.0",
-    "AndroidX Media3 (ExoPlayer, MediaSession)" to "Apache License 2.0",
+    "AndroidX Media3 (ExoPlayer, MediaSession, Cast)" to "Apache License 2.0",
     "MaterialKolor" to "MIT License; based on Material Color Utilities, Apache License 2.0",
     "Guava" to "Apache License 2.0",
     "OkHttp and Okio" to "Apache License 2.0",

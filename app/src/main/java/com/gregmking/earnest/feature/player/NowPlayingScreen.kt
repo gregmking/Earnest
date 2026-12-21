@@ -449,7 +449,7 @@ fun NowPlayingScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     ) {
                         VolumeSlider(Modifier.weight(1f))
-                        OutputChip()
+                        OutputChip(player)
                     }
                 }
                 if (wide) {

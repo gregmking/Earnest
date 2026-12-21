@@ -250,6 +250,7 @@
     <string name="output_headphones">Headphones</string>
     <string name="output_bluetooth">Bluetooth</string>
     <string name="output_speaker">Speaker</string>
+    <string name="output_casting">Casting</string>
     <plurals name="minutes">
         <item quantity="one"><xliff:g id="minutes" example="1">%1$d</xliff:g> minute</item>
         <item quantity="other"><xliff:g id="minutes" example="15">%1$d</xliff:g> minutes</item>

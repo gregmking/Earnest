@@ -7,8 +7,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.cast.CastPlayer
+import androidx.media3.cast.RemoteCastPlayer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -95,7 +98,8 @@ class PlaybackService : MediaLibraryService() {
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     private val scope = MainScope()
-    private lateinit var player: ExoPlayer
+    private lateinit var localPlayer: ExoPlayer
+    private lateinit var player: Player
     private var session: MediaLibrarySession? = null
 
     /** The episode loaded now, and where it was a moment ago (kept while it plays, for saving). */
@@ -118,7 +122,8 @@ class PlaybackService : MediaLibraryService() {
         if (listeningSince != 0L && now > listeningSince) {
             val elapsed = now - listeningSince
             val extra = position - listeningPosition - (elapsed * player.playbackParameters.speed).toLong()
-            val trimmed = if (!discontinuity && player.skipSilenceEnabled && extra > 100) extra else 0L
+            val isLocal = player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_LOCAL
+            val trimmed = if (!discontinuity && isLocal && localPlayer.skipSilenceEnabled && extra > 100) extra else 0L
             val show = listeningShow
             val epId = listeningEpisodeId
             appScope.launch { stats.recordListening(epId, show, elapsed, trimmed) }
@@ -160,7 +165,7 @@ class PlaybackService : MediaLibraryService() {
                 .setAudioProcessors(arrayOf(enhanceDialogueProcessor))
                 .build()
         }
-        player = ExoPlayer.Builder(this, renderersFactory)
+        localPlayer = ExoPlayer.Builder(this, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(episodeAudioSource()))
             .setAudioAttributes(SPEECH, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones disconnect
@@ -168,6 +173,17 @@ class PlaybackService : MediaLibraryService() {
             .setSeekBackIncrementMs(SettingsRepository.DEFAULT_SKIP_BACK * 1_000L)
             .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
             .build()
+        player = runCatching {
+            val remote = RemoteCastPlayer.Builder(this)
+                .setMediaItemConverter(CastMediaItemConverter())
+                .setSeekBackIncrementMs(SettingsRepository.DEFAULT_SKIP_BACK * 1_000L)
+                .setSeekForwardIncrementMs(SettingsRepository.DEFAULT_SKIP_FORWARD * 1_000L)
+                .build()
+            CastPlayer.Builder(this)
+                .setLocalPlayer(localPlayer)
+                .setRemotePlayer(remote)
+                .build()
+        }.getOrElse { localPlayer }
         player.addListener(listener)
         adSkipper = AdSkipper(player, scope, ads, settings).also { it.start() }
 
@@ -200,7 +216,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             settings.trimSilence.collect {
                 trimSilence = it
-                player.skipSilenceEnabled = it && player.currentMediaItem?.mediaMetadata?.isVideo != true
+                localPlayer.skipSilenceEnabled = it && player.currentMediaItem?.mediaMetadata?.isVideo != true
             }
         }
         scope.launch {
@@ -209,8 +225,8 @@ class PlaybackService : MediaLibraryService() {
         // The skip lengths apply at once, in the app and on the system's controls.
         scope.launch {
             combine(settings.skipBackSeconds, settings.skipForwardSeconds, ::Pair).collect { (back, forward) ->
-                player.setSeekBackIncrementMs(back * 1_000L)
-                player.setSeekForwardIncrementMs(forward * 1_000L)
+                localPlayer.setSeekBackIncrementMs(back * 1_000L)
+                localPlayer.setSeekForwardIncrementMs(forward * 1_000L)
                 session?.setMediaButtonPreferences(skipButtons(back, forward))
                 if (widget != null) updateWidget()
             }
@@ -239,6 +255,7 @@ class PlaybackService : MediaLibraryService() {
         }
         session?.run {
             player.release()
+            if (player !== localPlayer) localPlayer.release()
             release()
         }
         session = null
@@ -362,7 +379,7 @@ class PlaybackService : MediaLibraryService() {
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, videoDisabled)
                 .build()
         }
-        player.skipSilenceEnabled = trimSilence && !video
+        localPlayer.skipSilenceEnabled = trimSilence && !video
     }
 
     /** The last episode and those after it, as they were when the app last ran; empty if there's nothing to resume. */
@@ -436,7 +453,7 @@ class PlaybackService : MediaLibraryService() {
     private fun setSleepTimer(minutes: Int) {
         sleeping?.cancel()
         sleeping = null
-        player.pauseAtEndOfMediaItems = minutes == SleepArgs.END_OF_EPISODE || minutes == SleepArgs.END_OF_CHAPTER
+        localPlayer.pauseAtEndOfMediaItems = minutes == SleepArgs.END_OF_EPISODE || minutes == SleepArgs.END_OF_CHAPTER
         sleepTimer = when {
             minutes == SleepArgs.END_OF_CHAPTER -> SleepTimer(endOfChapter = true)
             minutes == SleepArgs.EXTEND_FIVE || minutes == SleepArgs.EXTEND_FIFTEEN ->

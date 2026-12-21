@@ -1,7 +1,11 @@
 package com.gregmking.earnest
 
 import android.app.Application
+import androidx.annotation.OptIn
 import androidx.hilt.work.HiltWorkerFactory
+import androidx.media3.cast.Cast
+import androidx.media3.cast.CastParams
+import androidx.media3.common.util.UnstableApi
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -27,8 +31,21 @@ class EarnestApplication : Application(), SingletonImageLoader.Factory, Configur
     @Inject lateinit var notifier: EpisodeNotifier
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        // Initialize Media3 Google Cast cleanly when Google Play Services is available.
+        runCatching {
+            val cast = Cast.getSingletonInstance(this)
+            if (cast.needsInitialization()) {
+                cast.initialize(
+                    CastParams.Builder()
+                        .setRemoteToLocalEnabled(true)
+                        .setShowSystemOutputSwitcherOnCastButtonClick(true)
+                        .build(),
+                )
+            }
+        }
         audioCleanup.start()
         EarnestWidget.refreshPreview(this)
         // Housekeeping that nothing on screen waits for: off the main thread, so the first frame

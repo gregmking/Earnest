@@ -180,6 +180,7 @@ dependencies {
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls) // HLS video podcasts (podcast:alternateEnclosure)
+    implementation(libs.androidx.media3.cast) // Google Cast (Nest speakers, Chromecast, Google TV)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp) // streams through the app's HTTP client
     implementation(libs.androidx.media3.ui.compose)
