@@ -32,7 +32,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 3)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences)
+                .addMigrations(AddVideoAndChapterArtwork, AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -78,7 +78,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 4)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences)
+                .addMigrations(AddAutoChapters, AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -103,7 +103,7 @@ class DatabaseMigrationTest {
         try {
             createSchemaDatabase(dbFile, version = 5)
             val migrated = Room.databaseBuilder(context, EarnestDatabase::class.java, dbFile.absolutePath)
-                .addMigrations(AddDownloadsSavedNotifications, ShowPreferences)
+                .addMigrations(AddDownloadsSavedNotifications, ShowPreferences, AddListeningSessions)
                 .allowMainThreadQueries()
                 .build()
             try {

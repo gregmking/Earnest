@@ -3,9 +3,11 @@ package com.gregmking.earnest.feature.player
 import com.gregmking.earnest.data.downloads.DownloadStatus
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -68,12 +70,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,14 +116,13 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import androidx.media3.ui.compose.state.rememberSeekBackButtonState
 import androidx.media3.ui.compose.state.rememberSeekForwardButtonState
 import com.gregmking.earnest.R
+import com.gregmking.earnest.core.design.ArtColor
 import com.gregmking.earnest.core.design.CoverTheme
 import com.gregmking.earnest.core.design.isDark
 import com.gregmking.earnest.core.design.rememberCoverLook
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.ui.AppIcons
-import com.gregmking.earnest.settings.AdsMode
-import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.Artwork
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
 import com.gregmking.earnest.core.ui.FitText
@@ -133,6 +136,7 @@ import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.transcript.TranscriptState
 import com.gregmking.earnest.feature.transcript.TranscriptView
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.playback.episodeId
@@ -140,6 +144,8 @@ import com.gregmking.earnest.playback.hasVideo
 import com.gregmking.earnest.playback.isVideo
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * Now Playing, in the episode's artwork colors: the artwork, where it's playing from, the title
@@ -169,14 +175,12 @@ fun NowPlayingScreen(
     val episodeId = item.mediaItem?.episodeId
     val artUrl = metadata.artworkUri?.toString()
     val look = rememberCoverLook(artUrl)
-    val matchCover by vm.matchCoverBrightness.collectAsStateWithLifecycle()
-    val askBeforeLinks by vm.askBeforeLinks.collectAsStateWithLifecycle()
     val episode by remember(episodeId) { vm.episode(episodeId) }.collectAsStateWithLifecycle(null)
     val allChapters by remember(episodeId) { vm.chapters(episodeId) }.collectAsStateWithLifecycle(emptyList())
     val chapters = remember(allChapters) { allChapters.filter { it.toc } }
-    val adsMode by vm.adsMode.collectAsStateWithLifecycle()
+    val skipAdButton by vm.skipAdButton.collectAsStateWithLifecycle()
     val adBreaks by remember(episodeId) { vm.adBreaks(episodeId) }.collectAsStateWithLifecycle(emptyList())
-    val ads = if (adsMode == AdsMode.Off) emptyList() else adBreaks
+    val ads = if (!skipAdButton) emptyList() else adBreaks
     // MediaMetadata equality ignores extras. An audio/video swap can keep the same
     // episode ID, title and artwork, so observe the actual item on player events.
     var videoMode by remember(player) { mutableStateOf(player.currentMediaItem?.mediaMetadata?.isVideo == true) }
@@ -212,8 +216,15 @@ fun NowPlayingScreen(
     LaunchedEffect(isVideo, episodeId) { if (!isVideo) fullscreenVideo = false }
     // The transcript takes the cover's place. Fetched only once it's opened.
     var showTranscript by rememberSaveable { mutableStateOf(false) }
+    var transcriptSearchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(showTranscript, episodeId) {
+        if (!showTranscript) transcriptSearchOpen = false
+        if (showTranscript && episodeId != null) transcriptVm.show(episodeId)
+    }
     val transcript by transcriptVm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(showTranscript, episodeId) { if (showTranscript && episodeId != null) transcriptVm.show(episodeId) }
+    LaunchedEffect(transcript) {
+        if (transcript !is TranscriptState.Ready) transcriptSearchOpen = false
+    }
     // Preload chapter artwork into Coil's cache so transitions happen instantly without a blank frame.
     val preloadContext = LocalContext.current
     LaunchedEffect(allChapters) {
@@ -257,17 +268,56 @@ fun NowPlayingScreen(
         if (fullscreenVideo) currentOnScrubbing(true)
         onDispose { if (fullscreenVideo) currentOnScrubbing(false) }
     }
-    // Back leaves the transcript for the cover first, rather than closing Now Playing.
-    BackHandler(enabled = showTranscript) { showTranscript = false }
+    // Back leaves the transcript for the cover first, with a predictive back gesture preview.
+    val transcriptBackProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    val backSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    PredictiveBackHandler(enabled = showTranscript) { events ->
+        try {
+            events.collect { transcriptBackProgress.snapTo(Motion.PredictiveBack.transform(it.progress)) }
+            showTranscript = false
+            transcriptBackProgress.snapTo(0f)
+        } catch (e: CancellationException) {
+            backScope.launch { transcriptBackProgress.animateTo(0f, backSpec) }
+            throw e
+        }
+    }
+    // Close transcript search before dismissing the transcript itself.
+    BackHandler(enabled = showTranscript && transcriptSearchOpen) { transcriptSearchOpen = false }
+
+    val chapterArt by remember(allChapters) {
+        derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
+    }
+    val activeArtUrl = chapterArt ?: artUrl
+    val activeLook = rememberCoverLook(activeArtUrl) ?: look
+    val backdropAlpha by animateFloatAsState(
+        if (!isVideo && !showTranscript && activeLook?.image != null) 1f else 0f,
+        Motion.albumChange(),
+        label = "backdrop-alpha",
+    )
+    val shadowTint by animateColorAsState(
+        activeLook?.edges?.let { ArtColor.mix(it.average, Color.Black, 0.55f) } ?: Color.Black,
+        Motion.albumChange(),
+        label = "cover-shadow-tint",
+    )
+    val coverElevation by animateDpAsState(if (playPause.showPlay) 8.dp else 18.dp, Motion.surface(), label = "cover-elevation")
 
     val appDark = MaterialTheme.colorScheme.isDark
-    val dark = if (matchCover) look?.dark ?: appDark else appDark
-    SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || dark) else appDark)
+    SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || appDark) else appDark)
 
-    CoverTheme(look?.seed, dark = dark, spec = Motion.albumChange()) {
+    CoverTheme(activeLook?.seed, dark = appDark, spec = Motion.albumChange()) {
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
+            if (backdropAlpha > 0.01f) {
+                CardBackdrop(
+                    look = activeLook,
+                    surface = { c.surfaceDim },
+                    dark = appDark,
+                    drift = covers && !playPause.showPlay && !isVideo && !showTranscript,
+                    alpha = { backdropAlpha },
+                )
+            }
             // The keyboard must not remove the transcript and its focused search field in compact mode.
             val playerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(playerInsets), contentAlignment = Alignment.TopCenter) {
@@ -283,6 +333,14 @@ fun NowPlayingScreen(
                             Icon(painterResource(AppIcons.KeyboardArrowDown), contentDescription = stringResource(R.string.close_player), modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.weight(1f))
+                        if (hasCoverRoom && showTranscript && transcript is TranscriptState.Ready) IconToggleButton(
+                            checked = transcriptSearchOpen,
+                            onCheckedChange = { haptics.toggle(it); transcriptSearchOpen = it },
+                            shapes = IconButtonDefaults.toggleableShapes(),
+                            colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = c.secondaryContainer, checkedContentColor = c.onSecondaryContainer),
+                        ) {
+                            Icon(painterResource(AppIcons.Search), contentDescription = stringResource(R.string.transcript_search))
+                        }
                         if (hasCoverRoom) IconToggleButton(
                             checked = showTranscript,
                             onCheckedChange = { haptics.toggle(it); showTranscript = it },
@@ -305,6 +363,7 @@ fun NowPlayingScreen(
                 // The cover rests a little smaller while paused, and springs back on play.
                 val coverScale by animateFloatAsState(if (playPause.showPlay) 0.94f else 1f, Motion.surface(), label = "cover-scale")
                 val transcriptView: @Composable () -> Unit = {
+                    val back = transcriptBackProgress.value
                     TranscriptView(
                         state = transcript,
                         episode = episode,
@@ -313,20 +372,24 @@ fun NowPlayingScreen(
                         onRetry = transcriptVm::retry,
                         onTranscribe = transcriptVm::transcribe,
                         onStop = transcriptVm::stop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val s = 1f - 0.08f * back
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.35f * back
+                        },
                         ads = ads,
+                        searchOpen = transcriptSearchOpen,
+                        onCloseSearch = { transcriptSearchOpen = false },
                     )
                 }
                 // A chapter with its own picture shows it in the cover's place with an M3E expressive
                 // fade-through and spatial scale; toc = false chapters participate too.
-                val chapterArt by remember(allChapters) {
-                    derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
-                }
                 val cover: @Composable (Dp) -> Unit = { size ->
                     val spatial = Motion.surface<Float>()
                     val effects = Motion.albumChange<Float>()
                     AnimatedContent(
-                        targetState = chapterArt ?: artUrl,
+                        targetState = activeArtUrl,
                         transitionSpec = {
                             (fadeIn(effects) + scaleIn(spatial, initialScale = 0.93f))
                                 .togetherWith(fadeOut(effects) + scaleOut(effects, targetScale = 0.96f))
@@ -334,7 +397,9 @@ fun NowPlayingScreen(
                         label = "cover",
                         modifier = Modifier.graphicsLayer { scaleX = coverScale; scaleY = coverScale },
                     ) { url ->
-                        Artwork(url, size, fallbackUrl = artUrl)
+                        Box(Modifier.shadow(coverElevation, RoundedCornerShape(24.dp), clip = false, ambientColor = shadowTint, spotColor = shadowTint)) {
+                            Artwork(url, size, fallbackUrl = artUrl)
+                        }
                     }
                 }
                 val mediaStage: @Composable (Dp) -> Unit = { artSize ->
@@ -439,8 +504,8 @@ fun NowPlayingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     ) {
-                        VolumeSlider(Modifier.weight(1f))
-                        OutputChip()
+                        VolumeSlider(player = player, modifier = Modifier.weight(1f))
+                        OutputChip(player)
                     }
                 }
                 if (wide) {
@@ -507,17 +572,15 @@ fun NowPlayingScreen(
                 onEnhanceDialogue = vm::setEnhanceDialogue,
                 onDismiss = { sheet = null },
             )
-            Sheet.Chapters -> AskBeforeLinks(askBeforeLinks) {
-                ChaptersSheet(
-                    chapters = chapters,
-                    positionMs = progress.currentPositionMs,
-                    durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
-                    playing = player.playWhenReady,
-                    onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
-                    onDismiss = { sheet = null },
-                    fallbackArtUrl = artUrl,
-                )
-            }
+            Sheet.Chapters -> ChaptersSheet(
+                chapters = chapters,
+                positionMs = progress.currentPositionMs,
+                durationMs = progress.durationMs.takeIf { it > 0 } ?: metadata.durationMs ?: 0L,
+                playing = player.playWhenReady,
+                onChapter = { player.seekTo(it.startMs); if (!player.playWhenReady) player.play() },
+                onDismiss = { sheet = null },
+                fallbackArtUrl = artUrl,
+            )
             Sheet.Sleep -> SleepTimerSheet(timer, hasChapters = chapters.isNotEmpty(), onSet = vm::setSleepTimer, onDismiss = { sheet = null })
             Sheet.UpNext -> UpNextSheet(player, onDismiss = { sheet = null })
             null -> {}

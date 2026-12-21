@@ -83,11 +83,8 @@ import com.gregmking.earnest.core.design.page
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
 import com.gregmking.earnest.core.motion.rememberExitFadeNavEntryDecorator
-import com.gregmking.earnest.core.ui.AskBeforeLinks
 import com.gregmking.earnest.core.ui.DownloadState
 import com.gregmking.earnest.core.ui.EarnestSnackbarHost
-import com.gregmking.earnest.core.ui.clockTime
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.core.ui.FitText
 import com.gregmking.earnest.core.ui.LocalDownloads
 import com.gregmking.earnest.core.ui.LocalNowPlaying
@@ -111,6 +108,8 @@ import com.gregmking.earnest.feature.settings.LicensesScreen
 import com.gregmking.earnest.feature.settings.SettingsScreen
 import com.gregmking.earnest.feature.settings.rememberOpmlActions
 import com.gregmking.earnest.feature.show.ShowScreen
+import com.gregmking.earnest.feature.stats.RecapScreen
+import com.gregmking.earnest.feature.stats.StatsScreen
 import com.gregmking.earnest.feature.transcript.TranscriptScreen
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
 import com.gregmking.earnest.feature.welcome.WelcomeScreen
@@ -147,13 +146,12 @@ fun AppShell(
     // Read only by the rows and buttons that show it, so a new percent doesn't recompose the shell.
     val activeDownloads = playerVm.activeDownloads.collectAsStateWithLifecycle()
     val downloadState = remember(activeDownloads) { DownloadState { activeDownloads.value } }
-    val askBeforeLinks by playerVm.askBeforeLinks.collectAsStateWithLifecycle()
-    val adsMode by playerVm.adsMode.collectAsStateWithLifecycle()
+    val skipAdButton by playerVm.skipAdButton.collectAsStateWithLifecycle()
     val miniAds by remember(nowPlaying.episodeId) { playerVm.adBreaks(nowPlaying.episodeId) }.collectAsStateWithLifecycle(emptyList())
     val transcriptReady by remember(nowPlaying.episodeId) { playerVm.transcriptReady(nowPlaying.episodeId) }.collectAsStateWithLifecycle(false)
     // Whenever the playing episode has a complete timed transcript (fetched automatically from its
     // feed or transcribed on-device) and Earnest is on screen, run on-device ad & chapter analysis.
-    LaunchedEffect(nowPlaying.episodeId, transcriptReady, adsMode) {
+    LaunchedEffect(nowPlaying.episodeId, transcriptReady, skipAdButton) {
         val id = nowPlaying.episodeId
         if (id != null && transcriptReady) playerVm.analyzeTranscript(id)
     }
@@ -163,8 +161,8 @@ fun AppShell(
     // The newest tab root in the stack is the selected tab.
     val currentTab = backStack.asReversed().firstNotNullOfOrNull { key -> Tab.entries.firstOrNull { it.route == key } }
         ?: Tab.New
-    // The bar stays on tabs and their pages; full-screen pages (Settings) hide it.
-    val showNav = current !is SettingsRoute && current !is LicensesRoute
+    // The bar stays on tabs and their pages; full-screen pages (Settings, Recap) hide it.
+    val showNav = current !is SettingsRoute && current !is LicensesRoute && current !is RecapRoute
     val searchState = rememberSearchBarState()
     val searchField = rememberTextFieldState()
     val search = remember(searchState, searchField) { PodcastSearch(searchState, searchField) }
@@ -176,21 +174,6 @@ fun AppShell(
     // Now Playing covers the app's snackbars, so it has its own.
     val playerSnackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    // An ad skipped on its own says so, with a way to hear it after all.
-    LaunchedEffect(playerVm) {
-        playerVm.skippedAds.collect { skip ->
-            launch {
-                val host = if (playerOpen) playerSnackbar else snackbar
-                host.currentSnackbarData?.dismiss()
-                val result = host.showSnackbar(
-                    resources.getString(R.string.skipped_ad, clockTime(skip.ad.lengthMs)),
-                    actionLabel = resources.getString(R.string.undo),
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) playerVm.undoSkip(skip)
-            }
-        }
-    }
     val playerActions = remember(playerVm, resources, backStack, searchState) {
         PlayerActions(
             play = { id, start -> playerVm.play(id, start) },
@@ -398,12 +381,12 @@ fun AppShell(
             snackbarHost = { EarnestSnackbarHost(snackbar) },
             bottomBar = {
                 Column {
-                    player?.let { p ->
+                    if (current !is RecapRoute) player?.let { p ->
                         // Without the bar below it, the card keeps clear of the system navigation itself.
                         MiniPlayer(
                             p, expanded = playerOpen, onOpen = { playerOpen = true },
                             modifier = if (showNav && !wide) Modifier else Modifier.navigationBarsPadding(),
-                            ads = if (adsMode == AdsMode.Off) emptyList() else miniAds,
+                            ads = if (!skipAdButton) emptyList() else miniAds,
                             onSkipAd = playerVm::skipAd,
                         )
                     }
@@ -462,7 +445,29 @@ fun AppShell(
                     }
                     entry<SavedRoute> { SavedScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
                     entry<DownloadsRoute> { DownloadsScreen(padding, onBack = ::pop, onOpenEpisode = { push(EpisodeRoute(it)) }) }
-                    entry<HistoryRoute> { HistoryTab(padding, onSettings = { push(SettingsRoute) }, onOpenEpisode = { push(EpisodeRoute(it)) }) }
+                    entry<HistoryRoute> {
+                        HistoryTab(
+                            padding,
+                            onSettings = { push(SettingsRoute) },
+                            onOpenEpisode = { push(EpisodeRoute(it)) },
+                            onOpenStats = { push(StatsRoute) },
+                        )
+                    }
+                    entry<StatsRoute> {
+                        StatsScreen(
+                            padding,
+                            onBack = ::pop,
+                            onOpenShow = { push(ShowRoute(it)) },
+                            onRecap = { push(RecapRoute(it)) },
+                        )
+                    }
+                    entry<RecapRoute> {
+                        RecapScreen(
+                            year = it.year,
+                            onClose = ::pop,
+                            onOpenShow = { id -> pop(); push(ShowRoute(id)) },
+                        )
+                    }
                     entry<ShowRoute> { route ->
                         BoxWithConstraints(Modifier.fillMaxSize()) {
                             val split = showAlongsideLibrary(maxWidth, maxHeight,
@@ -486,14 +491,12 @@ fun AppShell(
                                     VerticalDivider()
                                 }
                                 Box(Modifier.weight(1f)) {
-                                    AskBeforeLinks(askBeforeLinks) {
-                                        ShowScreen(route.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) })
-                                    }
+                                    ShowScreen(route.showId, padding, onBack = ::pop, onOpenEpisode = { id -> push(EpisodeRoute(id)) })
                                 }
                             }
                         }
                     }
-                    entry<EpisodeRoute> { AskBeforeLinks(askBeforeLinks) { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) } }
+                    entry<EpisodeRoute> { EpisodeScreen(it.episodeId, padding, onBack = ::pop, onOpenShow = { id -> push(ShowRoute(id)) }, onOpenTranscript = { id, title -> push(TranscriptRoute(id, title)) }) }
                     entry<TranscriptRoute> { TranscriptScreen(it.episodeId, it.title, padding, onBack = ::pop) }
                     entry<SettingsRoute> { SettingsScreen(padding, onBack = ::pop, onLicenses = { push(LicensesRoute) }) }
                     entry<LicensesRoute> { LicensesScreen(padding, onBack = ::pop) }

@@ -97,14 +97,7 @@
     <string name="stop">Stop</string>
     <string name="transcribe_failed">Couldn\'t transcribe this episode</string>
     <string name="transcribe_failed_network">Couldn\'t transcribe this episode. Check your connection and try again.</string>
-    <string name="settings_transcripts">Transcripts</string>
     <string name="settings_storage">Storage</string>
-    <string name="speech_model">Speech model</string>
-    <string name="speech_model_standard">Standard</string>
-    <string name="speech_model_small">Small</string>
-    <!-- Speech model setting's summary: which one, its size, and whether it's on the phone. -->
-    <string name="speech_model_summary_ready">Downloaded · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
-    <string name="speech_model_summary_not_ready">Downloads on first use · <xliff:g id="size" example="251 MB">%1$s</xliff:g></string>
     <string name="remove_speech_model">Remove speech models</string>
     <string name="remove_speech_model_summary"><xliff:g id="size" example="251 MB">%1$s</xliff:g> · Tap to remove</string>
     <string name="kept_audio">Downloaded audio</string>
@@ -134,14 +127,10 @@
     <string name="chapter_link">Chapter link</string>
     <string name="skip_ad">Skip ad</string>
     <string name="ad_label">Ad · %1$s</string>
-    <string name="ads_setting">Ads</string>
-    <string name="ads_summary">Detect ad breaks in chapters and transcripts</string>
-    <string name="ads_off">Off</string>
-    <string name="ads_button">Show Skip</string>
-    <string name="ads_auto">Auto-skip</string>
+    <string name="skip_ad_setting">Skip ad button</string>
+    <string name="skip_ad_summary">Show a Skip ad button during detected ad breaks</string>
     <string name="not_an_ad">Not an ad</string>
     <string name="marked_not_ad">Marked as not an ad</string>
-    <string name="skipped_ad">Skipped a %1$s ad</string>
     <string name="show_notes">Show notes</string>
     <string name="episode_details">Episode details</string>
     <string name="season_episode">S<xliff:g id="season" example="3">%1$d</xliff:g> E<xliff:g id="episode" example="142">%2$d</xliff:g></string>
@@ -152,8 +141,6 @@
     <string name="yesterday">Yesterday</string>
     <string name="this_week">Earlier this week</string>
     <string name="earlier">Earlier</string>
-    <string name="played_near_end">Mark played near end</string>
-    <string name="played_near_end_summary">When less than a minute is left</string>
     <string name="marked_played">Marked played</string>
     <string name="undo">Undo</string>
     <string name="mark_played">Mark played</string>
@@ -227,8 +214,25 @@
     <string name="welcome_import">Import from another app</string>
     <string name="welcome_import_summary">Brings your shows over from an OPML file.</string>
 
-    <!-- OPML -->
+    <!-- Backup & OPML -->
     <string name="settings_your_shows">Your shows</string>
+    <string name="back_up">Back up to a file</string>
+    <string name="back_up_summary">Shows, progress, saved episodes, listening history and settings in one file</string>
+    <string name="backing_up">Saving backup…</string>
+    <string name="restore">Restore from a backup</string>
+    <string name="restore_summary">Add back what an Earnest backup holds. Nothing here is removed.</string>
+    <string name="restoring">Restoring backup…</string>
+    <string name="backed_up">Backed up <xliff:g id="what" example="12 shows · 48 episodes">%1$s</xliff:g></string>
+    <string name="backed_up_settings">Backed up your settings</string>
+    <string name="back_up_failed">Couldn\'t save the backup</string>
+    <string name="restored">Restored <xliff:g id="what" example="12 shows · 48 episodes">%1$s</xliff:g></string>
+    <string name="restored_settings_only">Settings restored. Everything else in that backup is already here.</string>
+    <string name="restore_nothing_new">Everything in that backup is already here</string>
+    <string name="restore_failed">Couldn\'t read that file. Pick a backup Earnest made.</string>
+    <plurals name="backup_listens">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> listen</item>
+        <item quantity="other"><xliff:g id="count" example="42">%1$s</xliff:g> listens</item>
+    </plurals>
     <string name="import_opml">Import OPML</string>
     <string name="import_opml_summary">Bring shows over from another app</string>
     <string name="export_opml">Export OPML</string>
@@ -239,12 +243,6 @@
     <string name="opml_export_failed">Couldn\'t save the file.</string>
     <string name="opml_importing">Following your shows…</string>
     <string name="just_now">just now</string>
-    <string name="match_cover_brightness">Match cover brightness</string>
-    <string name="match_cover_brightness_summary">Adapt Now Playing brightness to episode artwork</string>
-    <string name="ask_before_links">Ask before opening links</string>
-    <string name="ask_before_links_summary">Links in show notes open in your browser</string>
-    <string name="open_link_title">Open this link?</string>
-    <string name="open_link">Open</string>
 
     <!-- Running time -->
     <string name="running_time_minutes"><xliff:g id="minutes" example="44">%1$d</xliff:g> min</string>
@@ -256,6 +254,7 @@
     <string name="output_headphones">Headphones</string>
     <string name="output_bluetooth">Bluetooth</string>
     <string name="output_speaker">Speaker</string>
+    <string name="output_casting">Casting</string>
     <plurals name="minutes">
         <item quantity="one"><xliff:g id="minutes" example="1">%1$d</xliff:g> minute</item>
         <item quantity="other"><xliff:g id="minutes" example="15">%1$d</xliff:g> minutes</item>
@@ -357,10 +356,6 @@
     <string name="show_search">Find an episode</string>
     <string name="all_seasons">All seasons</string>
     <string name="season_label">Season %1$d</string>
-    <string name="show_prefs">Show settings</string>
-    <string name="intro_length">Skip intro (seconds)</string>
-    <string name="outro_length">Skip outro (seconds)</string>
-    <string name="use_default">Default</string>
     <string name="serial_play">Play next episode</string>
     <string name="no_matches">No matches</string>
     <string name="chapter_end">End of chapter</string>
@@ -369,7 +364,6 @@
     <string name="transcript_search">Search transcript</string>
     <string name="share_quote">Share quote</string>
     <string name="listening">Your listening</string>
-    <string name="listened">%1$s listened</string>
     <string name="confirm_import">Follow the shows listed in this subscription file?</string>
     <string name="metered_video">Watch on a metered connection?</string>
     <string name="metered_detail">Streaming video can use a lot of mobile data.</string>
@@ -389,14 +383,73 @@
     <string name="reset_filters">Reset filters</string>
     <string name="back_to_live">Current line</string>
     <string name="invalid_user">Usernames cannot contain a colon</string>
-    <string name="skip_intro">Skip intro</string>
-    <string name="skip_outro">Skip outro</string>
-    <string name="show_on">On</string>
-    <string name="show_off">Off</string>
-    <string name="default_value">Default (%1$s)</string>
     <string name="stats_top">Top shows</string>
-    <string name="stats_trim">Silence trimmed (estimated) · %1$s</string>
-    <string name="stats_ads">Ads skipped · %1$s</string>
+    <string name="stats_week">Week</string>
+    <string name="stats_month">Month</string>
+    <string name="stats_year">Year</string>
+    <string name="stats_all_time">All time</string>
+    <plurals name="minutes_listened">
+        <item quantity="one">minute listened</item>
+        <item quantity="other">minutes listened</item>
+    </plurals>
+    <plurals name="new_show_count">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> new show</item>
+        <item quantity="other"><xliff:g id="count" example="4">%1$s</xliff:g> new shows</item>
+    </plurals>
+    <string name="stats_time_saved">Time saved</string>
+    <string name="stats_ads_skipped">Ads skipped</string>
+    <string name="stats_saved_pill"><xliff:g id="time" example="42 min">%1$s</xliff:g> saved</string>
+    <string name="when_you_listen">When you listen</string>
+    <string name="stats_peak_hour">Most often around <xliff:g id="hour" example="10 PM">%1$s</xliff:g></string>
+    <string name="stats_by_weekday">By day of the week</string>
+    <plurals name="stats_longest_streak">
+        <item quantity="one">Longest streak: <xliff:g id="days" example="1">%1$s</xliff:g> day</item>
+        <item quantity="other">Longest streak: <xliff:g id="days" example="12">%1$s</xliff:g> days in a row</item>
+    </plurals>
+    <string name="stats_busiest_day">Busiest day: <xliff:g id="day" example="Sat, Mar 14">%1$s</xliff:g> · <xliff:g id="time" example="3 hr 10 min">%2$s</xliff:g></string>
+    <string name="stats_empty">Nothing listened to in this time yet. Play an episode and your listening will show up here.</string>
+    <plurals name="minutes_this_week">
+        <item quantity="one"><xliff:g id="minutes" example="1">%1$s</xliff:g> minute this week</item>
+        <item quantity="other"><xliff:g id="minutes" example="240">%1$s</xliff:g> minutes this week</item>
+    </plurals>
+    <string name="stats_summary_empty">Stats and your yearly recap</string>
+    <string name="recap_ready">Your <xliff:g id="year" example="2026">%1$d</xliff:g> Recap is ready</string>
+    <string name="recap_title">Your <xliff:g id="year" example="2026">%1$d</xliff:g> Recap</string>
+    <string name="recap_card_summary">Your year in podcasts, in a few cards</string>
+    <string name="recap_intro">Your year in podcasts</string>
+    <string name="recap_you_listened_for">You listened for</string>
+    <plurals name="recap_minutes">
+        <item quantity="one">minute</item>
+        <item quantity="other">minutes</item>
+    </plurals>
+    <plurals name="recap_hours_equivalent">
+        <item quantity="one">That\'s about <xliff:g id="hours" example="1">%1$s</xliff:g> hour of podcasts</item>
+        <item quantity="other">That\'s about <xliff:g id="hours" example="120">%1$s</xliff:g> hours of podcasts</item>
+    </plurals>
+    <plurals name="recap_days_equivalent">
+        <item quantity="one">That\'s more than <xliff:g id="days" example="1">%1$s</xliff:g> whole day of podcasts</item>
+        <item quantity="other">That\'s more than <xliff:g id="days" example="5">%1$s</xliff:g> whole days of podcasts</item>
+    </plurals>
+    <string name="recap_top_show">Your top show</string>
+    <plurals name="recap_minutes_short">
+        <item quantity="one"><xliff:g id="minutes" example="1">%1$s</xliff:g> minute</item>
+        <item quantity="other"><xliff:g id="minutes" example="1,204">%1$s</xliff:g> minutes</item>
+    </plurals>
+    <string name="recap_time_saved">Time saved</string>
+    <string name="recap_saved_trim"><xliff:g id="time" example="3 hr 12 min">%1$s</xliff:g> by trimming silence</string>
+    <string name="recap_saved_ads"><xliff:g id="time" example="1 hr 5 min">%1$s</xliff:g> by skipping ads</string>
+    <string name="recap_clock_early">You\'re an early riser</string>
+    <string name="recap_clock_afternoon">You\'re an afternoon listener</string>
+    <string name="recap_clock_evening">You\'re an evening listener</string>
+    <string name="recap_clock_night">You\'re a night owl</string>
+    <string name="recap_biggest_month"><xliff:g id="month" example="March">%1$s</xliff:g> was your biggest month</string>
+    <string name="recap_share">Share</string>
+    <string name="recap_share_title">My <xliff:g id="year" example="2026">%1$d</xliff:g> in podcasts</string>
+    <string name="recap_next">Next</string>
+    <string name="recap_previous">Previous</string>
+    <string name="recap_close">Close recap</string>
+    <string name="recap_card_position">Card <xliff:g id="position" example="3">%1$d</xliff:g> of <xliff:g id="count" example="8">%2$d</xliff:g></string>
+    <string name="recap_empty">Nothing listened to in <xliff:g id="year" example="2026">%1$d</xliff:g>.</string>
     <string name="download_queued">Queued</string>
     <string name="download_waiting">Waiting for an unmetered connection</string>
     <string name="download_offline">Waiting for a connection</string>
@@ -406,7 +459,6 @@
     <string name="category_failure">Categories unavailable</string>
     <string name="trends_failure">Couldn’t load trending shows</string>
     <string name="no_trends">No shows in this category yet</string>
-    <string name="seconds_value">%1$d seconds</string>
     <string name="retry_download">Retry download</string>
     <string name="sleep_stops_at">Stops at %1$s</string>
     <string name="failed_count">%1$s failed</string>

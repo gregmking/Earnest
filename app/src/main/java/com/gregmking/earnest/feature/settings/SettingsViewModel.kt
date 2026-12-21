@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.core.design.ThemeMode
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.downloads.DownloadRepository
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.settings.SettingsSnapshot
 import com.gregmking.earnest.transcription.EpisodeAudio
@@ -39,15 +38,11 @@ class SettingsViewModel @Inject constructor(
      */
     val state: StateFlow<SettingsSnapshot?> = settings.snapshot
 
-    val listening = settings.listening
-
     fun setThemeMode(mode: ThemeMode) { viewModelScope.launch { settings.setThemeMode(mode) } }
     fun setSkipBackSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipBackSeconds(seconds) } }
     fun setSkipForwardSeconds(seconds: Int) { viewModelScope.launch { settings.setSkipForwardSeconds(seconds) } }
     fun setKeepPlaying(on: Boolean) { viewModelScope.launch { settings.setKeepPlaying(on) } }
-    fun setPlayedNearEnd(on: Boolean) { viewModelScope.launch { settings.setPlayedNearEnd(on) } }
-    fun setMatchCoverBrightness(on: Boolean) { viewModelScope.launch { settings.setMatchCoverBrightness(on) } }
-    fun setAskBeforeLinks(on: Boolean) { viewModelScope.launch { settings.setAskBeforeLinks(on) } }
+    fun setSkipAdButton(on: Boolean) { viewModelScope.launch { settings.setSkipAdButton(on) } }
     fun setAutoDownload(on: Boolean) { viewModelScope.launch { settings.setAutoDownload(on) } }
     fun setDownloadOnWifiOnly(on: Boolean) { viewModelScope.launch { settings.setDownloadOnWifiOnly(on) } }
     fun setRemovePlayedDownloads(on: Boolean) { viewModelScope.launch { settings.setRemovePlayedDownloads(on) } }
@@ -58,8 +53,6 @@ class SettingsViewModel @Inject constructor(
     val speechModelsSize: StateFlow<Long> = models.installed
         .map { installed -> withContext(Dispatchers.IO) { installed.sumOf(models::sizeOnDisk) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
-    fun setAds(mode: AdsMode) { viewModelScope.launch { settings.setAds(mode) } }
-    fun setSpeechModel(model: SpeechModel) { viewModelScope.launch { settings.setSpeechModel(model) } }
     fun removeSpeechModels() { viewModelScope.launch(Dispatchers.IO) { SpeechModel.entries.forEach(models::delete) } }
 
     /** Goes up to measure again when nothing the database tracks has changed (clearing transcript copies alone). */

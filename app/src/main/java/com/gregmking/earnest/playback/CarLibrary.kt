@@ -22,9 +22,9 @@ import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /**
- * What Android Auto browses: New, In progress and Shows, each show leading to its episodes. An
- * episode keeps its usual id, so tapping one plays it as the app does: from where you left it,
- * with New after it.
+ * What Android Auto browses: New, In progress, Shows and Downloads, each show leading to its
+ * episodes. An episode keeps its usual id, so tapping one plays it as the app does: from where
+ * you left it, with New after it.
  */
 @OptIn(UnstableApi::class)
 class CarLibrary @Inject constructor(
@@ -38,12 +38,13 @@ class CarLibrary @Inject constructor(
     }
 
     private suspend fun all(parentId: String): List<MediaItem> = when (parentId) {
-        ROOT -> listOf(tab(TAB_NEW), tab(TAB_PROGRESS), tab(TAB_SHOWS))
+        ROOT -> listOf(tab(TAB_NEW), tab(TAB_PROGRESS), tab(TAB_SHOWS), tab(TAB_DOWNLOADS))
         TAB_NEW -> repository.newQueue().map(::episode)
         TAB_PROGRESS -> repository.history().first().filter { it.episode.positionMs > 0 && !it.episode.played }.take(MOST).map(::episode)
         TAB_SHOWS -> repository.followedShows().first().sortedByDescending { it.latestAt ?: 0 }.map {
             folder("$SHOW${it.show.id}", it.show.title, it.show.author, CarArtProvider.show(context, it.show.id).takeIf { _ -> it.show.imageUrl != null })
         }
+        TAB_DOWNLOADS -> repository.downloadedEpisodes().first().take(MOST).map(::episode)
         else -> showId(parentId)?.let { id ->
             repository.show(id).first()?.let { show ->
                 repository.episodesNow(repository.archive(show).take(MOST).map { it.id }).map(::episode)
@@ -54,7 +55,7 @@ class CarLibrary @Inject constructor(
     /** The folder or episode behind an id. */
     suspend fun item(mediaId: String): MediaItem? = when (mediaId) {
         ROOT -> folder(ROOT, context.getString(R.string.app_name))
-        TAB_NEW, TAB_PROGRESS, TAB_SHOWS -> tab(mediaId)
+        TAB_NEW, TAB_PROGRESS, TAB_SHOWS, TAB_DOWNLOADS -> tab(mediaId)
         else -> showId(mediaId)?.let { id ->
             repository.show(id).first()?.let { folder(mediaId, it.title, it.author, CarArtProvider.show(context, id).takeIf { _ -> it.imageUrl != null }) }
         } ?: mediaId.toLongOrNull()?.let { repository.episodesNow(listOf(it)).firstOrNull()?.let(::episode) }
@@ -116,6 +117,7 @@ class CarLibrary @Inject constructor(
     private fun tab(id: String): MediaItem = when (id) {
         TAB_NEW -> folder(id, context.getString(R.string.tab_new), art = icon(R.drawable.ic_inbox))
         TAB_PROGRESS -> folder(id, context.getString(R.string.tab_in_progress), art = icon(R.drawable.ic_history))
+        TAB_DOWNLOADS -> folder(id, context.getString(R.string.downloads), art = icon(R.drawable.ic_download))
         else -> folder(id, context.getString(R.string.tab_shows), art = icon(R.drawable.ic_podcasts), grid = true)
     }
 
@@ -147,6 +149,7 @@ class CarLibrary @Inject constructor(
         const val TAB_NEW = "tab:new"
         const val TAB_PROGRESS = "tab:progress"
         const val TAB_SHOWS = "tab:shows"
+        const val TAB_DOWNLOADS = "tab:downloads"
         private const val SHOW = "show:"
 
         /** The most episodes in one list: plenty while driving, and small enough to send. */

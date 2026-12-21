@@ -33,6 +33,7 @@ object Args {
     const val VIDEO_MODE = "video_mode"
     const val HAS_VIDEO = "has_video"
     const val IS_VIDEO = "is_video"
+    const val REMOTE_URL = "remote_url"
 
     fun playEpisode(episodeId: Long, startMs: Long?) = Bundle().apply {
         putLong(EPISODE_ID, episodeId)
@@ -79,6 +80,7 @@ fun EpisodeWithShow.toMediaItem(video: Boolean = false): MediaItem {
                         putLong(Args.SHOW_ID, episode.showId)
                         putBoolean(Args.HAS_VIDEO, videoUrl != null)
                         putBoolean(Args.IS_VIDEO, playVideo)
+                        putString(Args.REMOTE_URL, if (playVideo) videoUrl else episode.audioUrl)
                     },
                 )
                 .build(),

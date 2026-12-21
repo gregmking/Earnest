@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.Player
 import com.gregmking.earnest.R
 import com.gregmking.earnest.core.haptics.rememberHaptics
 import com.gregmking.earnest.core.motion.Motion
@@ -42,29 +44,60 @@ import com.gregmking.earnest.core.ui.AppIcons
 import kotlin.math.roundToInt
 
 /**
- * The phone's media volume, the same one the volume keys change, and it follows them while
- * shown. A light tick per volume step while dragging, like the seek bar.
+ * Media volume: controls the active Cast device while casting remotely, or the phone's media
+ * stream locally, following hardware volume keys while shown. A light tick per step while dragging.
  */
 @Composable
-fun VolumeSlider(modifier: Modifier = Modifier) {
+fun VolumeSlider(modifier: Modifier = Modifier, player: Player? = null) {
     val context = LocalContext.current
     val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
-    val min = remember(audio) { audio.getStreamMinVolume(AudioManager.STREAM_MUSIC) }
-    val max = remember(audio) { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
-    var volume by remember(audio) { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
-    DisposableEffect(context, audio) {
+    val localMin = remember(audio) { audio.getStreamMinVolume(AudioManager.STREAM_MUSIC) }
+    val localMax = remember(audio) { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+    var localVolume by remember(audio) { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
+    var deviceInfo by remember(player) { mutableStateOf(player?.deviceInfo ?: DeviceInfo.UNKNOWN) }
+    var remoteVolume by remember(player) { mutableIntStateOf(player?.deviceVolume ?: 0) }
+    var remoteMuted by remember(player) { mutableStateOf(player?.isDeviceMuted == true) }
+
+    DisposableEffect(context, audio, player) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                localVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             }
         }
         ContextCompat.registerReceiver(context, receiver, IntentFilter(VOLUME_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
+        val playerListener = object : Player.Listener {
+            override fun onDeviceInfoChanged(info: DeviceInfo) {
+                deviceInfo = info
+                player?.let {
+                    remoteVolume = it.deviceVolume
+                    remoteMuted = it.isDeviceMuted
+                }
+            }
+            override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
+                remoteVolume = volume
+                remoteMuted = muted
+            }
+        }
+        player?.addListener(playerListener)
+        if (player != null) {
+            deviceInfo = player.deviceInfo
+            remoteVolume = player.deviceVolume
+            remoteMuted = player.isDeviceMuted
+        }
+        onDispose {
+            context.unregisterReceiver(receiver)
+            player?.removeListener(playerListener)
+        }
     }
+
+    val isRemote = player != null && deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE && deviceInfo.maxVolume > deviceInfo.minVolume
+    val min = if (isRemote) deviceInfo.minVolume else localMin
+    val max = if (isRemote) deviceInfo.maxVolume else localMax
+    val volume = if (isRemote) (if (remoteMuted) min else remoteVolume.coerceIn(min, max)) else localVolume
     if (max <= min) return
 
     val haptics = rememberHaptics()
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var dragging by remember(isRemote) { mutableStateOf<Float?>(null) }
     // Critically damped so pressing hardware Volume Down to mute never bounces off zero.
     val animatedVolume by animateFloatAsState(volume.toFloat(), Motion.fade(), label = "volume")
     val volumeIcon = when {
@@ -100,8 +133,14 @@ fun VolumeSlider(modifier: Modifier = Modifier) {
                 val step = value.roundToInt()
                 if (step != volume) {
                     haptics.scrubTick()
-                    volume = step
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                    if (isRemote) {
+                        remoteVolume = step
+                        remoteMuted = step <= min
+                        player.setDeviceVolume(step, 0)
+                    } else {
+                        localVolume = step
+                        audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                    }
                 }
             },
             onValueChangeFinished = { dragging = null; haptics.release() },

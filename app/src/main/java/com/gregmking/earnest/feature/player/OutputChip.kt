@@ -12,7 +12,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.annotation.OptIn
 import androidx.annotation.StringRes
+import androidx.media3.cast.Cast
+import androidx.media3.common.DeviceInfo
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,22 +58,31 @@ import kotlin.math.roundToInt
  * It takes at most half the width it's offered, so a long device name is cut short rather than
  * crowding out what sits beside it (the volume slider); the switcher shows the whole name.
  */
+@OptIn(UnstableApi::class)
 @Composable
-fun OutputChip(modifier: Modifier = Modifier) {
+fun OutputChip(player: Player? = null, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var output by remember { mutableStateOf(currentOutput(context)) }
-    DisposableEffect(context) {
+    var output by remember { mutableStateOf(currentOutput(context, player)) }
+    DisposableEffect(context, player) {
         val audio = context.getSystemService(AudioManager::class.java)
         val callback = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) { output = currentOutput(context) }
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) { output = currentOutput(context) }
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) { output = currentOutput(context, player) }
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) { output = currentOutput(context, player) }
         }
         audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
-        onDispose { audio.unregisterAudioDeviceCallback(callback) }
+        val playerListener = object : Player.Listener {
+            override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) { output = currentOutput(context, player) }
+        }
+        player?.addListener(playerListener)
+        output = currentOutput(context, player)
+        onDispose {
+            audio.unregisterAudioDeviceCallback(callback)
+            player?.removeListener(playerListener)
+        }
     }
     // The switcher is a system dialog; pick up its choice when we come back.
-    LifecycleResumeEffect(Unit) {
-        output = currentOutput(context)
+    LifecycleResumeEffect(player) {
+        output = currentOutput(context, player)
         onPauseOrDispose { }
     }
     val c = MaterialTheme.colorScheme
@@ -86,9 +100,9 @@ fun OutputChip(modifier: Modifier = Modifier) {
             }
         },
         shape = RoundedCornerShape(corner),
-        // Filled tonal, like the skip buttons beside it.
-        color = c.secondaryContainer,
-        contentColor = c.onSecondaryContainer,
+        // Filled tonal normally; accented primaryContainer while actively casting.
+        color = if (output.casting) c.primaryContainer else c.secondaryContainer,
+        contentColor = if (output.casting) c.onPrimaryContainer else c.onSecondaryContainer,
         interactionSource = source,
         modifier = modifier
             .layout { measurable, constraints ->
@@ -104,7 +118,12 @@ fun OutputChip(modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(painterResource(if (output.headphones) AppIcons.Headphones else AppIcons.MobileSpeaker), contentDescription = null, modifier = Modifier.size(20.dp))
+            val icon = when {
+                output.casting -> AppIcons.CastConnected
+                output.headphones -> AppIcons.Headphones
+                else -> AppIcons.MobileSpeaker
+            }
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp))
             Text(output.productName ?: stringResource(output.fallback), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -113,9 +132,16 @@ fun OutputChip(modifier: Modifier = Modifier) {
 private const val MAX_SHARE = 0.5f
 
 /** A device's own name, or [fallback] for one without. */
-private data class Output(val productName: String?, @param:StringRes val fallback: Int, val headphones: Boolean)
+private data class Output(val productName: String?, @param:StringRes val fallback: Int, val headphones: Boolean, val casting: Boolean = false)
 
-private fun currentOutput(context: Context): Output {
+@OptIn(UnstableApi::class)
+private fun currentOutput(context: Context, player: Player?): Output {
+    if (player?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+        val castName = runCatching {
+            Cast.getSingletonInstance(context).currentCastSession?.castDevice?.friendlyName
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        return Output(castName, R.string.output_casting, headphones = false, casting = true)
+    }
     val audio = context.getSystemService(AudioManager::class.java)
     val music = PlatformAudioAttributes.Builder().setUsage(PlatformAudioAttributes.USAGE_MEDIA).build()
     val device = audio.getAudioDevicesForAttributes(music).firstOrNull() ?: return Output(null, R.string.output_this_phone, false)

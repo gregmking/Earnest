@@ -71,11 +71,6 @@ class PodcastRepository @Inject constructor(
         changed
     }
 
-    suspend fun setSpeed(id: Long, speed: Float?) = shows.setSpeed(id, speed)
-
-    suspend fun setSkip(id: Long, intro: Boolean, seconds: Int) =
-        if (intro) shows.setIntro(id, seconds) else shows.setOutro(id, seconds)
-
     fun show(id: Long): Flow<ShowEntity?> = shows.show(id)
     fun episodes(showId: Long): Flow<List<EpisodeEntity>> = episodes.forShow(showId)
 

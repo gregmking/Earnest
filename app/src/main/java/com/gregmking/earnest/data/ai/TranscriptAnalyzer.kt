@@ -3,7 +3,6 @@ package com.gregmking.earnest.data.ai
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdRepository
 import com.gregmking.earnest.data.db.TranscriptDao
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -32,7 +31,7 @@ class TranscriptAnalyzer @Inject constructor(
         if (transcript.adsChecked && transcript.chaptersChecked) return
         if (!active.add(episodeId)) return
         try {
-            if (settings.ads.first() != AdsMode.Off && !transcript.adsChecked) {
+            if (settings.skipAdButton.first() && !transcript.adsChecked) {
                 ads.checkWithModel(episodeId)
             }
             if (!transcript.chaptersChecked) {

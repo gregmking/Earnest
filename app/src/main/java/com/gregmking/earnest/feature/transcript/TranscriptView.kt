@@ -1,9 +1,22 @@
 package com.gregmking.earnest.feature.transcript
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.FilledTonalButton
 import android.os.SystemClock
@@ -11,7 +24,6 @@ import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.OutlinedTextField
 import com.gregmking.earnest.feature.episodes.shareIntent
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +118,8 @@ fun TranscriptView(
     /** Ad breaks: their lines are marked, so you can see what Skip ad would skip. */
     ads: List<AdBreak> = emptyList(),
     episode: com.gregmking.earnest.data.db.EpisodeWithShow? = null,
+    searchOpen: Boolean = false,
+    onCloseSearch: () -> Unit = {},
 ) {
     when (state) {
         TranscriptState.Loading -> Centered(modifier) { Message(loading = true) }
@@ -123,7 +137,17 @@ fun TranscriptView(
             state.running?.let { Progress(it, onStop, Modifier.padding(top = clearTop + 4.dp, start = 24.dp, end = 24.dp)) }
             val context = LocalContext.current
             val focus = LocalFocusManager.current
-            var query by rememberSaveable(t.transcript.episodeId) { mutableStateOf("") }
+            val searchField = rememberTextFieldState()
+            val searchFocus = remember { FocusRequester() }
+            LaunchedEffect(t.transcript.episodeId) { searchField.clearText() }
+            LaunchedEffect(searchOpen) {
+                if (searchOpen) searchFocus.requestFocus()
+                else {
+                    searchField.clearText()
+                    focus.clearFocus()
+                }
+            }
+            val query = if (searchOpen) searchField.text.toString() else ""
             var quote by remember(t.transcript.episodeId) { mutableStateOf<TranscriptLineEntity?>(null) }
             val share: (TranscriptLineEntity) -> Unit = { quote = it }
             quote?.let { line ->
@@ -146,14 +170,51 @@ fun TranscriptView(
                     },
                 )
             }
-            OutlinedTextField(query, { query = it },
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = if (state.running == null) clearTop else 0.dp),
-                singleLine = true, label = { Text(stringResource(R.string.transcript_search)) },
-                trailingIcon = if (query.isEmpty()) null else ({
-                    IconButton({ query = ""; focus.clearFocus() }) {
-                        Icon(painterResource(AppIcons.Close), stringResource(R.string.clear))
+            AnimatedVisibility(
+                visible = searchOpen,
+                enter = expandVertically(Motion.surface()) + fadeIn(Motion.fade()),
+                exit = shrinkVertically(Motion.surface()) + fadeOut(Motion.fade()),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+                        .padding(top = if (state.running == null) clearTop else 0.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(painterResource(AppIcons.Search), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        val onSurface = MaterialTheme.colorScheme.onSurface
+                        BasicTextField(
+                            state = searchField,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                            decorator = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (searchField.text.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.transcript_search),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        IconButton(onClick = {
+                            if (searchField.text.isNotEmpty()) searchField.clearText() else onCloseSearch()
+                        }) {
+                            Icon(painterResource(AppIcons.Close), stringResource(R.string.clear))
+                        }
                     }
-                }))
+                }
+            }
             val lines = remember(query, t.lines) {
                 if (query.isBlank()) t.lines else t.lines.filter { it.text.contains(query.trim(), true) }
             }
@@ -297,12 +358,6 @@ private fun TimedLines(
                     val color = if (!lit || ad != null) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current
                     if (words.isNotEmpty()) line.startMs?.let { Text(clockTime(it), style = MaterialTheme.typography.labelMedium) }
                     Text(highlight(line.text, words, MaterialTheme.colorScheme.primary), style = lineStyle(), color = color)
-                    if (i == active || (active < 0 && i == 0)) {
-                        TextButton({ share(line) }) {
-                            Icon(painterResource(AppIcons.Share), null)
-                            Text(stringResource(R.string.share_quote), Modifier.padding(start = 8.dp))
-                        }
-                    }
                 }
             }
             item { Source(transcript, Modifier.padding(top = 24.dp)) }

@@ -4,6 +4,7 @@ import com.gregmking.earnest.data.downloads.DownloadTask
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import com.gregmking.earnest.data.ListeningStats
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.ads.AdRepository
@@ -13,9 +14,7 @@ import com.gregmking.earnest.data.db.EpisodeEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
-import com.gregmking.earnest.playback.AdSkips
 import com.gregmking.earnest.playback.PlayerConnection
-import com.gregmking.earnest.playback.SkippedAd
 import com.gregmking.earnest.playback.SleepTimer
 import com.gregmking.earnest.playback.addToUpNext
 import com.gregmking.earnest.playback.episodeId
@@ -23,12 +22,10 @@ import com.gregmking.earnest.playback.insertUpNext
 import com.gregmking.earnest.playback.playNext
 import com.gregmking.earnest.playback.removeUpNext
 import com.gregmking.earnest.playback.removePlayedFromQueue
-import com.gregmking.earnest.settings.AdsMode
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -48,8 +45,8 @@ class PlayerViewModel @Inject constructor(
     private val analyzer: TranscriptAnalyzer,
     private val settings: SettingsRepository,
     private val ads: AdRepository,
-    private val adSkips: AdSkips,
     private val downloads: DownloadRepository,
+    private val stats: ListeningStats,
 ) : ViewModel() {
     val player: StateFlow<Player?> = connection.player
 
@@ -58,14 +55,7 @@ class PlayerViewModel @Inject constructor(
     val enhanceDialogue: StateFlow<Boolean> = settings.enhanceDialogue.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val activeDownloads: StateFlow<Map<Long, DownloadTask>> get() = downloads.tasks
 
-    val matchCoverBrightness: StateFlow<Boolean> = settings.matchCoverBrightness.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val askBeforeLinks: StateFlow<Boolean> = settings.askBeforeLinks.stateIn(viewModelScope, SharingStarted.Eagerly, true)
-
-    val adsMode: StateFlow<AdsMode> = settings.ads.stateIn(viewModelScope, SharingStarted.Eagerly, AdsMode.Button)
-
-    /** Ads skipped on their own, for "Skipped a 1:12 ad" with Undo. */
-    val skippedAds: SharedFlow<SkippedAd> = adSkips.skipped
+    val skipAdButton: StateFlow<Boolean> = settings.skipAdButton.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /** An episode's ad breaks. */
     fun adBreaks(episodeId: Long?): Flow<List<AdBreak>> =
@@ -85,16 +75,9 @@ class PlayerViewModel @Inject constructor(
     fun skipAd(ad: AdBreak) {
         val current = player.value ?: return
         val skipped = ad.endMs - current.currentPosition
+        val epId = current.currentMediaItem?.episodeId
         current.seekTo(ad.endMs)
-        viewModelScope.launch { settings.recordAd(skipped) }
-    }
-
-    /** Plays the skipped ad after all, from its start, and lets it play. */
-    fun undoSkip(skip: SkippedAd) {
-        adSkips.allow(skip.episodeId, skip.ad)
-        val current = player.value?.takeIf { it.currentMediaItem?.episodeId == skip.episodeId } ?: return
-        current.seekTo(skip.ad.startMs)
-        viewModelScope.launch { settings.undoAd(skip.skippedMs) }
+        viewModelScope.launch { stats.recordAdSkip(epId, skipped) }
     }
 
     fun notAnAd(episodeId: Long, ad: AdBreak) { viewModelScope.launch { ads.notAnAd(episodeId, ad) } }

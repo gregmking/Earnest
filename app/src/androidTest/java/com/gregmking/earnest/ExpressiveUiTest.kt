@@ -34,7 +34,6 @@ import com.gregmking.earnest.data.network.LoginRequired
 import com.gregmking.earnest.data.network.ProtectionSpace
 import com.gregmking.earnest.data.transcript.StoredTranscript
 import com.gregmking.earnest.feature.search.FeedLoginDialog
-import com.gregmking.earnest.feature.show.ShowPreferences
 import com.gregmking.earnest.feature.transcript.TranscriptState
 import com.gregmking.earnest.feature.transcript.TranscriptView
 import org.junit.Assert.*
@@ -91,25 +90,6 @@ class ExpressiveUiTest {
         rule.enableAccessibilityChecks()
         rule.onNodeWithText("Mark episode played").assertIsDisplayed().performClick()
         rule.runOnIdle { assertTrue(tapped) }
-    }
-
-    @Test fun showPreferencesKeepIndependentValues() {
-        val show = ShowEntity(id = 1, feedUrl = "https://example.org", title = "Sample", author = null,
-            description = null, imageUrl = null, link = null, categories = "", followed = true, followedAt = 1L,
-            etag = null, lastModified = null, refreshedAt = 1L, speedOverride = 3f, introSeconds = 120)
-        rule.setContent {
-            var current by remember { mutableStateOf(show) }
-            EarnestTheme {
-                ShowPreferences(current, true, {}, { current = current.copy(autoDownload = it) },
-                    { current = current.copy(speedOverride = it) }, { _, _ -> }, {})
-            }
-        }
-        rule.onNodeWithText("3×").assertIsDisplayed()
-        rule.onNodeWithText("120 seconds").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Default (On)").performScrollTo().performClick()
-        rule.onNode(hasText("Off") and isSelectable()).performClick()
-        rule.onNodeWithText("3×").assertExists()
-        rule.onNodeWithText("Default (On)").assertDoesNotExist()
     }
 
     @Test fun downloadFailureRetryAndCancel() {
@@ -186,7 +166,7 @@ class ExpressiveUiTest {
         rule.setContent {
             EarnestTheme {
                 Surface(Modifier.fillMaxSize().systemBarsPadding()) {
-                    TranscriptView(state, { 0L }, {}, {}, {}, {})
+                    TranscriptView(state, { 0L }, {}, {}, {}, {}, searchOpen = true)
                 }
             }
         }
@@ -208,7 +188,7 @@ class ExpressiveUiTest {
         rule.setContent {
             EarnestTheme(ThemeMode.Dark) {
                 Surface(Modifier.fillMaxSize().systemBarsPadding()) {
-                    TranscriptView(state, { 0L }, {}, {}, {}, {})
+                    TranscriptView(state, { 0L }, {}, {}, {}, {}, searchOpen = true)
                 }
             }
         }
@@ -216,7 +196,7 @@ class ExpressiveUiTest {
         rule.onNodeWithText("Harbor lights").assertDoesNotExist()
         rule.onNodeWithContentDescription("Clear").performClick()
         rule.onNodeWithText("Harbor lights").assertIsDisplayed()
-        rule.onNodeWithText("Share quote").performClick()
+        rule.onNodeWithText("Harbor lights").performTouchInput { longClick() }
         rule.onNodeWithText("Copy quote").assertIsDisplayed()
     }
 }

@@ -10,15 +10,6 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShowDao {
-    @Query("UPDATE shows SET speedOverride = :speed WHERE id = :id")
-    suspend fun setSpeed(id: Long, speed: Float?)
-
-    @Query("UPDATE shows SET introSeconds = :seconds WHERE id = :id")
-    suspend fun setIntro(id: Long, seconds: Int)
-
-    @Query("UPDATE shows SET outroSeconds = :seconds WHERE id = :id")
-    suspend fun setOutro(id: Long, seconds: Int)
-
     /**
      * The shows you follow. New episodes are counted from [since], as the New tab lists them.
      * One pass over each show's episodes for all four numbers: this runs again on every change
@@ -99,6 +90,17 @@ interface ShowDao {
 }
 
 data class PlayedDownload(val id: Long, val playedAt: Long)
+
+data class BackupEpisodeRow(
+    val feedUrl: String,
+    val guid: String,
+    val played: Boolean,
+    val positionMs: Long,
+    val lastPlayedAt: Long?,
+    val savedAt: Long?,
+)
+
+data class QueueRefRow(val id: Long, val feedUrl: String, val guid: String)
 
 @Dao
 interface EpisodeDao {
@@ -298,6 +300,20 @@ interface EpisodeDao {
 
     @Query("UPDATE episodes SET lastPlayedAt = NULL WHERE lastPlayedAt IS NOT NULL")
     suspend fun clearHistory()
+
+    @Query(
+        """SELECT s.feedUrl AS feedUrl, e.guid AS guid, e.played AS played, e.positionMs AS positionMs,
+             e.lastPlayedAt AS lastPlayedAt, e.savedAt AS savedAt
+           FROM episodes e JOIN shows s ON s.id = e.showId
+           WHERE e.played = 1 OR e.positionMs > 0 OR e.lastPlayedAt IS NOT NULL OR e.savedAt IS NOT NULL""",
+    )
+    suspend fun episodesWithStateNow(): List<BackupEpisodeRow>
+
+    @Query("SELECT e.id AS id, s.feedUrl AS feedUrl, e.guid AS guid FROM episodes e JOIN shows s ON s.id = e.showId WHERE e.id IN (:ids)")
+    suspend fun queueRefs(ids: List<Long>): List<QueueRefRow>
+
+    @Query("SELECT * FROM episodes WHERE showId = :showId AND guid = :guid LIMIT 1")
+    suspend fun byShowAndGuid(showId: Long, guid: String): EpisodeEntity?
 }
 
 @Dao

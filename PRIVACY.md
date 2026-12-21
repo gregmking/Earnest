@@ -14,11 +14,11 @@ Everything Earnest keeps is stored in its own private app storage on your phone:
 - episodes you've saved, and audio you've downloaded to listen offline
 - transcripts you've loaded or generated on your phone, along with optional cached episode audio and downloaded speech models
 - up to five recent search terms, which you can clear in Search
-- listening time by show and estimates of time saved by trimming silence and skipping ads
+- listening sessions, time saved by trimming silence and skipping ads, and your yearly recap
 - private feed credentials, encrypted using Android Keystore and excluded from backups
 - your settings
 
-Only your settings (such as the theme) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Uninstalling Earnest, or clearing its storage in Android's settings, deletes everything else.
+Your settings and your library database (followed shows, playback progress, saved episodes and listening stats) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Private feed credentials, downloaded audio, artwork cache and speech models always stay on this phone and are excluded from backups. You can also export or restore a single JSON backup file at any time in Settings.
 
 ## What leaves your phone
 
@@ -34,7 +34,9 @@ Earnest doesn't send the list of shows you follow, what you listen to, or anythi
 
 **Sharing and exporting.** Episode links, show links and OPML files can contain private access tokens provided by publishers. Check links and recipients before sharing. Shares can also include a playback time or transcript quotation if you choose. Saved Basic authentication credentials are excluded from OPML.
 
-**Android Auto**, if you use it, reads your shows, episodes and their artwork from Earnest to show them on your car's screen. That stays between the two apps on your phone as far as Earnest is concerned; Android Auto is Google's, under Google's privacy policy.
+**Google Cast**, if you cast an episode, sends the episode's stream URL and title to the Cast device you choose on your local network through Google Play Services so that device can play it directly.
+
+**Android Auto**, if you use it, reads your shows, episodes, downloads and their artwork from Earnest to show them on your car's screen. That stays between the two apps on your phone as far as Earnest is concerned; Android Auto is Google's, under Google's privacy policy.
 
 **Send feedback** in Settings opens a new issue on GitHub in your browser, with Earnest's version, your Android version and your phone's model filled in. Nothing is sent unless you post it, and you can edit or remove those details first.
 
