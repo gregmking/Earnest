@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.RefreshSummary
+import com.gregmking.earnest.data.backup.LibrarySnapshot
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.settings.SettingsRepository
 import dagger.assisted.Assisted
@@ -27,6 +28,7 @@ class RefreshWorker @AssistedInject constructor(
     private val settings: SettingsRepository,
     private val downloads: DownloadRepository,
     private val notifier: EpisodeNotifier,
+    private val library: LibrarySnapshot,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -36,6 +38,8 @@ class RefreshWorker @AssistedInject constructor(
                 notifier.notifyNewEpisodes(it.newEpisodeIds)
             }
         }
+        // What's been played since the app was last on screen, for Android's backup.
+        library.trySave()
         // Some feeds failing is normal (a host is down). All of them failing is more likely the
         // connection, so try again later.
         return if (summary.allFailed && runAttemptCount < 3) Result.retry() else Result.success()

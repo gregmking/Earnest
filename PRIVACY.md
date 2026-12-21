@@ -18,7 +18,7 @@ Everything Earnest keeps is stored in its own private app storage on your phone:
 - private feed credentials, encrypted using Android Keystore and excluded from backups
 - your settings
 
-Your settings and your library database (followed shows, playback progress, saved episodes and listening stats) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Private feed credentials, downloaded audio, artwork cache and speech models always stay on this phone and are excluded from backups. You can also export or restore a single JSON backup file at any time in Settings.
+Your settings and your library (the shows you follow or have played, playback progress, saved episodes and listening stats) are included in Android's own backup of your phone, if you have it turned on, and in a transfer to a new phone. Android handles that backup, and the developer can't see it. Private feed credentials, downloaded audio, artwork cache and speech models always stay on this phone and are excluded from backups. You can also export or restore a single JSON backup file at any time in Settings.
 
 ## What leaves your phone
 

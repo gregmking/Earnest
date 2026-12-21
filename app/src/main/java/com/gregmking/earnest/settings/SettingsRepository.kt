@@ -168,6 +168,16 @@ class SettingsRepository @Inject constructor(
     private fun Preferences.skipAdButton(): Boolean =
         this[SKIP_AD_BUTTON] ?: (this[ADS] != "Off")
 
+    /**
+     * When History was last cleared: it lists only what's played after. The episodes keep their own
+     * times, which Remove played downloads goes by. 0 if never cleared.
+     */
+    val historyClearedAt: Flow<Long> = store.data.map { it[HISTORY_CLEARED] ?: 0L }.distinctUntilChanged()
+
+    suspend fun setHistoryClearedAt(at: Long) {
+        store.edit { it[HISTORY_CLEARED] = at }
+    }
+
     /** The episodes in the player, in order, to put back when the app starts. */
     val queue: Flow<List<Long>> = store.data
         .map { prefs -> prefs[QUEUE].orEmpty().split(',').mapNotNull { it.toLongOrNull() } }
@@ -190,6 +200,15 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setLastEpisodeId(id: Long?) {
         store.edit { if (id == null) it.remove(LAST_EPISODE) else it[LAST_EPISODE] = id }
+    }
+
+    /** Empties the player's saved queue, whose episode ids mean nothing in a library that's made anew. */
+    suspend fun forgetQueue() {
+        store.edit {
+            it.remove(QUEUE)
+            it.remove(QUEUE_PICKED)
+            it.remove(LAST_EPISODE)
+        }
     }
 
     /** User settings for a backup file (excluding transient queue/last-checked state). */
@@ -253,6 +272,7 @@ class SettingsRepository @Inject constructor(
         private val REMOVE_PLAYED_DOWNLOADS = booleanPreferencesKey("remove_played_downloads")
         private val KEEP_PLAYING = booleanPreferencesKey("keep_playing")
         private val LAST_CHECKED = longPreferencesKey("last_checked")
+        private val HISTORY_CLEARED = longPreferencesKey("history_cleared")
         private val QUEUE = stringPreferencesKey("queue")
         private val QUEUE_PICKED = stringPreferencesKey("queue_picked")
         private val LAST_EPISODE = longPreferencesKey("last_episode")

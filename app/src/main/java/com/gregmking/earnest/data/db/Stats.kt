@@ -52,9 +52,16 @@ interface StatsDao {
     @Query("SELECT * FROM listening_sessions ORDER BY playedAt ASC, id ASC")
     suspend fun allNow(): List<ListenSessionEntity>
 
-    /** Emits whenever a listening stretch is added, so stats and recaps stay live. */
-    @Query("SELECT COUNT(*) FROM listening_sessions")
-    fun observeCount(): Flow<Int>
+    /** Adds to a stretch that's still going. Returns how many rows it found: 0 if it's gone. */
+    @Query(
+        """UPDATE listening_sessions SET msPlayed = msPlayed + :msPlayed, trimmedMs = trimmedMs + :trimmedMs,
+             adsSkippedMs = adsSkippedMs + :adsSkippedMs WHERE id = :id""",
+    )
+    suspend fun extend(id: Long, msPlayed: Long, trimmedMs: Long, adsSkippedMs: Long): Int
+
+    /** A number that goes up whenever a stretch is added or goes on, so stats and recaps stay live. */
+    @Query("SELECT COUNT(*) + COALESCE(SUM(msPlayed + trimmedMs + adsSkippedMs), 0) FROM listening_sessions")
+    fun observeRecorded(): Flow<Long>
 
     /** When the first real listening stretch occurred, or null with none. */
     @Query("SELECT MIN(playedAt) FROM listening_sessions WHERE msPlayed > 0")

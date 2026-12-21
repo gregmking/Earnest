@@ -32,6 +32,9 @@ interface ShowDao {
     @Query("SELECT * FROM shows WHERE followed = 1")
     suspend fun followedNow(): List<ShowEntity>
 
+    @Query("SELECT COUNT(*) FROM shows")
+    suspend fun count(): Int
+
     @Query("SELECT * FROM shows WHERE id = :id")
     fun show(id: Long): Flow<ShowEntity?>
 
@@ -66,6 +69,9 @@ interface ShowDao {
         """,
     )
     suspend fun setFollowed(id: Long, followed: Boolean, now: Long)
+
+    @Query("UPDATE shows SET followedAt = :followedAt WHERE id = :id")
+    suspend fun setFollowedAt(id: Long, followedAt: Long)
 
     @Query("UPDATE shows SET notifyNew = :notify WHERE id = :id")
     suspend fun setNotifyNew(id: Long, notify: Boolean)
@@ -205,15 +211,18 @@ interface EpisodeDao {
     )
     fun newEpisodes(since: Long): Flow<List<EpisodeWithShow>>
 
-    /** History: everything you've listened to or marked played, most recent first, until cleared. */
+    /**
+     * History: everything you've started or played, most recent first, since it was last cleared
+     * ([clearedAt]). An episode put back to unplayed, with no place kept, isn't part of it.
+     */
     @Query(
         """
         SELECT e.*, s.title AS showTitle, s.imageUrl AS showImageUrl FROM episodes e JOIN shows s ON s.id = e.showId
-        WHERE e.lastPlayedAt IS NOT NULL
+        WHERE e.lastPlayedAt > :clearedAt AND (e.played = 1 OR e.positionMs > 0)
         ORDER BY e.lastPlayedAt DESC, e.publishedAt DESC
         """,
     )
-    fun history(): Flow<List<EpisodeWithShow>>
+    fun history(clearedAt: Long): Flow<List<EpisodeWithShow>>
 
     /** Episodes of followed shows whose titles contain [query], for search's "In your shows". */
     @Query(
@@ -298,8 +307,9 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET played = 1, positionMs = 0 WHERE id IN (:ids)")
     suspend fun markPlayed(ids: List<Long>)
 
-    @Query("UPDATE episodes SET lastPlayedAt = NULL WHERE lastPlayedAt IS NOT NULL")
-    suspend fun clearHistory()
+    /** Forgets when episodes were played up to [clearedAt], so a backup's own times take their place. */
+    @Query("UPDATE episodes SET lastPlayedAt = NULL WHERE lastPlayedAt <= :clearedAt")
+    suspend fun forgetPlayedUntil(clearedAt: Long)
 
     @Query(
         """SELECT s.feedUrl AS feedUrl, e.guid AS guid, e.played AS played, e.positionMs AS positionMs,

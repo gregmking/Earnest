@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Backs up and transfers your settings (datastore/settings.preferences_pb) and your library
-  database (followed shows, played states, playback positions, saved episodes and listening stats).
+  Your settings (datastore/settings.preferences_pb) and your library (followed shows, played states,
+  playback positions, saved episodes and listening stats).
+
+  Cloud backups take the library as one small file (backup/library.json.gz, kept up to date by
+  LibrarySnapshot). They stop above 25 MB, which the database can pass with a lot of show notes.
+  A transfer to a new phone has no such limit, so it moves the database itself, along with the
+  file that holds its latest changes.
+
   Private feed credentials (private_feeds), downloaded audio, artwork cache and speech models stay
   on this phone.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="datastore/settings.preferences_pb" />
-        <include domain="database" path="earnest.db" />
+        <include domain="file" path="backup/library.json.gz" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="datastore/settings.preferences_pb" />
         <include domain="database" path="earnest.db" />
+        <include domain="database" path="earnest.db-wal" />
     </device-transfer>
 </data-extraction-rules>

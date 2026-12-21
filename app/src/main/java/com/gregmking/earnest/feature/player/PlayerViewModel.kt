@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import com.gregmking.earnest.data.ListeningStats
+import com.gregmking.earnest.data.listeningTime
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.ads.AdRepository
@@ -74,7 +75,7 @@ class PlayerViewModel @Inject constructor(
     /** Skips the ad playing now to its end. */
     fun skipAd(ad: AdBreak) {
         val current = player.value ?: return
-        val skipped = ad.endMs - current.currentPosition
+        val skipped = listeningTime(ad.endMs - current.currentPosition, current.playbackParameters.speed)
         val epId = current.currentMediaItem?.episodeId
         current.seekTo(ad.endMs)
         viewModelScope.launch { stats.recordAdSkip(epId, skipped) }

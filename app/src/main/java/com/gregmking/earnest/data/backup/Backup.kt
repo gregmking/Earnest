@@ -6,6 +6,7 @@ import android.util.JsonReader
 import android.util.JsonToken
 import android.util.JsonWriter
 import androidx.room.withTransaction
+import com.gregmking.earnest.data.ListeningStats
 import com.gregmking.earnest.data.PodcastRepository
 import com.gregmking.earnest.data.db.EarnestDatabase
 import com.gregmking.earnest.data.db.ListenSessionEntity
@@ -31,6 +32,8 @@ data class BackupShow(
     val followedAt: Long?,
     val notifyNew: Boolean,
     val autoDownload: Boolean?,
+    /** False for a show that's here only for what you've played or saved from it. */
+    val followed: Boolean = true,
 )
 
 data class BackupEpisodeState(
@@ -66,8 +69,8 @@ data class BackupContents(
 )
 
 /**
- * Single-file JSON backup of Earnest: followed shows, per-show flags, episode playback progress,
- * played/saved states, Up Next queue, listening history for stats/recaps, and settings.
+ * Single-file JSON backup of Earnest: followed shows, others you've played or saved from, per-show
+ * flags, episode playback progress, played/saved states, Up Next queue, listening history for stats/recaps, and settings.
  * Private feed Basic auth credentials are never exported.
  */
 object BackupFile {
@@ -91,17 +94,20 @@ object BackupFile {
                 }
             }
             w.endObject()
-            w.name("shows").beginArray()
-            for (s in b.shows) {
-                w.beginObject()
-                w.name("feedUrl").value(s.feedUrl)
-                w.name("title").value(s.title)
-                s.followedAt?.let { w.name("followedAt").value(it) }
-                w.name("notifyNew").value(s.notifyNew)
-                s.autoDownload?.let { w.name("autoDownload").value(it) }
-                w.endObject()
+            // Listed apart, so a version of Earnest from before they were kept doesn't follow them.
+            for ((name, shows) in listOf("shows" to b.shows.filter { it.followed }, "otherShows" to b.shows.filterNot { it.followed })) {
+                w.name(name).beginArray()
+                for (s in shows) {
+                    w.beginObject()
+                    w.name("feedUrl").value(s.feedUrl)
+                    w.name("title").value(s.title)
+                    s.followedAt?.let { w.name("followedAt").value(it) }
+                    w.name("notifyNew").value(s.notifyNew)
+                    s.autoDownload?.let { w.name("autoDownload").value(it) }
+                    w.endObject()
+                }
+                w.endArray()
             }
-            w.endArray()
             w.name("episodes").beginArray()
             for (e in b.episodes) {
                 w.beginObject()
@@ -161,6 +167,7 @@ object BackupFile {
                 "createdAt" -> createdAt = r.nextLong()
                 "settings" -> settings = readSettings(r)
                 "shows" -> r.array { readShow(r)?.let(shows::add) }
+                "otherShows" -> r.array { readShow(r)?.let { shows.add(it.copy(followed = false)) } }
                 "episodes" -> r.array { readEpisode(r)?.let(episodes::add) }
                 "queue" -> r.array { readQueueRef(r)?.let(queue::add) }
                 "lastEpisode" -> lastEpisode = if (r.peek() == JsonToken.NULL) { r.nextNull(); null } else readQueueRef(r)
@@ -286,11 +293,16 @@ object BackupFile {
 
 data class RestoreResult(
     val shows: Int,
-    val failedShows: Int,
+    /** Addresses of the shows whose feeds couldn't be read. */
+    val failedFeeds: Set<String>,
     val episodes: Int,
     val listens: Int,
     val settings: Boolean,
-)
+    /** Episodes in the backup that no feed read had any more. */
+    val missingEpisodes: Int = 0,
+) {
+    val failedShows: Int get() = failedFeeds.size
+}
 
 @Singleton
 class Backup @Inject constructor(
@@ -298,6 +310,7 @@ class Backup @Inject constructor(
     private val db: EarnestDatabase,
     private val podcasts: PodcastRepository,
     private val settings: SettingsRepository,
+    private val stats: ListeningStats,
 ) {
     suspend fun export(uri: Uri): BackupContents? = withContext(Dispatchers.IO) {
         val contents = collect()
@@ -307,20 +320,26 @@ class Backup @Inject constructor(
         }.getOrNull()
     }
 
-    internal suspend fun collect(): BackupContents {
+    internal suspend fun collect(): BackupContents = stats.withFinishedRows { read() }
+
+    private suspend fun read(): BackupContents {
+        val historyClearedAt = settings.historyClearedAt.first()
         val queueIds = settings.queue.first()
         val lastId = settings.lastEpisodeId.first()
         val allIds = (queueIds + listOfNotNull(lastId)).distinct()
         val (shows, episodes, refMap, listens) = db.withTransaction {
-            val shows = db.shows().followedNow().sortedBy { it.title.lowercase() }.map {
-                BackupShow(it.feedUrl, it.title, it.followedAt, it.notifyNew, it.autoDownload)
-            }
-            val episodes = db.episodes().episodesWithStateNow().map {
-                BackupEpisodeState(it.feedUrl, it.guid, it.played, it.positionMs, it.lastPlayedAt, it.savedAt)
-            }
+            // Times that were cleared from History stay out of the file.
+            val episodes = db.episodes().episodesWithStateNow().map { e ->
+                BackupEpisodeState(e.feedUrl, e.guid, e.played, e.positionMs, e.lastPlayedAt?.takeIf { it > historyClearedAt }, e.savedAt)
+            }.filter { it.played || it.positionMs > 0L || it.lastPlayedAt != null || it.savedAt != null }
             val refs = if (allIds.isEmpty()) emptyMap() else allIds.chunked(900)
                 .flatMap { db.episodes().queueRefs(it) }
                 .associate { it.id to BackupQueueRef(it.feedUrl, it.guid) }
+            val followed = db.shows().followedNow()
+            val others = (episodes.map { it.feedUrl } + refs.values.map { it.feedUrl }).toSet() - followed.mapTo(HashSet()) { it.feedUrl }
+            val shows = (followed + others.mapNotNull { db.shows().byFeedUrl(it) }).sortedBy { it.title.lowercase() }.map {
+                BackupShow(it.feedUrl, it.title, it.followedAt, it.notifyNew, it.autoDownload, it.followed)
+            }
             val listens = db.stats().allNow().map {
                 BackupListen(it.playedAt, it.feedUrl, it.showTitle, it.episodeGuid, it.episodeTitle, it.msPlayed, it.trimmedMs, it.adsSkippedMs)
             }
@@ -347,27 +366,32 @@ class Backup @Inject constructor(
     suspend fun import(uri: Uri): RestoreResult? = withContext(Dispatchers.IO) {
         val contents = runCatching { context.contentResolver.openInputStream(uri)?.use(BackupFile::read) }.getOrNull()
             ?: return@withContext null
+        // A backup from before History was cleared brings back what it held then, and only that.
+        val clearedAt = settings.historyClearedAt.first()
+        if (contents.createdAt < clearedAt && contents.episodes.any { it.lastPlayedAt != null }) {
+            db.episodes().forgetPlayedUntil(clearedAt)
+            settings.setHistoryClearedAt(0L)
+        }
         restore(contents)
     }
 
     internal suspend fun restore(b: BackupContents): RestoreResult {
         val gate = Semaphore(4)
-        var followedCount = 0
-        var failedCount = 0
         val showResults = coroutineScope {
             b.shows.map { show ->
                 async {
                     gate.withPermit {
                         try {
                             val existing = db.shows().byFeedUrl(show.feedUrl)
-                            val id = if (existing != null) {
-                                if (!existing.followed) podcasts.follow(existing.id)
-                                existing.id
-                            } else {
-                                podcasts.follow(show.feedUrl)
+                            val id = existing?.id ?: podcasts.openShow(show.feedUrl)
+                            if (show.followed) {
+                                if (existing?.followed != true) {
+                                    podcasts.follow(id)
+                                    show.followedAt?.let { db.shows().setFollowedAt(id, it) }
+                                }
+                                podcasts.setNotifyNew(id, show.notifyNew)
+                                podcasts.setShowAutoDownload(id, show.autoDownload)
                             }
-                            podcasts.setNotifyNew(id, show.notifyNew)
-                            podcasts.setShowAutoDownload(id, show.autoDownload)
                             Result.success(id)
                         } catch (e: CancellationException) {
                             throw e
@@ -378,18 +402,23 @@ class Backup @Inject constructor(
                 }
             }.awaitAll()
         }
-        for (res in showResults) {
-            if (res.isSuccess) followedCount++ else failedCount++
-        }
+        val byResult = b.shows.zip(showResults)
+        val failedFeeds = byResult.filter { it.second.isFailure }.mapTo(HashSet()) { it.first.feedUrl }
 
-        val (restoredEpisodes, restoredListens, restoredQueue, restoredLast) = db.withTransaction {
+        val (restoredEpisodes, missing, restoredListens, restoredQueue, restoredLast) = db.withTransaction {
             val showByFeed = HashMap<String, Long>()
             for (s in db.shows().followedNow()) showByFeed[s.feedUrl] = s.id
 
             var epUpdates = 0
+            var epMissing = 0
             for (e in b.episodes) {
-                val showId = showByFeed[e.feedUrl] ?: db.shows().byFeedUrl(e.feedUrl)?.id ?: continue
-                val existing = db.episodes().byShowAndGuid(showId, e.guid) ?: continue
+                val showId = showByFeed[e.feedUrl] ?: db.shows().byFeedUrl(e.feedUrl)?.id
+                val existing = showId?.let { db.episodes().byShowAndGuid(it, e.guid) }
+                if (existing == null) {
+                    // A show that couldn't be read is counted as that, not episode by episode.
+                    if (e.feedUrl !in failedFeeds) epMissing++
+                    continue
+                }
                 val mergedPlayed = existing.played || e.played
                 val mergedPosition = if (mergedPlayed) 0L else maxOf(existing.positionMs, e.positionMs)
                 val mergedLastPlayed = listOfNotNull(existing.lastPlayedAt, e.lastPlayedAt).maxOrNull()
@@ -432,7 +461,7 @@ class Backup @Inject constructor(
             }
             val queueIds = b.queue.mapNotNull { resolveRef(it) }
             val lastId = b.lastEpisode?.let { resolveRef(it) }
-            RestoreParts(epUpdates, newListens.size, queueIds, lastId)
+            RestoreParts(epUpdates, epMissing, newListens.size, queueIds, lastId)
         }
 
         if (b.settings.isNotEmpty()) settings.restoreChoices(b.settings)
@@ -440,11 +469,12 @@ class Backup @Inject constructor(
         if (restoredLast != null && settings.lastEpisodeId.first() == null) settings.setLastEpisodeId(restoredLast)
 
         return RestoreResult(
-            shows = followedCount,
-            failedShows = failedCount,
+            shows = byResult.count { it.first.followed && it.second.isSuccess },
+            failedFeeds = failedFeeds,
             episodes = restoredEpisodes,
             listens = restoredListens,
             settings = b.settings.isNotEmpty(),
+            missingEpisodes = missing,
         )
     }
 
@@ -458,6 +488,7 @@ class Backup @Inject constructor(
 
     private data class RestoreParts(
         val episodes: Int,
+        val missing: Int,
         val listens: Int,
         val queue: List<Long>,
         val last: Long?,

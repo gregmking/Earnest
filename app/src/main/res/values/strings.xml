@@ -227,6 +227,11 @@
     <string name="back_up_failed">Couldn\'t save the backup</string>
     <string name="restored">Restored <xliff:g id="what" example="12 shows · 48 episodes">%1$s</xliff:g></string>
     <string name="restored_settings_only">Settings restored. Everything else in that backup is already here.</string>
+    <string name="restored_settings">Settings restored</string>
+    <plurals name="restore_missing_episodes">
+        <item quantity="one"><xliff:g id="count" example="1">%1$s</xliff:g> episode is no longer in its show\'s feed</item>
+        <item quantity="other"><xliff:g id="count" example="3">%1$s</xliff:g> episodes are no longer in their shows\' feeds</item>
+    </plurals>
     <string name="restore_nothing_new">Everything in that backup is already here</string>
     <string name="restore_failed">Couldn\'t read that file. Pick a backup Earnest made.</string>
     <plurals name="backup_listens">
