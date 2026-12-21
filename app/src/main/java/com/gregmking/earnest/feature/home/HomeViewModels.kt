@@ -4,6 +4,7 @@ import com.gregmking.earnest.data.downloads.DownloadStatus
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gregmking.earnest.data.PodcastRepository
+import com.gregmking.earnest.data.RefreshSummary
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.data.db.ShowSummary
 import com.gregmking.earnest.data.downloads.DownloadRepository
@@ -39,9 +40,9 @@ abstract class RefreshingViewModel(
         viewModelScope.launch {
             refreshing.value = true
             try {
-                val summary = repository.refreshAll()
-                if (!summary.allFailed) settings.setLastChecked(System.currentTimeMillis())
-                if (summary.newEpisodeIds.isNotEmpty()) downloads.enqueueAutoDownloads(summary.newEpisodeIds)
+                val summary = downloads.autoDownloadAfter(RefreshSummary::newEpisodeIds) {
+                    repository.refreshAll().also { if (!it.allFailed) settings.setLastChecked(System.currentTimeMillis()) }
+                }
                 problem.value = when {
                     summary.allFailed -> RefreshProblem.Offline
                     summary.failed > 0 -> RefreshProblem.SomeFailed

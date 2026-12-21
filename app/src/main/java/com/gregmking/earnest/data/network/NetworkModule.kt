@@ -28,6 +28,7 @@ object NetworkModule {
     @Provides @Singleton
     fun okHttp(@ApplicationContext context: Context): OkHttpClient = OkHttpClient.Builder()
         .authenticator(FeedAuth(context))
+        .addInterceptor(HttpsFirst())
         .cache(Cache(context.cacheDir.resolve("http"), 50L * 1024 * 1024))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -35,6 +36,9 @@ object NetworkModule {
             chain.proceed(chain.request().newBuilder().header("User-Agent", UserAgent).build())
         }
         .build()
+
+    /** [client] for audio and other big files, which are kept elsewhere: a copy in the HTTP cache would be a second one. */
+    fun uncached(client: OkHttpClient): OkHttpClient = client.newBuilder().cache(null).build()
 
     /** Show artwork: fetched through the same client, kept on disk so the grid loads offline. */
     @Provides @Singleton

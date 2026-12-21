@@ -23,6 +23,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.gregmking.earnest.data.db.EpisodeDao
 import com.gregmking.earnest.data.db.ShowDao
+import com.gregmking.earnest.data.network.onMeteredNetwork
 import com.gregmking.earnest.di.ApplicationScope
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.EpisodeAudio
@@ -31,6 +32,8 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -153,6 +156,8 @@ class DownloadRepository @Inject constructor(
         hidden.edit().putStringSet("ids", next).apply()
     }
 
+    fun onMeteredNetwork() = context.onMeteredNetwork()
+
     suspend fun retry(id: Long) = enqueue(id, wifiOnly = settings.downloadOnWifiOnly.first())
 
     /** Queues an offline download for [episodeId]. Manual downloads work on any connection unless [wifiOnly] is set. */
@@ -189,6 +194,7 @@ class DownloadRepository @Inject constructor(
         val task = tasks.value[episodeId]
         if (task?.status == DownloadStatus.Failed) changeDismissals { it + task.id }
         else workManager.cancelUniqueWork(workName(episodeId))
+        scope.launch { episodes.episodeNow(episodeId)?.let { audio.dropPartial(it.audioUrl) } }
     }
 
     /** Removes a downloaded episode's local audio file and clears its downloaded state. */
@@ -210,6 +216,13 @@ class DownloadRepository @Inject constructor(
     }
 
     /**
+     * Runs [refresh] and queues auto-downloads for the episodes it found ([newIds]). Both finish
+     * even if the screen that asked is left meanwhile: the next refresh wouldn't see them as new.
+     */
+    suspend fun <T> autoDownloadAfter(newIds: (T) -> List<Long>, refresh: suspend () -> T): T =
+        scope.async { refresh().also { enqueueAutoDownloads(newIds(it)) } }.await()
+
+    /**
      * Checks newly arrived episodes after a feed refresh and enqueues auto-downloads for eligible
      * shows, respecting Wi-Fi-only settings and quietly pausing shows with 5+ unplayed auto-downloads.
      */
@@ -219,7 +232,7 @@ class DownloadRepository @Inject constructor(
         val wifiOnly = settings.downloadOnWifiOnly.first()
         val incoming = episodes.withShowNow(newEpisodeIds)
             .map { it.episode }
-            .filter { !it.played && !it.isDownloaded }
+            .filter { !it.played && !it.isDownloaded && it.canDownload }
             // At most the newest arriving episode per show on one refresh so a feed hiccup never floods storage.
             .groupBy { it.showId }
             .mapValues { (_, list) -> list.maxBy { it.publishedAt } }
@@ -237,10 +250,12 @@ class DownloadRepository @Inject constructor(
         }
     }
 
-    /** Reconciles DB download flags with files actually present on disk. */
+    /** Reconciles DB download flags with files actually present on disk, and clears out what isn't an episode. */
     suspend fun reconcile() = withContext(Dispatchers.IO) {
+        audio.dropOldPartials()
         for (ep in episodes.downloadedEpisodesNow()) {
-            if (audio.copyOf(ep.playbackUrl) == null) {
+            if (audio.soundCopyOf(ep.playbackUrl) == null) {
+                audio.delete(ep.playbackUrl)
                 episodes.setDownloaded(ep.id, downloadedAt = null, downloadBytes = null, autoDownloaded = false)
             }
         }

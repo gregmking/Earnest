@@ -256,6 +256,7 @@ fun EpisodeRow(
                                             task?.status == DownloadStatus.Failed -> MenuAction(R.string.retry_download, AppIcons.Sync) { actions.download(episode.id) }
                                             downloading -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(episode.id) }
                                             episode.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(episode.id) }
+                                            !episode.canDownload -> null
                                             else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(episode.id) }
                                         },
                                     ),

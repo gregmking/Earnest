@@ -1,12 +1,15 @@
 package com.gregmking.earnest.transcription
 
 import android.content.Context
+import com.gregmking.earnest.data.network.NetworkModule
 import com.gregmking.earnest.data.network.await
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +30,9 @@ import kotlin.coroutines.coroutineContext
 @Singleton
 class EpisodeAudio @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
 ) {
+    private val client = NetworkModule.uncached(client)
     private val root get() = File(context.noBackupFilesDir, "audio")
 
     /** One download per address at a time: an offline download and a transcription share the same file. */
@@ -55,46 +59,110 @@ class EpisodeAudio @Inject constructor(
         locks.getOrPut(audioUrl) { Mutex() }.withLock { downloadLocked(audioUrl, onProgress) }
     }
 
+    /**
+     * What a stopped download got is kept, and the next one carries on from there when the server
+     * can say it's still the same file; if not, it starts over.
+     */
     private suspend fun downloadLocked(audioUrl: String, onProgress: (Float) -> Unit): File {
         copyOf(audioUrl)?.let { return it }
         root.mkdirs()
         val target = file(audioUrl)
-        val partial = File(root, target.name + ".part")
-        try {
-            client.newCall(Request.Builder().url(audioUrl).build()).await().use { response ->
-                if (!response.isSuccessful) throw IOException("Episode download answered ${response.code}")
-                val total = response.body.contentLength()
-                var done = 0L
-                response.body.byteStream().use { input ->
-                    partial.outputStream().buffered().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var reported = -1
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            output.write(buffer, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val percent = (done * 100 / total).toInt()
-                                if (percent != reported) { reported = percent; onProgress(done.toFloat() / total) }
-                            }
+        val partial = partialOf(target)
+        if (!fetch(audioUrl, target, onProgress)) {
+            drop(target)
+            fetch(audioUrl, target, onProgress)
+        }
+        if (partial.length() < MIN_BYTES) {
+            drop(target)
+            throw NotAudioException()
+        }
+        if (!partial.renameTo(target)) throw IOException("Couldn't keep the episode's audio")
+        validatorOf(target).delete()
+        return target
+    }
+
+    /** Gets the file, or the rest of it. False if the rest can't be had, and it has to start over. */
+    private suspend fun fetch(audioUrl: String, target: File, onProgress: (Float) -> Unit): Boolean {
+        val partial = partialOf(target)
+        val have = partial.length()
+        val validator = if (have > 0) runCatching { validatorOf(target).readText() }.getOrNull()?.takeIf { it.isNotBlank() } else null
+        val request = Request.Builder().url(audioUrl).header("Accept-Encoding", "identity").apply {
+            if (validator != null) {
+                header("Range", "bytes=$have-")
+                // Changed since: the server sends all of it instead.
+                header("If-Range", validator)
+            }
+        }.build()
+        client.newCall(request).await().use { response ->
+            if (response.code == 416 && validator != null) return false
+            if (!response.isSuccessful) throw IOException("Episode download answered ${response.code}")
+            val resumed = response.code == 206
+            if (resumed) {
+                if (response.header("Content-Range")?.startsWith("bytes $have-") != true) return false
+            } else {
+                // Checked before what's here is given up: a Wi-Fi sign-in page answers for any address.
+                if (!isAudio(response.header("Content-Type"), response.peekBody(SNIFF_BYTES).bytes())) throw NotAudioException()
+                partial.delete()
+                // A weak validator only says the file is about the same, which isn't enough to join two halves.
+                val tag = response.header("ETag")?.takeIf { !it.startsWith("W/") } ?: response.header("Last-Modified")
+                validatorOf(target).writeText(tag.orEmpty())
+            }
+            var done = if (resumed) have else 0L
+            val total = response.body.contentLength().let { if (it > 0) done + it else -1L }
+            response.body.byteStream().use { input ->
+                FileOutputStream(partial, resumed).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var reported = -1
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        done += n
+                        if (total > 0) {
+                            val percent = (done * 100 / total).toInt()
+                            if (percent != reported) { reported = percent; onProgress(done.toFloat() / total) }
                         }
                     }
                 }
             }
-            if (!partial.renameTo(target)) throw IOException("Couldn't keep the episode's audio")
-            return target
-        } finally {
-            partial.delete()
         }
+        return true
+    }
+
+    private fun partialOf(target: File) = File(root, target.name + PART)
+
+    /** Says which version of the file the partial one is of. */
+    private fun validatorOf(target: File) = File(root, target.name + ".version" + PART)
+
+    private fun drop(target: File) {
+        partialOf(target).delete()
+        validatorOf(target).delete()
+    }
+
+    /** How much of [audioUrl] a stopped download left, in bytes. */
+    fun partialBytes(audioUrl: String): Long = partialOf(file(audioUrl)).length()
+
+    /** Forgets a download that was cancelled, once it has stopped. */
+    suspend fun dropPartial(audioUrl: String) = withContext(Dispatchers.IO) {
+        locks.getOrPut(audioUrl) { Mutex() }.withLock { drop(file(audioUrl)) }
+    }
+
+    /** Clears out what downloads left that nobody came back for. */
+    fun dropOldPartials(before: Long = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)) {
+        root.listFiles()?.forEach { if (it.name.endsWith(PART) && it.lastModified() < before) it.delete() }
+    }
+
+    /** The copy of [audioUrl], unless what was kept isn't audio, which earlier versions didn't check. */
+    fun soundCopyOf(audioUrl: String): File? = copyOf(audioUrl)?.takeIf { copy ->
+        isAudio(null, copy.inputStream().use { it.readNBytes(SNIFF_BYTES.toInt()) })
     }
 
     fun delete(audioUrl: String) {
         file(audioUrl).delete()
     }
 
-    fun hasCopies(): Boolean = root.listFiles()?.any { it.isFile && !it.name.endsWith(".part") } == true
+    fun hasCopies(): Boolean = root.listFiles()?.any { it.isFile && !it.name.endsWith(PART) } == true
 
     /** Space the copies take, in bytes. */
     fun size(): Long = root.listFiles()?.sumOf { it.length() } ?: 0
@@ -105,4 +173,20 @@ class EpisodeAudio @Inject constructor(
     }
 }
 
+/** The address answered with something other than an episode, such as a Wi-Fi sign-in page. */
+class NotAudioException : IOException("The download isn't audio")
+
+/** Rules out what's surely not an audio file: web pages, error messages and streaming playlists. */
+internal fun isAudio(type: String?, start: ByteArray): Boolean {
+    val mime = type?.substringBefore(';')?.trim()?.lowercase()
+    if (mime != null && (mime == "text/html" || mime == "application/xhtml+xml" || "mpegurl" in mime)) return false
+    val text = String(start, Charsets.ISO_8859_1).removePrefix("\u00EF\u00BB\u00BF").trimStart()
+    return !text.startsWith("<") && !text.startsWith("{") && !text.startsWith("#EXTM3U")
+}
+
+private const val PART = ".part"
+private const val SNIFF_BYTES = 64L
+
+/** Under half a second of audio. */
+private const val MIN_BYTES = 4 * 1024L
 private val HEX = "0123456789abcdef".toCharArray()

@@ -113,8 +113,21 @@ class TranscriptViewModel @Inject constructor(
 
     fun retry() { episodeId.value?.let(::load) }
 
-    /** Transcribes the episode on the phone, in the background. */
-    fun transcribe() { episodeId.value?.let(transcriptions::start) }
+    /** Transcribing would download over a metered connection, though you've said downloads should wait for another. */
+    val askMetered = MutableStateFlow(false)
+
+    /** Transcribes the episode on the phone, in the background. Asks first ([askMetered]) unless [anyway]. */
+    fun transcribe(anyway: Boolean = false) {
+        val id = episodeId.value ?: return
+        askMetered.value = false
+        viewModelScope.launch {
+            val ask = !anyway && settings.downloadOnWifiOnly.first() && transcriptions.onMeteredNetwork() &&
+                (SpeechModel.Standard !in models.installed.value || podcasts.episodeNow(id)?.isDownloaded != true)
+            if (ask) askMetered.value = true else transcriptions.start(id)
+        }
+    }
+
+    fun dismissMetered() { askMetered.value = false }
 
     fun stop() { episodeId.value?.let(transcriptions::stop) }
 

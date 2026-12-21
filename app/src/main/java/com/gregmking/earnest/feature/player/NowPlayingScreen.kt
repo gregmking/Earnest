@@ -136,6 +136,7 @@ import com.gregmking.earnest.data.ads.AdBreak
 import com.gregmking.earnest.data.db.ChapterEntity
 import com.gregmking.earnest.data.db.EpisodeWithShow
 import com.gregmking.earnest.feature.episodes.shareIntent
+import com.gregmking.earnest.feature.transcript.MeteredTranscribeDialog
 import com.gregmking.earnest.feature.transcript.TranscriptState
 import com.gregmking.earnest.feature.transcript.TranscriptView
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
@@ -251,6 +252,7 @@ fun NowPlayingScreen(
         androidx.media3.ui.compose.PlayerSurface(player = player, modifier = Modifier.fillMaxSize())
         return
     }
+    MeteredTranscribeDialog(transcriptVm)
     var warn by remember(episodeId) { mutableStateOf(false) }
     if (warn) androidx.compose.material3.AlertDialog(
         onDismissRequest = { warn = false },
@@ -371,7 +373,7 @@ fun NowPlayingScreen(
                         positionMs = { progress.currentPositionMs },
                         onSeek = { player.playFrom(it) },
                         onRetry = transcriptVm::retry,
-                        onTranscribe = transcriptVm::transcribe,
+                        onTranscribe = { transcriptVm.transcribe() },
                         onStop = transcriptVm::stop,
                         modifier = Modifier.fillMaxSize().graphicsLayer {
                             val s = 1f - 0.08f * back
@@ -634,7 +636,7 @@ private fun MoreMenu(episode: EpisodeWithShow?, position: () -> Long, onOpenEpis
                 expanded = open,
                 onDismissRequest = { open = false },
                 groups = listOf(
-                    listOf(
+                    listOfNotNull(
                         MenuAction(
                             if (ep.isSaved) R.string.remove_saved else R.string.save_episode,
                             if (ep.isSaved) AppIcons.BookmarkFilled else AppIcons.Bookmark,
@@ -643,6 +645,7 @@ private fun MoreMenu(episode: EpisodeWithShow?, position: () -> Long, onOpenEpis
                             task?.status == DownloadStatus.Failed -> MenuAction(R.string.retry_download, AppIcons.Sync) { actions.download(ep.id) }
                             task != null -> MenuAction(R.string.cancel_download, AppIcons.Close) { actions.cancelDownload(ep.id) }
                             ep.isDownloaded -> MenuAction(R.string.remove_download, AppIcons.Delete) { actions.removeDownload(ep.id) }
+                            !ep.canDownload -> null
                             else -> MenuAction(R.string.download, AppIcons.Download) { haptics.press(); actions.download(ep.id) }
                         },
                     ),

@@ -137,8 +137,18 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { repository.restoreSaved(before.id, before.savedAt) }
     }
 
-    fun download(episodeId: Long) {
-        viewModelScope.launch { downloads.enqueue(episodeId, wifiOnly = settings.downloadOnWifiOnly.first()) }
+    /** Downloads [episodeId]; [onQueued] hears whether it has to wait for an unmetered connection. */
+    fun download(episodeId: Long, onQueued: (waiting: Boolean) -> Unit) {
+        viewModelScope.launch {
+            val wifiOnly = settings.downloadOnWifiOnly.first()
+            downloads.enqueue(episodeId, wifiOnly = wifiOnly)
+            onQueued(wifiOnly && downloads.onMeteredNetwork())
+        }
+    }
+
+    /** Downloads [episodeId] over whatever connection there is, this once. */
+    fun downloadAnyway(episodeId: Long) {
+        downloads.enqueue(episodeId, wifiOnly = false)
     }
     fun cancelDownload(episodeId: Long) = downloads.cancel(episodeId)
     fun removeDownload(episodeId: Long) { viewModelScope.launch { downloads.remove(episodeId) } }

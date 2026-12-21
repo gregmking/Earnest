@@ -83,7 +83,7 @@
     <string name="transcript_from_show">Transcript from the show</string>
     <string name="transcript_from_device">Transcribed on this phone</string>
     <string name="transcribe">Transcribe</string>
-    <string name="transcribe_detail">Transcribe this episode on your device.</string>
+    <string name="transcribe_detail">Transcribe this episode on your device. Works for episodes in English.</string>
     <!-- Shown under Transcribe before the speech model has been downloaded. -->
     <string name="transcribe_first_time">Downloads a <xliff:g id="size" example="251 MB">%1$s</xliff:g> speech model on first use.</string>
     <string name="transcribing">Transcribing</string>
@@ -319,6 +319,10 @@
     <string name="cancel_download">Cancel download</string>
     <string name="remove_download">Remove download</string>
     <string name="download_started">Download requested</string>
+    <!-- After "Waiting for an unmetered connection": downloads over mobile data this once. -->
+    <string name="download_now">Download now</string>
+    <!-- The name of the notification category for downloads, in the system's settings. -->
+    <string name="downloading_channel">Downloading episodes</string>
     <string name="download_removed">Download removed</string>
     <string name="remove_download_title">Remove download?</string>
     <string name="remove_download_message">The episode\'s audio will be deleted from this device. You can still stream it.</string>
@@ -365,6 +369,8 @@
     <string name="share_quote">Share quote</string>
     <string name="listening">Your listening</string>
     <string name="confirm_import">Follow the shows listed in this subscription file?</string>
+    <string name="metered_transcribe">Transcribe on a metered connection?</string>
+    <string name="metered_transcribe_detail">This downloads the episode, and a speech model if you don\'t have it yet, which can use a lot of mobile data.</string>
     <string name="metered_video">Watch on a metered connection?</string>
     <string name="metered_detail">Streaming video can use a lot of mobile data.</string>
     <string name="watch_video">Watch video</string>

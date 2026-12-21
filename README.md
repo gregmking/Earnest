@@ -47,7 +47,7 @@ Earnest goes online only to check your followed shows' RSS feeds, stream episode
 | Permission | Why it's needed |
 |---|---|
 | Internet and network state | Fetch podcast feeds, stream episodes and artwork, and search Podcast Index |
-| Foreground service and wake lock | Keep episodes playing reliably in the background and with the screen off |
+| Foreground service and wake lock | Keep episodes playing in the background and with the screen off, and finish downloads and transcriptions |
 | Vibration | Expressive haptic feedback on gestures and playback controls |
 | Notifications | Optional alerts when shows you choose publish new episodes (off until you turn them on for a show) |
 

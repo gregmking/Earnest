@@ -106,7 +106,7 @@ class ShowViewModel @AssistedInject constructor(
             refreshFailed.value = false
             try {
                 // Episodes that arrive here would otherwise miss the background check's auto-download.
-                downloads.enqueueAutoDownloads(repository.refreshWithNewIds(showId, login))
+                downloads.autoDownloadAfter({ ids: List<Long> -> ids }) { repository.refreshWithNewIds(showId, login) }
             } catch (e: LoginRequired) {
                 prompt.value = e
             } catch (e: CancellationException) {
