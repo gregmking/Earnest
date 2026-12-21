@@ -23,17 +23,18 @@ Earnest follows the podcasts you choose and streams their new episodes directly 
 
 ## Features
 
-- **Your shows, your way** — Search [Podcast Index](https://podcastindex.org) or paste any RSS feed URL, follow shows to get their latest episodes in one New list, and bring subscriptions over or take them with you via OPML import and export.
-- **Discover and organize** — Browse trending podcasts and categories in Search, revisit recent searches, search a show’s archive and filter by season. Serial shows start with the first unplayed episode. The show menu includes playback speed, intro and outro skips, and Mark all played. An episode’s menu on that page can mark older episodes played.
+- **Your shows, your way** — Search [Podcast Index](https://podcastindex.org) or paste any RSS feed URL, follow shows to get their latest episodes in one New list, back up and restore your library as a single JSON file, or import and export subscriptions via OPML.
+- **Discover and organize** — Browse trending podcasts and categories in Search, revisit recent searches, search a show’s archive from the top bar and filter by season. Serial shows start with the first unplayed episode. The show menu includes Mark all played and per-show auto-download; an episode’s menu can mark older episodes played.
 - **Open in Earnest** — Share a feed URL, open a podcast link or import an OPML attachment. Private HTTPS feeds can ask you to sign in. Check private links for access tokens before sharing them.
-- **While listening** — Leave a playing video in picture-in-picture, extend a countdown by five or fifteen minutes, or stop at the end of a chapter. Search a transcript and hold a line to share a quote. The player menu can share the current time. Settings shows listening totals and top shows on this device.
+- **While listening** — Leave a playing video in picture-in-picture, extend a countdown by five or fifteen minutes, or stop at the end of a chapter. Search a transcript from the top bar and long-press any line to share or copy a quote. The player menu can share the current time.
+- **Your listening & Yearly Recap** — Explore listening time, time saved by trimming silence and skipping ads, top shows, listening patterns, streaks, and a shareable Spotify-Wrapped-style Yearly Recap under **History › Your listening**.
 - **Downloads, saved episodes & alerts** — Download episodes to listen offline, auto-download new ones from the shows you choose (on Wi-Fi only if you like, pausing for shows you've stopped listening to), save episodes to come back to, and get an optional notification when a show you pick publishes.
 - **Audio & video podcasts** — Switch seamlessly between audio and video right on Now Playing for shows that publish video over RSS (including adaptive HLS streams), with a fullscreen player and background audio playback.
-- **Episode & chapter artwork** — Show artwork on show pages, per-episode artwork across lists, and chapter artwork that transitions smoothly on Now Playing, alongside Podcasting 2.0, Podlove, embedded ID3 and show-notes chapters.
-- **Synced transcripts, auto-chapters & ad skipping** — Automatically fetches publisher transcripts (or lets you transcribe privately on your phone), jumps to any line, auto-generates chapters on supported devices when a show doesn't include them, and optionally shows a Skip ad button or auto-skips ad breaks detected locally.
+- **Episode & chapter artwork** — Show artwork on show pages, per-episode artwork across lists, and chapter artwork that transitions smoothly over an ambient blurred backdrop on Now Playing, alongside Podcasting 2.0, Podlove, embedded ID3 and show-notes chapters.
+- **Synced transcripts, auto-chapters & ad skipping** — Automatically fetches publisher transcripts (or lets you transcribe privately on your phone), jumps to any line, auto-generates chapters on supported devices when a show doesn't include them, and optionally shows a Skip ad button for ad breaks detected locally.
 - **Thoughtful playback** — Variable speed from 0.5× to 3×, silence trimming, Enhance dialogue for clearer, more even voices, customizable skip intervals, a sleep timer, Up next queue with swipe-to-queue and drag reordering, and instant resume right where you left off.
-- **Everywhere you listen** — Android Auto with voice search, a home screen widget, lock screen and Bluetooth controls, and adaptive layouts for tablets, foldables and landscape.
-- **Built for Android** — Light and dark themes, wallpaper-based dynamic color, cover-matched Now Playing themes with optional brightness matching, a themed icon, and expressive swipe gestures.
+- **Everywhere you listen** — Google Cast (Nest speakers, Chromecast and Google TV), Android Auto with New, In progress, Shows, Downloads and voice search, a home screen widget, lock screen and Bluetooth controls, and adaptive layouts for tablets, foldables and landscape.
+- **Built for Android** — Light and dark themes, wallpaper-based dynamic color, cover-matched Now Playing themes with ambient blurred backdrop, a themed icon, and expressive swipe gestures.
 
 ## Download
 

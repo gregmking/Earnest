@@ -146,16 +146,18 @@ class PlaybackServiceTest {
         assertFalse(browser.playWhenReady)
     }
 
-    @Test fun `the car browses New, In progress and Shows`() {
+    @Test fun `the car browses New, In progress, Shows and Downloads`() {
+        runBlocking { db.episodes().setDownloaded(ids[2], downloadedAt = 1_000L, downloadBytes = 2048L, autoDownloaded = false) }
         val root = browser.getLibraryRoot(null).await().value!!
         fun inside(id: String) = browser.getChildren(id, 0, 50, null).await().value!!
         val tabs = inside(root.mediaId)
-        assertEquals(listOf("New", "In progress", "Shows"), tabs.map { it.mediaMetadata.title })
+        assertEquals(listOf("New", "In progress", "Shows", "Downloads"), tabs.map { it.mediaMetadata.title })
         assertEquals(ids, inside(tabs[0].mediaId).map { it.episodeId })
         assertEquals(listOf(ids[1]), inside(tabs[1].mediaId).map { it.episodeId })
         val shows = inside(tabs[2].mediaId)
         assertEquals(listOf("The Field Notes", "Paper Trail"), shows.map { it.mediaMetadata.title })
         assertEquals(listOf(ids[0], ids[2]), inside(shows[0].mediaId).map { it.episodeId })
+        assertEquals(listOf(ids[2]), inside(tabs[3].mediaId).map { it.episodeId })
         // One page at a time.
         assertEquals(listOf(ids[2]), browser.getChildren(tabs[0].mediaId, 1, 2, null).await().value!!.map { it.episodeId })
     }

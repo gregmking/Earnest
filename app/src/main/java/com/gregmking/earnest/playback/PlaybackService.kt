@@ -237,6 +237,11 @@ class PlaybackService : MediaLibraryService() {
                 session?.notifyChildrenChanged(CarLibrary.TAB_NEW, it.size, null)
             }
         }
+        scope.launch {
+            repository.downloadedCount().distinctUntilChanged().collect {
+                session?.notifyChildrenChanged(CarLibrary.TAB_DOWNLOADS, it, null)
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session

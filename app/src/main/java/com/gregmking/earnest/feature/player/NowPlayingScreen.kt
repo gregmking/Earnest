@@ -2,10 +2,11 @@ package com.gregmking.earnest.feature.player
 
 import com.gregmking.earnest.data.downloads.DownloadStatus
 import android.app.Activity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -68,12 +69,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,6 +115,7 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import androidx.media3.ui.compose.state.rememberSeekBackButtonState
 import androidx.media3.ui.compose.state.rememberSeekForwardButtonState
 import com.gregmking.earnest.R
+import com.gregmking.earnest.core.design.ArtColor
 import com.gregmking.earnest.core.design.CoverTheme
 import com.gregmking.earnest.core.design.isDark
 import com.gregmking.earnest.core.design.rememberCoverLook
@@ -138,6 +142,8 @@ import com.gregmking.earnest.playback.hasVideo
 import com.gregmking.earnest.playback.isVideo
 import com.gregmking.earnest.playback.showId
 import java.text.DecimalFormat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * Now Playing, in the episode's artwork colors: the artwork, where it's playing from, the title
@@ -257,16 +263,54 @@ fun NowPlayingScreen(
         if (fullscreenVideo) currentOnScrubbing(true)
         onDispose { if (fullscreenVideo) currentOnScrubbing(false) }
     }
-    // Back leaves the transcript for the cover first, rather than closing Now Playing.
-    BackHandler(enabled = showTranscript) { showTranscript = false }
+    // Back leaves the transcript for the cover first, with a predictive back gesture preview.
+    val transcriptBackProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    val backSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    PredictiveBackHandler(enabled = showTranscript) { events ->
+        try {
+            events.collect { transcriptBackProgress.snapTo(Motion.PredictiveBack.transform(it.progress)) }
+            showTranscript = false
+            transcriptBackProgress.snapTo(0f)
+        } catch (e: CancellationException) {
+            backScope.launch { transcriptBackProgress.animateTo(0f, backSpec) }
+            throw e
+        }
+    }
+
+    val chapterArt by remember(allChapters) {
+        derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
+    }
+    val activeArtUrl = chapterArt ?: artUrl
+    val activeLook = rememberCoverLook(activeArtUrl) ?: look
+    val backdropAlpha by animateFloatAsState(
+        if (!isVideo && !showTranscript && activeLook?.image != null) 1f else 0f,
+        Motion.albumChange(),
+        label = "backdrop-alpha",
+    )
+    val shadowTint by animateColorAsState(
+        activeLook?.edges?.let { ArtColor.mix(it.average, Color.Black, 0.55f) } ?: Color.Black,
+        Motion.albumChange(),
+        label = "cover-shadow-tint",
+    )
+    val coverElevation by animateDpAsState(if (playPause.showPlay) 8.dp else 18.dp, Motion.surface(), label = "cover-elevation")
 
     val appDark = MaterialTheme.colorScheme.isDark
     SystemBarIcons(lightIcons = if (covers) (fullscreenVideo || appDark) else appDark)
 
-    CoverTheme(look?.seed, dark = appDark, spec = Motion.albumChange()) {
+    CoverTheme(activeLook?.seed, dark = appDark, spec = Motion.albumChange()) {
         val c = MaterialTheme.colorScheme
         Surface(color = c.surfaceContainer, contentColor = c.onSurface, modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize()) {
+            if (backdropAlpha > 0.01f) {
+                CardBackdrop(
+                    look = activeLook,
+                    surface = { c.surfaceDim },
+                    dark = appDark,
+                    drift = covers && !playPause.showPlay && !isVideo && !showTranscript,
+                    alpha = { backdropAlpha },
+                )
+            }
             // The keyboard must not remove the transcript and its focused search field in compact mode.
             val playerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(playerInsets), contentAlignment = Alignment.TopCenter) {
@@ -312,6 +356,7 @@ fun NowPlayingScreen(
                 // The cover rests a little smaller while paused, and springs back on play.
                 val coverScale by animateFloatAsState(if (playPause.showPlay) 0.94f else 1f, Motion.surface(), label = "cover-scale")
                 val transcriptView: @Composable () -> Unit = {
+                    val back = transcriptBackProgress.value
                     TranscriptView(
                         state = transcript,
                         episode = episode,
@@ -320,7 +365,12 @@ fun NowPlayingScreen(
                         onRetry = transcriptVm::retry,
                         onTranscribe = transcriptVm::transcribe,
                         onStop = transcriptVm::stop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val s = 1f - 0.08f * back
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.35f * back
+                        },
                         ads = ads,
                         searchOpen = transcriptSearchOpen,
                         onCloseSearch = { transcriptSearchOpen = false },
@@ -328,14 +378,11 @@ fun NowPlayingScreen(
                 }
                 // A chapter with its own picture shows it in the cover's place with an M3E expressive
                 // fade-through and spatial scale; toc = false chapters participate too.
-                val chapterArt by remember(allChapters) {
-                    derivedStateOf { allChapters.lastOrNull { it.startMs <= progress.currentPositionMs }?.imageUrl }
-                }
                 val cover: @Composable (Dp) -> Unit = { size ->
                     val spatial = Motion.surface<Float>()
                     val effects = Motion.albumChange<Float>()
                     AnimatedContent(
-                        targetState = chapterArt ?: artUrl,
+                        targetState = activeArtUrl,
                         transitionSpec = {
                             (fadeIn(effects) + scaleIn(spatial, initialScale = 0.93f))
                                 .togetherWith(fadeOut(effects) + scaleOut(effects, targetScale = 0.96f))
@@ -343,7 +390,9 @@ fun NowPlayingScreen(
                         label = "cover",
                         modifier = Modifier.graphicsLayer { scaleX = coverScale; scaleY = coverScale },
                     ) { url ->
-                        Artwork(url, size, fallbackUrl = artUrl)
+                        Box(Modifier.shadow(coverElevation, RoundedCornerShape(24.dp), clip = false, ambientColor = shadowTint, spotColor = shadowTint)) {
+                            Artwork(url, size, fallbackUrl = artUrl)
+                        }
                     }
                 }
                 val mediaStage: @Composable (Dp) -> Unit = { artSize ->

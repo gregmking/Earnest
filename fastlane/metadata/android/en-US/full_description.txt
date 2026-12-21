@@ -11,13 +11,13 @@ Features
 • Audio and video podcasts over RSS, with instant Audio/Video switching and fullscreen playback
 • Episode and chapter artwork in lists and Now Playing
 • Synced transcripts from the show's feed, or transcribed privately on your device
-• On-device ad-break detection with a Skip button or automatic skipping
-• Show pages with every episode, sorted newest or oldest first, with played ones hidden if you like
+• On-device ad-break detection with a Skip ad button
+• Show pages with every episode, search, season filters, newest/oldest sort, and hide played
 • Episode pages with show notes, clickable timestamps and chapters
-• Up Next queue you can reorder, Keep playing, and listening history
+• Up Next queue you can reorder, Keep playing, listening history, Your listening stats and Yearly Recap
 • Playback speed from 0.5× to 3×, trim silence, Enhance dialogue, custom skip intervals and a sleep timer
-• Android Auto, home-screen widget, lock screen and Bluetooth controls
-• Import your shows from another app with OPML, and export them the same way
+• Google Cast, Android Auto (with Downloads), home-screen widget, lock screen and Bluetooth controls
+• Full JSON backup & restore, Android Auto Backup, plus OPML import and export
 • Background refresh for new episodes
 • Layouts for tablets, foldables and landscape
 • Light and dark theme, dynamic color and a themed icon
