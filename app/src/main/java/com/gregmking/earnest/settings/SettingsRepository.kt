@@ -185,7 +185,13 @@ class SettingsRepository @Inject constructor(
 
     /** Those of [queue] put in Up next by hand, which stay there when something else is played. */
     val pickedInQueue: Flow<Set<Long>> = store.data
-        .map { prefs -> prefs[QUEUE_PICKED].orEmpty().split(',').mapNotNullTo(HashSet()) { it.toLongOrNull() }.toSet() }
+        .map { prefs ->
+            // Saved before Earnest told the two apart: what was waiting after the current episode
+            // stays, rather than vanishing the first time something else is played.
+            val picked = prefs[QUEUE_PICKED]
+                ?: return@map prefs[QUEUE].orEmpty().split(',').mapNotNullTo(HashSet()) { it.toLongOrNull() }.minus(setOfNotNull(prefs[LAST_EPISODE]))
+            picked.split(',').mapNotNullTo(HashSet()) { it.toLongOrNull() }.toSet()
+        }
         .distinctUntilChanged()
 
     suspend fun setQueue(ids: List<Long>, picked: Collection<Long> = emptyList()) {

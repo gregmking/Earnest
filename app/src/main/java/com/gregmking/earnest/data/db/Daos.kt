@@ -204,8 +204,18 @@ interface EpisodeDao {
     )
     suspend fun unplayedNewIds(since: Long): List<Long>
 
-    /** Where you stopped, and that you listened just now (for History). One marked played while it plays stays so. */
-    @Query("UPDATE episodes SET positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id AND played = 0")
+    /**
+     * Where you stopped, and that you listened just now (for History). One marked played while it
+     * plays stays so. Saving the same place again (an episode left paused as you switch to another)
+     * isn't listening, so it doesn't bring the episode back into a cleared History.
+     */
+    @Query(
+        """
+        UPDATE episodes SET positionMs = :positionMs,
+            lastPlayedAt = CASE WHEN positionMs = :positionMs AND lastPlayedAt IS NOT NULL THEN lastPlayedAt ELSE :now END
+        WHERE id = :id AND played = 0
+        """,
+    )
     suspend fun savePosition(id: Long, positionMs: Long, now: Long)
 
     /** Listening to a played episode again: it's in progress, from [positionMs]. */
