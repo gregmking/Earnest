@@ -311,6 +311,23 @@ class PlaybackServiceTest {
         assertFalse(runBlocking { repository.episodeNow(ids[0])!!.played })
     }
 
+    @Test fun `playing something else keeps a paused episode's place without counting as listening`() {
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[1], null))
+        until("in History") { runBlocking { repository.episodeNow(ids[1])!!.lastPlayedAt != 600_000L } }
+        browser.pause()
+        until("paused") { !browser.playWhenReady }
+        // As it was before History was cleared, and with the player a little off the saved place.
+        runBlocking { db.episodes().setState(ids[1], played = false, positionMs = 600_000, lastPlayedAt = 5) }
+        browser.seekTo(600_040)
+        until("moved") { browser.currentPosition == 600_040L }
+        send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
+        until("its place saved") { queue().firstOrNull() == ids[0] && runBlocking { repository.episodeNow(ids[1])!!.positionMs == 600_040L } }
+        // Every save on the way out has landed once the next episode is in History.
+        until("the next one in History") { runBlocking { repository.episodeNow(ids[0])!!.lastPlayedAt != null } }
+        repeat(20) { idle() }
+        assertEquals(5L, runBlocking { repository.episodeNow(ids[1])!!.lastPlayedAt })
+    }
+
     @Test fun `switching between audio and video keeps position and queue`() {
         val videoEpId = runBlocking {
             val showId = db.shows().followedNow().first().id

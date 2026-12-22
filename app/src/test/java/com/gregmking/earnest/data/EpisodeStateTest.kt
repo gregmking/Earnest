@@ -114,12 +114,13 @@ class EpisodeStateTest {
     @Test fun `an episode left paused doesn't come back into a cleared History`() = runBlocking {
         val clearedAt = System.currentTimeMillis()
         assertEquals(emptyList<Long>(), repository.history(clearedAt).first().map { it.episode.id })
-        // Switching to another episode saves the paused one's place, unchanged.
-        repository.savePosition(id, 900_000)
+        // Switching to another episode saves the paused one's place, which can be a little off the last save.
+        repository.keepPosition(id, 900_040)
+        assertEquals(900_040, now().positionMs)
         assertEquals(emptyList<Long>(), repository.history(clearedAt).first().map { it.episode.id })
-        // Listening moves the place on, and it's back.
+        // Listening again brings it back.
         Thread.sleep(2)
-        repository.savePosition(id, 910_000)
+        repository.savePosition(id, 900_040)
         assertEquals(listOf(id), repository.history(clearedAt).first().map { it.episode.id })
     }
 }

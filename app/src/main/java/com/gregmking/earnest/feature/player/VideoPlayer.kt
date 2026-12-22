@@ -87,8 +87,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.compose.PlayerSurface
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.state.ProgressStateWithTickInterval
 import androidx.media3.ui.compose.state.rememberPlayPauseButtonState
 import androidx.media3.ui.compose.state.rememberSeekBackButtonState
@@ -155,7 +153,7 @@ fun AudioVideoToggle(
 /**
  * Inline rounded-corner video frame inside Now Playing's cover area. Uses a TextureView surface so
  * Compose rounded clipping, transitions and PlayerSheet swipe-down stay crisp. Pass [active] = false
- * while [FullscreenVideoOverlay] is open so only one PlayerSurface attaches to [player] at a time.
+ * while [FullscreenVideoOverlay] is open so only one VideoTexture attaches to [player] at a time.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -188,9 +186,8 @@ fun InlineVideoFrame(
             contentAlignment = Alignment.Center,
         ) {
             if (active) {
-                PlayerSurface(
+                VideoTexture(
                     player = player,
-                    surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -275,9 +272,8 @@ fun FullscreenVideoOverlay(
         contentAlignment = Alignment.Center,
     ) {
         FitAspectBox(videoState.aspectRatio, Modifier.fillMaxSize()) {
-            PlayerSurface(
+            VideoTexture(
                 player = player,
-                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                 modifier = Modifier.fillMaxSize(),
             )
         }

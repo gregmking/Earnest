@@ -127,6 +127,9 @@ class PodcastRepository @Inject constructor(
         return ids.mapNotNull(byId::get)
     }
 
+    /** Keeps your place without counting as listening, so a paused episode stays out of a cleared History. */
+    suspend fun keepPosition(episodeId: Long, positionMs: Long) = episodes.keepPosition(episodeId, positionMs)
+
     suspend fun savePosition(episodeId: Long, positionMs: Long) {
         episodes.savePosition(episodeId, positionMs, System.currentTimeMillis())
         shows.resumeAutoDownloadForEpisode(episodeId)
