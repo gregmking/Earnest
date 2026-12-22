@@ -318,7 +318,8 @@ class PlaybackServiceTest {
         until("paused") { !browser.playWhenReady }
         // As it was before History was cleared, and with the player a little off the saved place.
         runBlocking { db.episodes().setState(ids[1], played = false, positionMs = 600_000, lastPlayedAt = 5) }
-        browser.seekTo(600_040)
+        // By index: a plain seek is ignored until the stream has loaded.
+        browser.seekTo(browser.currentMediaItemIndex, 600_040)
         until("moved") { browser.currentPosition == 600_040L }
         send(Commands.PLAY_EPISODE, Args.playEpisode(ids[0], null))
         until("its place saved") { queue().firstOrNull() == ids[0] && runBlocking { repository.episodeNow(ids[1])!!.positionMs == 600_040L } }
