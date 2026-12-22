@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.RemoteCastPlayer
@@ -202,6 +203,35 @@ class PlaybackService : MediaLibraryService() {
         // Skip forward inside an ad goes to its end, from the app, the notification, earbuds or a car.
         // Also keeps custom skip intervals working while casting remotely.
         val sessionPlayer = object : ForwardingPlayer(player) {
+            /**
+             * The video surface the app's screen gave the player, through the session. The player
+             * doesn't release a surface it was handed, and nothing else did, so each one left behind
+             * when video stopped showing was only collected later, with "A resource failed to call
+             * Surface.release" in the log. It's released once another takes its place or it's cleared,
+             * by which time the player has let go of it.
+             */
+            private var shownOn: Surface? = null
+
+            private fun letGo(keep: Surface? = null) {
+                shownOn?.takeIf { it !== keep }?.release()
+                shownOn = keep
+            }
+
+            override fun setVideoSurface(surface: Surface?) {
+                super.setVideoSurface(surface)
+                letGo(keep = surface)
+            }
+
+            override fun clearVideoSurface() {
+                super.clearVideoSurface()
+                letGo()
+            }
+
+            override fun clearVideoSurface(surface: Surface?) {
+                super.clearVideoSurface(surface)
+                if (surface != null && surface === shownOn) letGo()
+            }
+
             override fun getSeekBackIncrement(): Long =
                 if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) skipBackMs else super.getSeekBackIncrement()
 
