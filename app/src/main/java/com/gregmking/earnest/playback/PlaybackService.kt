@@ -720,6 +720,10 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason != Player.DISCONTINUITY_REASON_SILENCE_SKIP) recordListening(player.isPlaying, discontinuity = true)
+            // Moved while paused, when nothing else notes the place: it's what's saved if another episode is played next.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && player.currentMediaItem?.episodeId == currentId) {
+                lastPositionMs = newPosition.positionMs
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
