@@ -42,6 +42,15 @@ data class ShowState(
     val globalAutoDownload: Boolean = false,
 )
 
+/**
+ * The seasons to offer as filters: none when picking one would show the same episodes as All
+ * seasons (a show with one season and nothing outside it), else every season, in order.
+ */
+internal fun seasonFilters(seasons: List<Int?>): List<Int> {
+    val numbered = seasons.filterNotNull().distinct().sorted()
+    return if (numbered.size > 1 || (numbered.size == 1 && seasons.any { it == null })) numbered else emptyList()
+}
+
 @HiltViewModel(assistedFactory = ShowViewModel.Factory::class)
 class ShowViewModel @AssistedInject constructor(
     @Assisted private val showId: Long,
@@ -79,7 +88,7 @@ class ShowViewModel @AssistedInject constructor(
         }
         ShowState(
             show, if (oldest) shown.asReversed() else shown, oldest, hide, episodes.size,
-            seasons = episodes.mapNotNull { it.season }.distinct().sorted(),
+            seasons = seasonFilters(episodes.map { it.season }),
             latest = if (show?.serial == true) archive.lastOrNull { !it.played && it.type != "trailer" }
                 ?: archive.lastOrNull { it.type != "trailer" } ?: archive.lastOrNull() else episodes.firstOrNull { it.type != "trailer" } ?: episodes.firstOrNull(),
             cadence = cadence(episodes.filter { it.type == null || it.type == "full" }.map { it.publishedAt }),

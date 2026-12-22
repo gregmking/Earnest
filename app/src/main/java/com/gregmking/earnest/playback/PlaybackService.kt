@@ -110,6 +110,9 @@ class PlaybackService : MediaLibraryService() {
     private var lastPositionMs = 0L
     private var lastDurationMs = C.TIME_UNSET
 
+    /** [currentId] has played since its place was last saved on pausing. Until it plays again, saving isn't listening. */
+    private var heard = false
+
     /** Marked played for being near its end; going back from there puts it in progress again. */
     private var nearEndId: Long? = null
     private var trimSilence = false
@@ -499,7 +502,10 @@ class PlaybackService : MediaLibraryService() {
     /** Keeps your place in an episode, or marks it played when all that's left is its last minute. */
     private fun savePlace(id: Long, positionMs: Long, durationMs: Long, scope: CoroutineScope = this.scope) {
         if (positionMs <= 0) return
+        val listened = heard
         when {
+            // Already marked played when it paused there.
+            !listened && nearEndId == id && nearEnd(positionMs, durationMs) -> Unit
             nearEnd(positionMs, durationMs) -> {
                 nearEndId = id
                 scope.launch { repository.finish(id) }
@@ -508,7 +514,8 @@ class PlaybackService : MediaLibraryService() {
                 nearEndId = null
                 scope.launch { repository.startAgain(id, positionMs) }
             }
-            else -> scope.launch { repository.savePosition(id, positionMs) }
+            listened -> scope.launch { repository.savePosition(id, positionMs) }
+            else -> scope.launch { repository.keepPosition(id, positionMs) }
         }
     }
 
@@ -665,6 +672,8 @@ class PlaybackService : MediaLibraryService() {
                     savePlace(previous, lastPositionMs, lastDurationMs)
                 }
             }
+            // The same episode again (switching between audio and video) hasn't been saved in between.
+            if (previous != mediaItem?.episodeId) heard = player.isPlaying
             currentId = mediaItem?.episodeId
             applyVideoTrackState(mediaItem?.mediaMetadata?.isVideo == true)
             saveLength()
@@ -711,15 +720,22 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason != Player.DISCONTINUITY_REASON_SILENCE_SKIP) recordListening(player.isPlaying, discontinuity = true)
+            // Moved while paused, when nothing else notes the place: it's what's saved if another episode is played next.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && player.currentMediaItem?.episodeId == currentId) {
+                lastPositionMs = newPosition.positionMs
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             activelyPlaying.value = isPlaying
             recordListening(isPlaying)
-            if (!isPlaying) {
+            if (isPlaying) {
+                heard = true
+            } else {
                 lastPositionMs = player.currentPosition
                 lastDurationMs = player.duration
                 if (player.playbackState != Player.STATE_ENDED) saveCurrent()
+                heard = false
             }
             whilePlaying(isPlaying)
         }
