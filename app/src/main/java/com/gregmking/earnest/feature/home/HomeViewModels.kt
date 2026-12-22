@@ -75,7 +75,7 @@ class NewViewModel @Inject constructor(
     settings: SettingsRepository,
     downloads: DownloadRepository,
 ) : RefreshingViewModel(repository, settings, downloads) {
-    private val filter = MutableStateFlow(NewFilter.All)
+    private val filter = MutableStateFlow(NewFilter.Unplayed)
 
     val state: StateFlow<NewState?> = combine(repository.newEpisodes(), filter) { all, f ->
         val shown = when (f) {
