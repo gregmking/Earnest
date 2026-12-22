@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import android.content.SharedPreferences
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,7 +52,12 @@ internal fun Discover(vm: SearchViewModel, recent: SharedPreferences, onQuery: (
             Text(stringResource(R.string.search_intro))
             return@Column
         }
-        Text(selected ?: stringResource(R.string.trending), Modifier.semantics { heading() },
+        // A category picked far down the page shows its shows up here: scroll back to them, or it
+        // looks as if nothing happened.
+        val showsHere = remember { BringIntoViewRequester() }
+        var picked by remember { mutableStateOf(false) }
+        LaunchedEffect(selected) { if (picked) showsHere.bringIntoView() }
+        Text(selected ?: stringResource(R.string.trending), Modifier.bringIntoViewRequester(showsHere).semantics { heading() },
             style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // A fresh list for each category also resets an off-screen carousel, where
         // scrollToItem would otherwise have to wait for the next layout.
@@ -96,7 +103,7 @@ internal fun Discover(vm: SearchViewModel, recent: SharedPreferences, onQuery: (
             Text(stringResource(R.string.categories), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.forEach { name ->
-                    FilterChip(selected == name, { haptics.tick(); vm.discover(name.takeUnless { it == selected }) }, { Text(name) })
+                    FilterChip(selected == name, { haptics.tick(); picked = true; vm.discover(name.takeUnless { it == selected }) }, { Text(name) })
                 }
             }
         }
