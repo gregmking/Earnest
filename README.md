@@ -7,9 +7,9 @@
 <p align="center">A clean podcast player for Android.<br>Listen, watch, and read transcripts — no account needed.</p>
 
 <p align="center">
-  <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-134E59?style=flat">
-  <img alt="Version 1.4.2" src="https://img.shields.io/badge/version-1.4.2-134E59?style=flat">
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-134E59?style=flat"></a>
+  <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-0F5D6B?style=flat">
+  <img alt="Version 1.4.2" src="https://img.shields.io/badge/version-1.4.2-0F5D6B?style=flat">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-0F5D6B?style=flat"></a>
 </p>
 
 <p align="center">
