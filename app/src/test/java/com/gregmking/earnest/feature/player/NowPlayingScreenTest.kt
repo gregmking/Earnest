@@ -2,6 +2,7 @@ package com.gregmking.earnest.feature.player
 
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +41,7 @@ import com.gregmking.earnest.data.db.ShowEntity
 import com.gregmking.earnest.data.downloads.DownloadRepository
 import com.gregmking.earnest.data.transcript.TranscriptRepository
 import com.gregmking.earnest.feature.transcript.TranscriptViewModel
+import com.gregmking.earnest.playback.Args
 import com.gregmking.earnest.playback.PlayerConnection
 import com.gregmking.earnest.settings.SettingsRepository
 import com.gregmking.earnest.transcription.EpisodeAudio
@@ -50,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -70,6 +73,7 @@ class NowPlayingScreenTest {
     private lateinit var db: EarnestDatabase
     private lateinit var player: ExoPlayer
     private var closed = false
+    private var held = false
 
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, EarnestDatabase::class.java).allowMainThreadQueries().build()
@@ -121,7 +125,7 @@ class NowPlayingScreenTest {
         )
         rule.setContent {
             CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
-                EarnestTheme { NowPlayingScreen(player, vm, transcriptVm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}) }
+                EarnestTheme { NowPlayingScreen(player, vm, transcriptVm, onClose = { closed = true }, onOpenEpisode = {}, onOpenShow = {}, onScrubbing = { held = it }) }
             }
         }
         // Its details come from the database a moment later.
@@ -237,7 +241,7 @@ class NowPlayingScreenTest {
         rule.onNodeWithContentDescription("Skip back 5 seconds").assertIsDisplayed()
     }
 
-    @Test fun `video episodes show the Audio and Video toggle`() {
+    private fun setVideoEpisode(watching: Boolean) {
         val showId = runBlocking { db.shows().followedNow().first().id }
         val vidId = runBlocking {
             db.episodes().insert(
@@ -254,11 +258,26 @@ class NowPlayingScreenTest {
         }
         player.setMediaItem(
             MediaItem.Builder().setMediaId("$vidId").setUri("https://example.com/pt.mp3").setMediaMetadata(
-                MediaMetadata.Builder().setTitle("Primary Technology").setArtist("Field Notes").setDurationMs(3_600_000).build(),
+                MediaMetadata.Builder().setTitle("Primary Technology").setArtist("Field Notes").setDurationMs(3_600_000)
+                    .setExtras(Bundle().apply { putBoolean(Args.HAS_VIDEO, true); putBoolean(Args.IS_VIDEO, watching) }).build(),
             ).build(),
         )
+    }
+
+    @Test fun `video episodes show the Audio and Video toggle`() {
+        setVideoEpisode(watching = false)
         show()
         rule.onNodeWithText("Audio").assertIsDisplayed()
         rule.onNodeWithText("Video").assertIsDisplayed()
+    }
+
+    @Test fun `the page is held still only while video is fullscreen`() {
+        setVideoEpisode(watching = true)
+        show()
+        assertFalse(held)
+        rule.onNodeWithContentDescription("Fullscreen").performClick()
+        rule.runOnIdle { assertTrue(held) }
+        rule.onNodeWithContentDescription("Exit fullscreen").performClick()
+        rule.runOnIdle { assertFalse(held) }
     }
 }
