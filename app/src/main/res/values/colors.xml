@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Brand colors, sibling to Refrain (deep ocean teal + luminous frost + warm coral-apricot). -->
-    <color name="ic_launcher_background">#134E59</color>
-    <color name="ic_launcher_mark">#EFFAFC</color>
-    <color name="ic_launcher_accent">#FF9D70</color>
+    <!-- Brand colors: Swiss Editorial Dialogue Rings on warm alabaster paper, sibling to Refrain. -->
+    <color name="ic_launcher_background">#F5F1E5</color>
+    <color name="ic_launcher_mark">#0F5D6B</color>
+    <color name="ic_launcher_accent">#EDA320</color>
+    <color name="ic_launcher_overlap">#143F15</color>
 
     <!-- The home screen widget with no cover to take colors from: the wallpaper's (dark in values-night). -->
     <color name="widget_bg">@android:color/system_accent1_50</color>
