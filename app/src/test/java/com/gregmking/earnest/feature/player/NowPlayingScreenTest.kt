@@ -51,6 +51,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -184,6 +185,30 @@ class NowPlayingScreenTest {
         rule.onNodeWithContentDescription("Previous chapter").assertIsDisplayed().assertIsEnabled()
         // The only chapter: there's nothing after it.
         rule.onNodeWithContentDescription("Next chapter").assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test fun `tapping a chapter in the list plays from it`() {
+        runBlocking {
+            val id = player.currentMediaItem!!.mediaId.toLong()
+            db.chapters().replace(
+                id,
+                listOf(
+                    ChapterEntity(id, 0, "Leaving the inland road", null, null),
+                    ChapterEntity(id, 600_000, "Low tide", null, null),
+                    ChapterEntity(id, 1_200_000, "The harbor", null, null),
+                ),
+            )
+        }
+        show()
+        rule.onNodeWithText("Leaving the inland road").performClick()
+        rule.onNodeWithText("The harbor").assertIsDisplayed()
+        // Once it plays, the moving bars never let the screen go idle.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("The harbor").performClick()
+        rule.runOnUiThread {
+            assertEquals(1_200_000L, player.currentPosition)
+            assertTrue(player.playWhenReady)
+        }
     }
 
     @Test fun `the sleep timer offers its lengths`() {

@@ -87,7 +87,7 @@ internal fun SleepTimerSheet(timer: SleepTimer, hasChapters: Boolean = false, on
         60 to stringResource(R.string.one_hour),
         SleepArgs.END_OF_EPISODE to stringResource(R.string.end_of_episode),
     )
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.belowStatusBar(), sheetState = state) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

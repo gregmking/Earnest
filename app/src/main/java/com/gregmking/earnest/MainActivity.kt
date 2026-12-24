@@ -1,5 +1,6 @@
 package com.gregmking.earnest
 
+import android.app.Activity
 import android.app.SearchManager
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -10,6 +11,7 @@ import com.gregmking.earnest.data.PodcastRepository
 import android.content.Intent
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -65,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 if (playing) R.string.pause else R.string.play, EarnestWidget.PLAY_PAUSE, 1),
             action(R.drawable.ic_skip_forward, R.string.skip_forward_setting, EarnestWidget.FORWARD, 3),
         )
-        setPictureInPictureParams(PictureInPictureParams.Builder()
+        setPipParamsIfOpen(PictureInPictureParams.Builder()
             .setAspectRatio(android.util.Rational((ratio.coerceIn(0.42f, 2.38f) * 1000).toInt(), 1000))
             .setActions(commands).setAutoEnterEnabled(watching && playing).build())
     }
@@ -169,6 +171,19 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_SEARCH = "com.gregmking.earnest.OPEN_SEARCH"
         const val ACTION_OPEN_EPISODE = "com.gregmking.earnest.OPEN_EPISODE"
         const val EXTRA_EPISODE_ID = "episode_id"
+    }
+}
+
+/**
+ * Sets the picture-in-picture options, unless Android has already let go of this window. It can do that
+ * before the app hears about it, and then throws; the options no longer matter by that point.
+ */
+internal fun Activity.setPipParamsIfOpen(params: PictureInPictureParams) {
+    if (isFinishing || isDestroyed) return
+    try {
+        setPictureInPictureParams(params)
+    } catch (e: IllegalStateException) {
+        Log.w("MainActivity", "Picture-in-picture options not set: the window is gone", e)
     }
 }
 
