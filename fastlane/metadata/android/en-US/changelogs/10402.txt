@@ -1,0 +1,1 @@
+Fixes. Earnest no longer closes by itself when you open it. Tapping a chapter in the chapters list plays from there again, and the list scrolls all the way to its last chapter. Now Playing swipes down again after you watch a video in fullscreen. The New tab now starts on your unplayed episodes.
