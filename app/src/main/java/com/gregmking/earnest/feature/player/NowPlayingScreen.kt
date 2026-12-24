@@ -268,8 +268,10 @@ fun NowPlayingScreen(
     // Lock PlayerSheet's vertical drag while fullscreen video is open.
     val currentOnScrubbing by rememberUpdatedState(onScrubbing)
     DisposableEffect(fullscreenVideo) {
-        if (fullscreenVideo) currentOnScrubbing(true)
-        onDispose { if (fullscreenVideo) currentOnScrubbing(false) }
+        // Kept from when it was locked: by the time it's let go, fullscreenVideo is already false.
+        val locked = fullscreenVideo
+        if (locked) currentOnScrubbing(true)
+        onDispose { if (locked) currentOnScrubbing(false) }
     }
     // Back leaves the transcript for the cover first, with a predictive back gesture preview.
     val transcriptBackProgress = remember { Animatable(0f) }
