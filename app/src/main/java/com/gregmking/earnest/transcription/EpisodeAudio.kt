@@ -70,8 +70,12 @@ class EpisodeAudio @Inject constructor(
         val partial = partialOf(target)
         if (!fetch(audioUrl, target, onProgress)) {
             drop(target)
-            fetch(audioUrl, target, onProgress)
+            if (!fetch(audioUrl, target, onProgress)) {
+                drop(target)
+                throw IOException("Episode download did not return a complete file")
+            }
         }
+        coroutineContext.ensureActive()
         if (partial.length() < MIN_BYTES) {
             drop(target)
             throw NotAudioException()
@@ -97,9 +101,14 @@ class EpisodeAudio @Inject constructor(
             if (response.code == 416 && validator != null) return false
             if (!response.isSuccessful) throw IOException("Episode download answered ${response.code}")
             val resumed = response.code == 206
-            if (resumed) {
-                if (response.header("Content-Range")?.startsWith("bytes $have-") != true) return false
-            } else {
+            val length = response.body.contentLength()
+            val total = if (resumed) {
+                // Only a response to our conditional Range request can be joined to the partial.
+                // If a server sends a shorter range rather than all the rest, retry from zero.
+                if (validator == null) return false
+                fullRangeTotal(response.headers.values("Content-Range").singleOrNull(), have, length) ?: return false
+            } else length
+            if (!resumed) {
                 // Checked before what's here is given up: a Wi-Fi sign-in page answers for any address.
                 if (!isAudio(response.header("Content-Type"), response.peekBody(SNIFF_BYTES).bytes())) throw NotAudioException()
                 partial.delete()
@@ -108,7 +117,6 @@ class EpisodeAudio @Inject constructor(
                 validatorOf(target).writeText(tag.orEmpty())
             }
             var done = if (resumed) have else 0L
-            val total = response.body.contentLength().let { if (it > 0) done + it else -1L }
             response.body.byteStream().use { input ->
                 FileOutputStream(partial, resumed).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -117,6 +125,9 @@ class EpisodeAudio @Inject constructor(
                         coroutineContext.ensureActive()
                         val n = input.read(buffer)
                         if (n < 0) break
+                        if (total >= 0 && n.toLong() > total - done) {
+                            throw IOException("Episode download exceeded its declared size")
+                        }
                         output.write(buffer, 0, n)
                         done += n
                         if (total > 0) {
@@ -126,6 +137,9 @@ class EpisodeAudio @Inject constructor(
                     }
                 }
             }
+            // A clean EOF isn't proof of completion for an unknown-length (e.g. chunked)
+            // range body. Leave the bytes we did get as a partial, never as a playable copy.
+            if (total >= 0 && done != total) throw IOException("Episode download ended before its declared size")
         }
         return true
     }
@@ -173,6 +187,18 @@ class EpisodeAudio @Inject constructor(
     }
 }
 
+/** The total size, only if the response describes all remaining bytes of the file. */
+private fun fullRangeTotal(header: String?, offset: Long, length: Long): Long? {
+    val range = CONTENT_RANGE.matchEntire(header.orEmpty()) ?: return null
+    val (first, last, size) = range.destructured
+    val start = first.toLongOrNull() ?: return null
+    val end = last.toLongOrNull() ?: return null
+    val total = size.toLongOrNull() ?: return null
+    if (start != offset || total <= offset || end != total - 1) return null
+    if (length >= 0 && length != total - offset) return null
+    return total
+}
+
 /** The address answered with something other than an episode, such as a Wi-Fi sign-in page. */
 class NotAudioException : IOException("The download isn't audio")
 
@@ -184,6 +210,7 @@ internal fun isAudio(type: String?, start: ByteArray): Boolean {
     return !text.startsWith("<") && !text.startsWith("{") && !text.startsWith("#EXTM3U")
 }
 
+private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
 private const val PART = ".part"
 private const val SNIFF_BYTES = 64L
 

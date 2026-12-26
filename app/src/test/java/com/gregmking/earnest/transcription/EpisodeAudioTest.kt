@@ -56,6 +56,11 @@ class EpisodeAudioTest {
     private var tag: String? = "\"one\""
     private var type = "audio/mpeg"
     private var slow = true
+    private var resumeEnd: Int? = null
+    private var rangeHeaderOverride: String? = null
+    private var unsolicitedPartial = false
+    private var shortChunkedRange = false
+    private var chunkedRange = false
 
     @Before fun setUp() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -74,12 +79,19 @@ class EpisodeAudioTest {
         ex.responseHeaders.add("Content-Type", type)
         tag?.let { ex.responseHeaders.add("ETag", it) }
         val from = range?.takeIf { ex.requestHeaders.getFirst("If-Range") == tag }?.removePrefix("bytes=")?.removeSuffix("-")?.toInt()
-        if (from != null) ex.responseHeaders.add("Content-Range", "bytes $from-${body.size - 1}/${body.size}")
-        val rest = body.copyOfRange(from ?: 0, body.size)
+        val partial = from != null || unsolicitedPartial
+        val start = from ?: 0
+        val end = if (from != null) resumeEnd ?: body.lastIndex else body.lastIndex
+        if (partial) ex.responseHeaders.add("Content-Range", rangeHeaderOverride ?: "bytes $start-$end/${body.size}")
+        val rest = body.copyOfRange(start, end + 1)
+        // A chunked response can end cleanly even when it sent fewer bytes than Content-Range promised.
+        val short = from != null && shortChunkedRange
+        val count = if (short) minOf(100_000, (rest.size - 1).coerceAtLeast(0)) else rest.size
         try {
-            ex.sendResponseHeaders(if (from == null) 200 else 206, rest.size.toLong())
-            for (at in rest.indices step 100_000) {
-                ex.responseBody.write(rest, at, minOf(100_000, rest.size - at))
+            val chunked = from != null && (chunkedRange || short)
+            ex.sendResponseHeaders(if (partial) 206 else 200, if (chunked) 0L else rest.size.toLong())
+            for (at in 0 until count step 100_000) {
+                ex.responseBody.write(rest, at, minOf(100_000, count - at))
                 ex.responseBody.flush()
                 if (slow) Thread.sleep(20)
             }
@@ -110,6 +122,63 @@ class EpisodeAudioTest {
         assertTrue(first >= 0.25f)
         assertArrayEquals(body, file.readBytes())
         assertEquals(listOf(file.name), file.parentFile!!.list()!!.toList())
+    }
+
+    @Test fun `a capped range doesn't become a completed download`() = runBlocking {
+        stopPartway()
+        val have = audio.partialBytes(url)
+        resumeEnd = (have + (body.size - have) / 2 - 1).toInt()
+        assertArrayEquals(body, audio.download(url) {}.readBytes())
+        assertEquals(listOf(null, "bytes=$have-", null), ranges.toList())
+    }
+
+    @Test fun `a malformed range is fetched whole instead`() = runBlocking {
+        stopPartway()
+        val have = audio.partialBytes(url)
+        rangeHeaderOverride = "bytes $have-bad/${body.size}"
+        assertArrayEquals(body, audio.download(url) {}.readBytes())
+        assertEquals(listOf(null, "bytes=$have-", null), ranges.toList())
+    }
+
+    @Test fun `a range with an inconsistent body length is fetched whole instead`() = runBlocking {
+        stopPartway()
+        val have = audio.partialBytes(url)
+        rangeHeaderOverride = "bytes $have-${body.size}/${body.size + 1}"
+        assertArrayEquals(body, audio.download(url) {}.readBytes())
+        assertEquals(listOf(null, "bytes=$have-", null), ranges.toList())
+    }
+
+    @Test fun `a complete chunked range is accepted and reports progress`() = runBlocking {
+        stopPartway()
+        val have = audio.partialBytes(url)
+        chunkedRange = true
+        var progress = 0f
+        assertArrayEquals(body, audio.download(url) { progress = it }.readBytes())
+        assertEquals(1f, progress, 0f)
+        assertEquals(listOf(null, "bytes=$have-"), ranges.toList())
+    }
+
+    @Test fun `a short chunked range stays partial and can be resumed again`() = runBlocking {
+        stopPartway()
+        val have = audio.partialBytes(url)
+        shortChunkedRange = true
+        var progress = 0f
+        assertTrue(runCatching { audio.download(url) { progress = it } }.exceptionOrNull() is IOException)
+        assertNull(audio.copyOf(url))
+        val next = audio.partialBytes(url)
+        assertTrue(next > have)
+        assertTrue(progress < 1f)
+        shortChunkedRange = false
+        assertArrayEquals(body, audio.download(url) {}.readBytes())
+        assertEquals(listOf(null, "bytes=$have-", "bytes=$next-"), ranges.toList())
+    }
+
+    @Test fun `an unsolicited partial response is never published`() = runBlocking {
+        slow = false
+        unsolicitedPartial = true
+        assertTrue(runCatching { audio.download(url) {} }.exceptionOrNull() is IOException)
+        assertNull(audio.copyOf(url))
+        assertEquals(0, audio.partialBytes(url))
     }
 
     @Test fun `a file that changed since is fetched whole`() = runBlocking {
