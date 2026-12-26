@@ -5,6 +5,7 @@ import com.gregmking.earnest.data.db.TranscriptDao
 import com.gregmking.earnest.data.db.TranscriptEntity
 import com.gregmking.earnest.data.db.TranscriptLineEntity
 import com.gregmking.earnest.data.network.await
+import com.gregmking.earnest.data.network.boundedString
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,6 +21,9 @@ import okhttp3.Request
 
 /** A transcript as stored: its record and its lines so far. */
 data class StoredTranscript(val transcript: TranscriptEntity, val lines: List<TranscriptLineEntity>)
+
+// Large enough for hours of captions, but bounded before parsing and storing the transcript.
+private const val MAX_TRANSCRIPT_BYTES = 4 * 1024 * 1024
 
 /** How fetching a show's own transcript went. */
 enum class FetchOutcome { Saved, Offline, Failed }
@@ -69,7 +73,7 @@ class TranscriptRepository @Inject constructor(
         val body = try {
             withContext(Dispatchers.IO) {
                 client.newCall(Request.Builder().url(url).build()).await().use { response ->
-                    if (response.isSuccessful) response.body.string() else null
+                    if (response.isSuccessful) response.body.boundedString(MAX_TRANSCRIPT_BYTES) else null
                 }
             } ?: return FetchOutcome.Failed
         } catch (e: CancellationException) {
