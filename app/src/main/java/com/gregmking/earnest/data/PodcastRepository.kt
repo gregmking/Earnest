@@ -19,6 +19,7 @@ import com.gregmking.earnest.data.feed.FeedEpisode
 import com.gregmking.earnest.data.feed.FeedParser
 import com.gregmking.earnest.data.feed.NotesChapters
 import com.gregmking.earnest.data.network.await
+import com.gregmking.earnest.data.network.boundedString
 import com.gregmking.earnest.data.opml.Opml
 import com.gregmking.earnest.data.opml.OpmlFeed
 import java.io.IOException
@@ -45,6 +46,9 @@ import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+// A chapter list normally needs only a few kilobytes, even with links and artwork URLs.
+private const val MAX_CHAPTER_BYTES = 1024 * 1024
 
 /** The address isn't a podcast feed Earnest can read. */
 class NotAFeedException(cause: Throwable? = null) : IOException("Not a podcast feed", cause)
@@ -194,9 +198,12 @@ class PodcastRepository @Inject constructor(
     }
 
     private suspend fun fetchChapters(url: String): List<FeedChapter> = try {
-        client.newCall(Request.Builder().url(url).build()).await().use { response ->
-            if (!response.isSuccessful) emptyList() else ChaptersJson.parse(response.body.string())
+        val body = withContext(Dispatchers.IO) {
+            client.newCall(Request.Builder().url(url).build()).await().use { response ->
+                if (response.isSuccessful) response.body.boundedString(MAX_CHAPTER_BYTES) else null
+            }
         }
+        body?.let { withContext(Dispatchers.Default) { ChaptersJson.parse(it) } } ?: emptyList()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
